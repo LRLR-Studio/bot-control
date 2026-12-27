@@ -2,9 +2,13 @@
 
 A live map of your Orca bots, for macOS. See which ones are working, who is messaging whom, and who is waiting for a decision from you.
 
+[![A 13-second tour: bots of three game projects message each other, the owner answers a decision, opens one project, turns the map and zooms into a group](https://raw.githubusercontent.com/LRLR-Studio/bot-control/media/demo.webp)](https://github.com/LRLR-Studio/bot-control/blob/media/demo.mp4)
+
+Click it for a sharper copy. The five seconds in which you can take an answer back are cut short in this video.
+
 ![Thirteen bots and three projects around their owner, two of them waiting for a decision](images/map.png)
 
-The bots in these pictures are made up, and so is their owner, Sam.
+The bots and projects in the video and the pictures are made up, and so is Sam, the owner in the pictures.
 
 ## What you see
 
