@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "owner": { "names": ["Sam"], "photo": "sam.svg" },
+  "projects": [
+    { "name": "Newsletter", "color": "#2f9e8f", "icon": "newsletter.svg" },
+    { "name": "Cookbook", "color": "#e5803a", "icon": "cookbook.svg", "groups": [{ "name": "App" }, { "name": "Quality" }] },
+    { "name": "Shop", "color": "#4a86e8", "icon": "shop.svg", "groups": [{ "name": "Customers" }] }
+  ],
+  "bots": {
+    "Ops": { "role": "ops", "project": "shared", "icon": "wrench" },
+    "Editor": { "project": "Newsletter", "role": "manager" },
+    "Lead": { "project": "Cookbook", "role": "manager" },
+    "iOS": { "project": "Cookbook", "group": "App" },
+    "Search": { "project": "Cookbook", "group": "App" },
+    "Tests": { "project": "Cookbook", "group": "Quality" },
+    "Storefront": { "project": "Shop", "role": "manager" },
+    "Payments": { "project": "Shop", "group": "Customers", "label": "Orders and refunds" },
+    "Support": { "project": "Shop", "group": "Customers" }
+  }
+}

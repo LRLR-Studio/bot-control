@@ -1,0 +1,95 @@
+{
+  "manifestVersion": 2,
+  "id": "bot-control",
+  "name": "Bot Control",
+  "version": "1.1.1",
+  "description": "A live map of your Orca bots, for macOS. See which ones are working, who is messaging whom, and who is waiting for a decision from you. Answer there, or click through to the chat or worker. Also shows what is left of your Claude, Codex and Gemini limits.",
+  "author": {
+    "name": "LRLR"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/LRLR-Studio/bot-control",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Six bots in two projects around their owner; one bot waits for a decision"
+  },
+  "screenshots": [
+    {
+      "path": "images/decision.png",
+      "alt": "A question from a bot, with two answers to choose from"
+    },
+    {
+      "path": "images/map.png",
+      "alt": "Thirteen bots and three projects around their owner, with lines for recent messages"
+    },
+    {
+      "path": "images/hover.png",
+      "alt": "One bot’s chats and the workers each chat started"
+    },
+    {
+      "path": "images/work.png",
+      "alt": "The Work list: what needs you, and what is running"
+    },
+    {
+      "path": "images/settings.png",
+      "alt": "The settings beside the map: your name and picture, and three projects"
+    },
+    {
+      "path": "images/usage.png",
+      "alt": "Limits left, and tokens by model and by bot"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.310"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "bot-control",
+        "title": "Bot Control",
+        "icon": {
+          "path": "M12 8l4 4l-4 4l-4-4zM2.5 4.5h6v3.5h-6zM15.5 3h6v3.5h-6zM2.5 17.5h6v3.5h-6zM15.5 16h6v3.5h-6z",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "src/panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "ownerName",
+        "title": "Your name",
+        "description": "Optional name shown in decisions, prompts, and outgoing answers (up to 40 characters). Leave empty to show \"You\" on screen and \"Your owner\" in messages sent to bots.",
+        "type": "string",
+        "default": "",
+        "maxLength": 40,
+        "placeholder": "You"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
