@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { buildProviderViews, parseAllProviders, windowLabel } from './usage-agents.mjs'
 
 const DAY_MIN = 1440
 export const ACCOUNTS_TTL = 30000
@@ -97,40 +98,96 @@ export function seriesLimits(series, provider, id) {
   return out
 }
 
+// Internal-only account identity key per provider (never returned, serialized or logged).
+// Used solely to ensure cached limits from one account never carry over to another account or after sign-out.
+function accountKeysOf(result, claude, codex, agyId, subject, providers) {
+  const keys = {}
+  const rl = isObj(result?.rateLimits) ? result.rateLimits : {}
+  keys.claude = claude ? (claude.id === null ? '__system__' : 'id:' + claude.id) : null
+  keys.codex = codex ? (codex.id === null ? '__system__' : 'id:' + codex.id) : null
+  keys.antigravity = agyId ? 'id:' + agyId : (subject ? 'sub:' + subject : null)
+  for (const [id, p] of Object.entries(providers || {})) {
+    if (id === 'claude' || id === 'codex' || id === 'antigravity') continue
+    if (!p?.connected) { keys[id] = null; continue }
+    const sec = result?.[id]
+    const reading = rl[id]
+    const aid = activeId(sec)
+    if (aid !== undefined) { keys[id] = aid === null ? '__system__' : 'id:' + aid; continue }
+    const who = reading?.usageMetadata?.readingAccount
+    if (isObj(who) && typeof who.accountId === 'string' && who.accountId) { keys[id] = 'id:' + who.accountId; continue }
+    if (isObj(who) && who.accountId === null) { keys[id] = '__system__'; continue }
+    const fk = typeof reading?.usageMetadata?.failureKind === 'string'
+      ? reading.usageMetadata.failureKind.trim().toLowerCase().replace(/[\s-]+/g, '_')
+      : ''
+    const authLost = fk === 'signed_out' || fk === 'missing_auth' || fk === 'not_configured' || fk === 'auth_expired' || fk === 'unauthenticated'
+    keys[id] = (!authLost && (p.limits?.length || p.money || p.status === 'error' || p.fetching)) ? '__single__' : null
+  }
+  return keys
+}
+
 function parse(result, claudeConfig, readText) {
   if (!isObj(result) || !isObj(result.claude) || !isObj(result.codex)) throw new Error('unexpected account list')
   const agy = isObj(result.antigravity) ? result.antigravity : {}
   const agyId = typeof agy.activeAccountId === 'string' ? agy.activeAccountId : ''
   const subject = typeof agy.currentAccount?.subject === 'string' ? agy.currentAccount.subject : ''
+  const claude = entryOf('claude', result.claude, result.rateLimits?.claude, claudeConfig, readText)
+  const codex = entryOf('codex', result.codex, result.rateLimits?.codex, claudeConfig, readText)
+  const providers = parseAllProviders(result, { claudeEntry: claude, codexEntry: codex, claudePlan: claude?.plan || '', codexPlan: codex?.plan || '' })
+  // Active account ids stay strictly inside this module (never returned or logged); used only to match
+  // the active account's own history series for pace calculation.
+  const accountIds = {
+    ...(claude ? { claude: claude.id } : {}),
+    ...(codex ? { codex: codex.id } : {}),
+    ...(agyId ? { antigravity: agyId } : {})
+  }
+  const accountKeys = accountKeysOf(result, claude, codex, agyId, subject, providers)
   return {
-    claude: entryOf('claude', result.claude, result.rateLimits?.claude, claudeConfig, readText),
-    codex: entryOf('codex', result.codex, result.rateLimits?.codex, claudeConfig, readText),
+    claude,
+    codex,
     has: { claude: result.claude.accounts?.length > 0, codex: result.codex.accounts?.length > 0 },
     agyId,
     // Says only whether the Antigravity account changed; no id can be read back from it.
-    agyKey: agyId || subject ? createHash('sha256').update('agy|' + agyId + '|' + subject).digest('hex').slice(0, 16) : ''
+    agyKey: agyId || subject ? createHash('sha256').update('agy|' + agyId + '|' + subject).digest('hex').slice(0, 16) : '',
+    providers,
+    accountIds,
+    accountKeys
   }
 }
 
 // read: () => the `result` of `orca account list --json`. A failed read keeps the last good one: its
-// limits are shown as old, its plan names are not shown.
+// limits are shown as old, its plan names are not shown. Switching accounts or signing out clears any
+// cached limits from the earlier account; late-arriving older responses are discarded.
 export function createAccounts({ read, claudeConfig = '', clock = Date.now, readText = p => readFileSync(p, 'utf8') }) {
-  let good = null, ok = false, readAt = 0, flight = null, turn = 0
+  let good = null, ok = false, readAt = 0, flight = null, turn = 0, seq = 0
+  let prevProviders = {}
   return {
     refresh(force = false) {
-      if (flight) return flight
+      if (!force && flight) return flight
       if (!force && readAt && clock() - readAt < ACCOUNTS_TTL) return Promise.resolve(ok)
-      const mine = turn, run = flight = (async () => {
+      const mine = turn, gen = ++seq
+      const run = flight = (async () => {
         let r = null; try { r = await read() } catch {}
-        if (mine !== turn) return false
-        try { good = parse(r, claudeConfig, readText); ok = true } catch { ok = false }
-        readAt = clock(); flight = null
+        if (mine !== turn || gen !== seq) return false
+        try {
+          good = parse(r, claudeConfig, readText); ok = true
+          for (const id of new Set([...Object.keys(prevProviders), ...Object.keys(good.providers || {})])) {
+            const p = good.providers?.[id]
+            const ak = good.accountKeys?.[id] ?? null
+            if (!p || !p.connected || !ak) { delete prevProviders[id]; continue }
+            if (prevProviders[id] && prevProviders[id].accountKey !== ak) delete prevProviders[id]
+            if (!p.unreadable && !p.fetching && (p.limits?.length || p.money)) {
+              prevProviders[id] = { provider: p, accountKey: ak }
+            }
+          }
+        } catch { ok = false }
+        readAt = clock()
+        if (flight === run) flight = null
         return ok
       })()
       return run
     },
     // Usage was turned off: an answer still on its way opens no file and counts for nothing.
-    stop() { turn++; flight = null; readAt = 0 },
+    stop() { turn++; seq++; flight = null; readAt = 0; good = null; ok = false; prevProviders = {} },
     // {limits, plan}: plan is '' when the provider has an account whose plan is not known now, and
     // undefined when there is nothing to name.
     view(provider, series) {
@@ -138,6 +195,42 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
       const limits = !e ? [] : e.limits.length ? e.limits.map(l => ({ ...l, stale: l.stale || !ok })) : seriesLimits(series, provider, e.id).map(l => ({ ...l, stale: true }))
       const known = ok ? good.has[provider] || !!e : !!e || own
       return { limits, plan: ok && e?.plan ? e.plan : known ? '' : undefined }
+    },
+    providerViews({ series = null, agyLimits = [], geminiPlan = '', credit = null, tokenProviders = new Set(), runningByAgent = {}, now = clock() } = {}) {
+      const parsed = {}
+      for (const [id, p] of Object.entries(good?.providers || {})) parsed[id] = { ...p, limits: (p.limits || []).map(l => ({ ...l })) }
+      for (const p of ['claude', 'codex']) {
+        const v = this.view(p, series)
+        if (!v) continue
+        if (parsed[p]) {
+          parsed[p].limits = v.limits.map(l => ({ ...l, label: windowLabel(l.window), source: l.source || 'orca' }))
+          if (v.plan !== undefined) parsed[p].plan = v.plan
+          if (v.limits.length) parsed[p].connected = true
+          else if (!good?.[p]) { parsed[p].connected = false; parsed[p].unreadable = false; parsed[p].reason = '' }
+          if (!ok && parsed[p].connected) { parsed[p].unreadable = true; if (!parsed[p].reason) parsed[p].reason = 'Could not read' }
+        } else if (v.limits.length || v.plan !== undefined) {
+          parsed[p] = {
+            id: p, name: p === 'claude' ? 'Claude' : 'Codex', plan: v.plan || '', status: ok ? 'ok' : 'error',
+            connected: true, unreadable: !ok, fetching: false, reason: !ok ? 'Could not read' : '',
+            readAt: v.limits[0]?.at || 0, source: 'orca', accounts: null,
+            limits: v.limits.map(l => ({ ...l, label: windowLabel(l.window), source: l.source || 'orca' })), money: null
+          }
+        }
+      }
+      return buildProviderViews({
+        parsed,
+        previous: prevProviders,
+        accountKeys: good?.accountKeys || {},
+        series,
+        accountIds: good?.accountIds || {},
+        agyLimits,
+        geminiPlan,
+        credit,
+        tokenProviders,
+        runningByAgent,
+        now,
+        accountsOk: ok
+      })
     },
     agyLimits: series => seriesLimits(series, 'antigravity', good?.agyId).map(l => ({ ...l, stale: !ok })),
     get agyKey() { return ok ? good.agyKey : '' }

@@ -56,10 +56,32 @@ test('0.15.5 waiting: the bot card says "9 Workers +2", in words for a screen re
     await p.evalJs(live(busy(n, h, { done: 99 }))); await sleep(150); await p.rest(); const q = await p.evalJs(CARD(DEV))
     assert.match(q.text, text); assert.equal(q.ring, ring, q.text); assert.ok(q.over <= 0, q.text + ' is cut by ' + q.over); assert.ok(q.gap >= 4, q.text + ' meets the count: ' + q.gap); assert.deepEqual(q.size, c.size, q.text) } }))
 
-test('0.15.5 waiting: in the narrow list nothing is cut either: the row gets shorter word by word, and its buttons keep the whole words', { skip: !hasChrome, timeout: 60000 }, () => withPanel('bc-wait-narrow-', clean, async p => {
+// At narrow widths the old map still exists after resizing, but is hidden.
+// Inspect the visible worker buttons in the expanded list, including every wait.
+test('waiting: the narrow list shows running and waiting workers without clipping their status', { skip: !hasChrome }, () => withPanel('waiting-list-', clean, async p => {
+  await p.boot(busy(11, 2), { width: 340, height: 844 })
+  const row = `#bot-roster [data-row="${DEV}"]`
+  await p.press(row + ' [data-expand]')
+  for (const w of [340, 390]) {
+    await p.size(w, 900)
+    for (const [n, held, chats] of [[11, 2, 1], [31, 12, 1], [12, 2, 2]]) {
+      await p.evalJs(live(busy(n, held, { done: 116, more: { busy: [DEV], busyChats: { [DEV]: Array.from({ length: chats }, (_, i) => 'k' + i) } } })))
+      await sleep(250)
+      const buttons = await p.evalJs(`[...document.querySelectorAll('${row} .bl-sub [data-act=worker] small')].map(e=>{
+        const r=e.getBoundingClientRect(), b=e.parentElement.getBoundingClientRect()
+        return { text:e.textContent, fits:r.width>0 && r.right<=b.right+1 && r.left>=b.left-1 && e.scrollWidth<=e.clientWidth+1 }
+      })`)
+      assert.equal(buttons.filter((b:any) => b.text === 'Running').length, n - held)
+      assert.equal(buttons.filter((b:any) => b.text.startsWith('Waiting on a command')).length, held)
+      assert.ok(buttons.every((b:any) => b.fits), w + ': ' + JSON.stringify(buttons.find((b:any) => !b.fits)))
+    }
+  }
+}))
+
+test('0.15.5 waiting: on the smallest map nothing is cut either: the row gets shorter word by word, and its buttons keep the whole words', { skip: !hasChrome, timeout: 60000 }, () => withPanel('bc-wait-narrow-', clean, async p => {
   const chat = (n: number) => ({ busyChats: { [DEV]: Array.from({ length: n }, (_, i) => 'k' + i) }, busy: [DEV] }); await p.boot(busy(11, 2, { done: 91, more: chat(1) }), { width: 340, height: 844 })
   await p.size(1600, 900); await sleep(400); await p.rest(); assert.match((await p.evalJs(CARD(DEV))).text, /9 Workers/, 'wide again: the whole word, without waiting for news')
-  for (const w of [340, 390, 1600]) { await p.size(w, 900); await sleep(300); for (const [n, h, c, text] of [[11, 2, 1, /^1 Chat 9 W(kr|orker)?s? ?\+2$/], [31, 12, 1, /^1 C(hat)? 19 W(kr|orker)?s? ?\+12$/], [12, 2, 2, /^2 C(hats)? 10 W(kr|orker)?s? ?\+2$/]] as [number, number, number, RegExp][]) {
+  for (const w of [640, 690, 1600]) { await p.size(w, 900); await sleep(300); for (const [n, h, c, text] of [[11, 2, 1, /^1 Chat 9 W(kr|orker)?s? ?\+2$/], [31, 12, 1, /^1 C(hat)? 19 W(kr|orker)?s? ?\+12$/], [12, 2, 2, /^2 C(hats)? 10 W(kr|orker)?s? ?\+2$/]] as [number, number, number, RegExp][]) {
     await p.evalJs(live(busy(n, h, { done: 116, more: chat(c) }))); await sleep(250); const q = await p.evalJs(CARD(DEV)); assert.match(q.text.replace(/ ?\| ?/, ' '), text, w + ''); assert.ok(q.over <= 0 && q.gap >= 3.5, `${w}: ${q.text} over ${q.over}, gap ${q.gap}`); assert.equal(q.aria, `Workers: ${n - h} working, ${h} waiting on a command`)
     assert.equal(await p.evalJs(`document.querySelector('.node[data-bot="${DEV}"] .sl[data-act="chat"]').getAttribute('aria-label')`), c === 1 ? '1 Chat' : c + ' Chats') } } }))
 
@@ -107,7 +129,13 @@ test('0.15.5 waiting: details, Work, the summary, the tabs, the narrow list and 
   const of = async (t: string) => (await strip()).find((x: any) => x[0].endsWith(t))
   assert.equal((await of('Item 1'))[1], false); const h = await of('Item 2'); assert.equal(h[1], true); assert.match(h[2], /waiting on a command/i)
   assert.match(await p.evalJs(`document.querySelector('#bots-tab,[data-tab="map"],.sw')?.closest('nav,div')?.innerText.replace(/\\s+/g, ' ')`), /2 working/, 'a bot whose workers only wait is working')
-  await p.evalJs(`openDetail('${MGR}');0`); await sleep(400); assert.match(await all(), /[Ww]orker waiting on a command · 15 min/); assert.ok(!/Running since/.test(await p.evalJs(`document.querySelector('#detail')?.innerText || ''`)))
+  await p.evalJs(`openDetail('${MGR}');0`); await sleep(400)
+  const row = await p.evalJs(`(() => { const w=document.querySelector('#detail .branch.child[data-id="w-${MGR}3"]');return [w.querySelector('.branch-held').innerText,w.querySelector('.duration').innerText,w.title,w.offsetHeight] })()`)
+  assert.deepEqual(row.slice(0,2), ['Waiting on a command', '15 min'])
+  assert.match(row[2], /Waiting on a command · 15 min/)
+  assert.ok(row[3] > 0, 'waiting worker is visible')
+  assert.match(await all(), /Worker · Waiting on a command · 15 min/)
+  assert.ok(!/Running since/.test(await p.evalJs(`document.querySelector('#detail')?.innerText || ''`)))
   await p.evalJs(`closeDetail();0`); await sleep(300); await goTab(p, 'meadow'); assert.match((await p.evalJs(CARD(OTT))).text, /^0 Workers ?\+2$/)
   await p.size(340, 844); await sleep(400); const n = await p.evalJs(`(() => { const e = document.querySelector('.node[data-bot="${OTT}"]'), b = e.getBoundingClientRect(); return [e.innerText.replace(/\\s+/g, ' '), document.documentElement.scrollWidth, b.right] })()`); assert.match(n[0], /0 W(or)?k(e)?rs ?\+2/); assert.ok(n[1] <= 340 && n[2] <= 340)
 }))

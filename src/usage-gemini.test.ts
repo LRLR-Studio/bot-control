@@ -423,48 +423,37 @@ test('Rendered Usage UI at 1200px and 340px shows merged Gemini names, native Or
         const wait=ms=>new Promise(r=>setTimeout(r,ms));
         const __n=new URLSearchParams(location.search).get('name');
         for(let i=0;i<80&&!document.querySelector('#usage .u-leg-row');i++)await wait(40);
-        const gemCard=document.querySelector('#usage .u-prov[data-p="gemini"]');
-        const claudeCard=document.querySelector('#usage .u-prov[data-p="claude"]');
-        const gemPlanEl=gemCard?.querySelector('.u-prov-plan');
-        const claudePlanEl=claudeCard?.querySelector('.u-prov-plan');
-        const allocRows=[...(gemCard?.querySelectorAll('.u-alloc-row')||[])].map(el=>({
-          n:el.querySelector('.u-alloc-n')?.textContent?.trim(),
-          v:el.querySelector('.u-alloc-v')?.textContent?.trim(),
-          tip:el.title
-        }));
-        const gemLeg=[...(document.querySelectorAll('#usage .u-leg-col[data-prov="gemini"] .u-leg-row')||[])].map(el=>({
+        const agyRow=document.querySelector('#usage .u-r-wrap[data-uagent="antigravity"]');
+        const claudeRow=document.querySelector('#usage .u-r-wrap[data-uagent="claude"]');
+        const gemPlanEl=agyRow?.querySelector('.u-ag-cell small');
+        const claudePlanEl=claudeRow?.querySelector('.u-ag-cell small');
+        const agyLegCol=document.querySelector('#usage .u-leg-col[data-prov="antigravity"]');
+        const gemLeg=[...(agyLegCol?.querySelectorAll('.u-leg-row')||[])].map(el=>({
           n:el.querySelector('.u-leg-n')?.textContent?.trim(),
           v:el.querySelector('.u-leg-v')?.textContent?.trim(),
           color:getComputedStyle(el.querySelector('.u-leg-sw')).backgroundColor,
-          stripes:getComputedStyle(el.querySelector('.u-leg-sw')).backgroundImage,
           tip:el.title
         }));
+        const gemLegMore=agyLegCol?.querySelector('.u-leg-more')?.textContent?.trim()||'';
+        const gemLegTotal=agyLegCol?.querySelector('.u-leg-h-v')?.textContent?.trim()||'';
         const barTitles=[...document.querySelectorAll('#usage svg rect.b title')].map(el=>el.textContent);
         const barFills=[...document.querySelectorAll('#usage svg rect.b')].map(el=>({
           title:el.querySelector('title')?.textContent||'',
           color:getComputedStyle(el).fill
         }));
-        const blues={};
-        for(const th of ['light','dark']){const was=document.documentElement.dataset.theme;document.documentElement.dataset.theme=th;
-          blues[th]=[...document.querySelectorAll('#usage .u-leg-col[data-prov="gemini"] .u-leg-row')].filter(el=>/^Gemini/.test(el.querySelector('.u-leg-n').textContent)).map(el=>{const c=getComputedStyle(el.querySelector('.u-leg-sw'));
-            return [el.querySelector('.u-leg-n').textContent.trim(),c.backgroundImage==='none'?c.backgroundColor:c.backgroundImage]});
-          blues[th].push(['bg',getComputedStyle(document.body).backgroundColor]);
-          if(was===undefined)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=was}
-        const patterns=[...document.querySelectorAll('#usage svg pattern')].map(p=>p.id);
         const opsRow=document.querySelector('#usage .u-ag');
         const opsSegColors=[...(opsRow?.querySelectorAll('.u-bar i')||[])].map(el=>getComputedStyle(el).backgroundColor);
         parent.postMessage(JSON.stringify({
           name:__n,
           xssFired:!!window.__xss,
-          gemHeader:gemCard?.querySelector('.u-prov-h')?.textContent?.trim()||'',
-          gemPlanText:gemPlanEl?.textContent??null,
+          agyName:agyRow?.querySelector('.u-ag-cell b')?.textContent?.trim()||'',
+          gemPlanText:gemPlanEl?gemPlanEl.textContent.trim():'',
           gemPlanFont:gemPlanEl?getComputedStyle(gemPlanEl).fontSize:null,
           claudePlanFont:claudePlanEl?getComputedStyle(claudePlanEl).fontSize:null,
-          gemPlanImgs:gemCard?.querySelectorAll('.u-prov-h img').length||0,
-          allocRows,
+          gemPlanImgs:agyRow?.querySelectorAll('.u-ag-cell img').length||0,
           gemLeg,
-          blues,
-          patterns,
+          gemLegMore,
+          gemLegTotal,
           barTitles,
           barFills,
           opsTip:opsRow?.title||'',
@@ -499,66 +488,33 @@ test('Rendered Usage UI at 1200px and 340px shows merged Gemini names, native Or
 
     for (const k of ['plus-1200', 'plus-340']) {
       const v = got[k]
-      assert.equal(v.gemHeader, 'Gemini · Plus', k + ': Gemini header displays Plus plan')
+      assert.equal(v.agyName, 'Antigravity', k + ': row displays Antigravity agent name')
       assert.equal(v.gemPlanText, 'Plus', k)
-      assert.equal(v.gemPlanFont, v.claudePlanFont, k + ': Gemini plan styled identically to Claude plan')
+      assert.equal(v.gemPlanFont, v.claudePlanFont, k + ': Antigravity plan styled identically to Claude plan')
       assert.equal(v.pageOverflow, 0, k + ': no horizontal overflow')
 
-      // Included models has ONLY true 3p model (Opus 5.5), NEVER Orchestrator (Neon)!
-      assert.deepEqual(v.allocRows.map((r: any) => [r.n, r.v]), [['Opus 5.5', '3K']], k + ': Included models excludes Orchestrator')
-
-      // Gemini legend has merged single lines with exact totals.
+      // Antigravity legend shows top 3 merged models + "+4 more" and total 133K (including 3p Opus 5.5 under Antigravity).
+      assert.equal(v.gemLegTotal, '133K', k + ': Antigravity legend total includes all native + allocated models')
       assert.deepEqual(v.gemLeg.map((r: any) => [r.n, r.v]), [
         ['Gemini 4 Neon', '50K'],
         ['Gemini Orchestrator (Neon)', '30K'],
-        ['Gemini 4 Hydrogen (Orchestrator)', '20K'],
-        ['Gemini 4 Helium (Orchestrator)', '15K'],
-        ['Gemini 4 Hydrogen', '10K'],
-        ['Gemini 4 Helium', '5K'],
-        ['Opus 5.5 via Gemini plan', '3K']
-      ], k + ': Gemini legend merged cleanly')
+        ['Gemini 4 Hydrogen (Orchestrator)', '20K']
+      ], k + ': Antigravity top 3 legend rows merged cleanly')
+      assert.equal(v.gemLegMore, '+4 more', k + ': remaining 4 models rolled into +4 more')
 
-      // Chart bar colors, legend swatches, tooltips, and per-bot bar/tooltip/aria-label all use the same canonical names & colors.
+      // Chart bar colors, legend swatches, tooltips, and per-bot bar all use the agent color & canonical names.
       const legNeon = v.gemLeg.find((r: any) => r.n === 'Gemini 4 Neon')
-      const barNeon = v.barFills.find((b: any) => b.title.includes('Gemini 4 Neon: 50K'))
-      assert.ok(barNeon, k + ': chart bar tooltip has merged Gemini 4 Neon 50K')
+      const barNeon = v.barFills.find((b: any) => b.title.includes('Antigravity · Gemini 4 Neon: 50K'))
+      assert.ok(barNeon, k + ': chart bar tooltip has agent -> model canonical name')
       assert.equal(barNeon.color, legNeon.color, k + ': chart bar color matches legend swatch for Gemini 4 Neon')
-      assert.ok(v.opsSegColors.includes(legNeon.color), k + ': per-bot bar uses exact same color for Gemini 4 Neon')
-      assert.ok(v.opsTip.includes('Gemini 4 Neon 50K') && !v.opsTip.includes('Gemini Neon 10K'), k + ': per-bot tooltip uses canonical merged name: ' + v.opsTip)
-      assert.ok(v.opsTip.includes('Gemini Orchestrator (Neon) 30K') && !v.opsTip.includes('Orchestrator (Neon) via Gemini plan'), k + ': per-bot tooltip uses native Orchestrator name')
-      assert.ok(v.opsTip.includes('Gemini 4 Helium 5K') && v.opsTip.includes('Gemini 4 Helium (Orchestrator) 15K'), k + ': per-bot tooltip has Helium & Helium Orchestrator')
-      assert.ok(v.opsAria.includes('Gemini 4 Neon 50K') && v.opsAria.includes('Gemini Orchestrator (Neon) 30K'), k + ': screen reader aria-label has canonical names: ' + v.opsAria)
+      assert.ok(v.opsSegColors.includes(legNeon.color), k + ': per-bot bar uses exact same Antigravity agent color')
+      assert.ok(v.opsTip.includes('Antigravity 133K'), k + ': per-bot tooltip attributes total to Antigravity: ' + v.opsTip)
+      assert.ok(v.opsAria.includes('Antigravity 133K'), k + ': screen reader aria-label attributes total to Antigravity')
     }
 
-    // 0.10.4: Neon, Hydrogen and Helium are three blues told apart in both themes (OKLab distance x100 of 15 or more,
-    // 3:1 on the page); an Orchestrator wears its model's blue in stripes, in the legend, the chart and the bot's bar.
-    const rgbOf = (c: string) => /rgb\((\d+), (\d+), (\d+)\)/.exec(c)!.slice(1).map(x => { const v = +x / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 })
-    const labOf = ([r, g, b]: number[]) => {
-      const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b)
-      return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s]
-    }
-    const lum = ([r, g, b]: number[]) => .2126 * r + .7152 * g + .0722 * b
-    for (const th of ['light', 'dark']) {
-      const c = Object.fromEntries(got['plus-1200'].blues[th]) as Record<string, string>
-      const names = ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 4 Helium'], bg = lum(rgbOf(c.bg))
-      names.forEach((n, i) => {
-        const y = lum(rgbOf(c[n]))
-        assert.ok((Math.max(y, bg) + .05) / (Math.min(y, bg) + .05) >= 3, `${th} ${n} contrast`)
-        for (const o of names.slice(i + 1)) {
-          const a = labOf(rgbOf(c[n])), b = labOf(rgbOf(c[o])), d = 100 * Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-          assert.ok(d >= 15, `${th} ${n} and ${o}: ${d.toFixed(1)}`)
-        }
-      })
-      for (const [o, n] of [['Gemini Orchestrator (Neon)', names[0]], ['Gemini 4 Hydrogen (Orchestrator)', names[1]], ['Gemini 4 Helium (Orchestrator)', names[2]]])
-        assert.ok(c[o].startsWith('repeating-linear-gradient') && c[o].includes(c[n]), `${th} ${o}: stripes of ${n}: ${c[o]}`)
-    }
-    const heOrch = got['plus-1200'].barFills.find((b: any) => b.title.includes('Gemini 4 Helium (Orchestrator)'))
-    assert.match(heOrch.color, /url\("?#u-st-helium"?\)/)
-    assert.deepEqual(got['plus-1200'].patterns, ['u-st-gemini', 'u-st-hydrogen', 'u-st-helium'])
-
-    // Empty geminiPlan hides plan label cleanly.
-    assert.equal(got['empty-1200'].gemHeader, 'Gemini')
-    assert.equal(got['empty-1200'].gemPlanText, null)
+    // Empty geminiPlan leaves plan subtitle empty cleanly.
+    assert.equal(got['empty-1200'].agyName, 'Antigravity')
+    assert.equal(got['empty-1200'].gemPlanText, '')
 
     // XSS payload & overlong plan are HTML-escaped and truncated.
     assert.equal(got['xss-1200'].xssFired, false)

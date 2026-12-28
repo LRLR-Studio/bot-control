@@ -58,7 +58,7 @@ turned('a card that lets the pointer through can be pressed again when the point
   await p.evalJs(`map.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })); 0`); assert.deepEqual(await none(), [], 'the pointer left the map')
   await p.mouse('mouseMoved', 2, 2); await sleep(300); await p.rest(); const [who, , x2, y2] = await t.covered(); await p.mouse('mouseMoved', x2, y2); assert.deepEqual(await none(), [who])
   await p.size(600, 900); await p.waitFor('botControlMap.list'); await sleep(200); assert.deepEqual(await none(), [], 'the list')
-  const [a, b] = await p.evalJs(`(() => { const e = document.querySelector('#map .node[data-bot="${who}"]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`); await p.click(a, b); assert.equal(await p.evalJs('ui.selected'), who, 'pressed in the list')
+  const [a, b] = await p.evalJs(`(() => { const e = document.querySelector('#bot-list [data-row="${who}"] .bl-actions [data-act=bot]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`); await p.click(a, b); assert.equal(await p.evalJs('ui.selected'), who, 'pressed in the list')
 })
 
 turned('where a card lies on another, one single move lights up the one that a press there opens', { bots: 12, projects: 2, steps: 4 }, async (p, _ids, t) => {

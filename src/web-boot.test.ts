@@ -96,10 +96,11 @@ test('without web in the layout file nothing of the view starts: no port, no loo
 })
 
 test('what the file may say of the view: an odd value turns it off and is named on the screen; what the panel gets says nothing of it', () => {
-  const { read, view }: any = (globalThis as any).BotLayout, web = (v: any) => { const l = read({ web: v }); return [l.web.on, l.web.devices, l.odd] }
-  assert.deepEqual(read({}).web, { on: false, devices: '' }); assert.deepEqual(read({}).odd, [])
-  assert.deepEqual(web({ on: true, devices: ['phone', ' host-a ', 'my phone', '', 'a,b'] }), [true, 'phone,host-a,my?phone,?,a?b', []])
-  assert.deepEqual(web({ on: true }), [true, '', []]); assert.deepEqual(web({ on: false, devices: ['phone'] }), [false, '', []])
-  for (const [v, odd] of [[null, ['web']], [true, ['web']], [{}, ['web.on']], [{ on: 'yes', devices: ['phone'] }, ['web.on']], [{ on: true, devices: 'phone' }, ['web.devices']], [{ on: true, devices: null }, ['web.devices']], [{ on: true, devices: ['phone', {}] }, ['web.devices']]] as any) assert.deepEqual(web(v), [false, '', odd], JSON.stringify(v))
-  assert.ok(!JSON.stringify(view(read({ web: { on: true, devices: ['phone'] } }))).includes('phone'))
+  const { read, view }: any = (globalThis as any).BotLayout, web = (v: any) => { const l = read({ web: v }); return [l.web.on, l.web.devices, l.web.usageDetails, l.odd] }
+  assert.deepEqual(read({}).web, { on: false, devices: '', usageDetails: false }); assert.deepEqual(read({}).odd, [])
+  assert.deepEqual(web({ on: true, devices: ['phone', ' host-a ', 'my phone', '', 'a,b'] }), [true, 'phone,host-a,my?phone,?,a?b', false, []])
+  assert.deepEqual(web({ on: true, usageDetails: true }), [true, '', true, []])
+  assert.deepEqual(web({ on: true }), [true, '', false, []]); assert.deepEqual(web({ on: false, devices: ['phone'], usageDetails: true }), [false, '', false, []])
+  for (const [v, odd] of [[null, ['web']], [true, ['web']], [{}, ['web.on']], [{ on: 'yes', devices: ['phone'] }, ['web.on']], [{ on: true, devices: 'phone' }, ['web.devices']], [{ on: true, devices: null }, ['web.devices']], [{ on: true, devices: ['phone', {}] }, ['web.devices']], [{ on: true, usageDetails: 'yes' }, ['web.usageDetails']]] as any) assert.deepEqual(web(v), [false, '', false, odd], JSON.stringify(v))
+  assert.ok(!JSON.stringify(view(read({ web: { on: true, devices: ['phone'], usageDetails: true } }))).includes('phone'))
 })

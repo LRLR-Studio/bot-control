@@ -2,12 +2,9 @@
 // hover on it does. The map itself is map3d.js. Classic script loaded after panel.js.
 // Reads from panel.js: $, map, ui, data, st, flows, jobs, still, paneHidden, card, paintCard, paintMe, nameOf, meName, botMeta, TRACE_MIN, wide, beside, detailClosing, drawWorkStrip, paintSelection, drawEdgeTip, trace, openEdgeActivity, openDetail, closeDetail, setHover, booted; panel-projects.js: arranged, layoutNow, layoutSig, pageOf, pageTitle; panel-tabs.js: syncBleed, projectTo; panel-arrival.js: lineLanded; panel-hover.js: hidePeek, peekFacts, liveNow, peekReadOnly, pkBtnAttrs.
 // Provides to panel.js: botMap (made once, by drawMap), drawMap, fitMap, mapGo, mapReturn, mapBack; to panel-tabs.js: mapEmpty; to tests: window.botControlMap.
-// A panel narrower than the first shows its bots as a list; from the second on it shows the map again (between the two it
-// keeps what it shows, so an edge dragged about there never flips it). At 640 px the smallest name is still about 9 px.
-const MAP_LIST_W=640,MAP_BACK_W=680,MAP_MIN_H=480;
+const MAP_MIN_H=480;
 const MAP_FULL_W=1100; // narrower than this the map gets taller than a low window, little by little: the page scrolls, the names stay readable
-let mapListed=false;
-function mapListOn(){const w=$('#app').clientWidth;return mapListed=w<(mapListed?MAP_BACK_W:MAP_LIST_W)}
+const mapListOn=()=>ui.findList||innerWidth<640||prefsNow.botView==='list';
 let mapSeen=true; // the map is on the page's visible part
 const shortAgo=html=>html?' · '+String(html).replace(/<[^>]*>/g,''):'';
 // The room under the map's top, less the page's own bottom padding.
@@ -19,7 +16,7 @@ function mapRoom(){
 function mapLeaves(id){
  const f=peekFacts(id),key=c=>c.token||c.name;
  const chats=[...f.activeChats,...f.idleChats].sort((a,b)=>Number(b.chat.home)-Number(a.chat.home)||(key(a)<key(b)?-1:1));
- const one=(w,chat)=>({key:w.key+(w.id||''),chat,name:w.title,sub:w.wait?T.heldShort+' · '+waitedFor(w.wait):w.stateLabel+shortAgo(w.elapsed),say:w.wait?w.stateLabel:'',on:liveNow(w),held:!!w.wait,bad:w.state==='failed',at:w.at,w});
+ const one=(w,chat)=>({key:w.key+(w.id||''),chat,name:prefsNow.cardTask==='off'?w.stateLabel:w.title,sub:prefsNow.cardTime==='off'?'':w.wait?T.heldShort+' · '+waitedFor(w.wait):w.stateLabel+shortAgo(w.elapsed),say:w.wait?w.stateLabel:'',on:liveNow(w),held:!!w.wait,bad:w.state==='failed',at:w.at,w});
  const workers=[...chats.flatMap(c=>c.workers.map(w=>one(w,key(c)))),...f.unlinked.map(w=>one(w,null))].sort((a,b)=>b.on-a.on||b.at-a.at);
  return {chats:chats.map(c=>({key:key(c),name:c.name,on:c.working})),workers};
 }
@@ -28,7 +25,7 @@ function mapLeaves(id){
 const DIR_OF={left:'left',right:'right',top:'up',bottom:'down',rest:'left'};
 function openInput(pid,A=arrangeFor(pid)){
  const lone=pid==='shared',groups=layoutTable(layoutNow),order=id=>botMeta(id)?.order??99;
- const bots=[...A.bots].filter(([,b])=>!lone||!b.proj).sort(([p],[q])=>order(p)-order(q)||(p<q?-1:1)).map(([id,b])=>({id,proj:b.proj,grp:b.free||b.dock?'':b.grp,dock:b.dock,every:b.every,lead:!!b.proj&&botMeta(id)?.role==='manager',w:window.BotMapOpen.cardW(nameOf(id))}));
+ const bots=[...A.bots].filter(([id,b])=>!prefsNow.hiddenBots?.includes(id)&&(!lone||!b.proj)).sort(([p],[q])=>order(p)-order(q)||(p<q?-1:1)).map(([id,b])=>({id,proj:b.proj,grp:b.free||b.dock?'':b.grp,dock:b.dock,every:b.every,lead:!!b.proj&&botMeta(id)?.role==='manager',w:window.BotMapOpen.cardW(nameOf(id))}));
  return {view:pid,style:mapPrefs.layout==='orbit'?'orbit':'scatter',bots,
   projects:lone?[]:layoutNow.projects.map(p=>({id:p.id,title:p.title,dir:DIR_OF[PLACE_NAMES[p.side]],groups:groups.find(g=>g.id===p.id).groups.map(({id,title})=>({id,title}))}))};
 }
@@ -62,10 +59,11 @@ function keepPlan(sig,plan){mapPlans[sig]=plan;if(plansKnown)storePlan(sig,plan)
 let prepareT=0;
 function prepareAll(){clearTimeout(prepareT);if(!PROJECT_LIST.includes('all')||ui.project==='all')return;prepareT=setTimeout(()=>{if(!mapPlans)return askPlans();if(data&&botMap&&!paneHidden()&&ui.tab==='map'&&ui.project!=='all')botMap.prepare(openInput('all'))},2500)}
 function mapModel(){
- const edges=window.BotState.mapEdges(data.bots,flows,st?.decisions||[],Date.now(),0);
+ const shown=data.bots.filter(id=>!prefsNow.hiddenBots?.includes(id));
+ const edges=window.BotState.mapEdges(shown,flows,st?.decisions||[],Date.now(),0);
  // Dotted, with ◆: a decision still waits for the owner (an answer on its way no longer does).
  const waits=new Set(edges.filter(e=>e.events.some(x=>x.decision&&x.answer!=='sent')).map(e=>e.a==='ME'?e.b:e.a));
- const A=arrangeFor(ui.project),bots=data.bots.filter(id=>id!=='ME').map((id,i)=>{
+ const A=arrangeFor(ui.project),bots=shown.filter(id=>id!=='ME').map((id,i)=>{
   const m=botMeta(id),{proj,side,grp,title,hub,top,low,free}=A.bots.get(id);
   return {id,key:m?.seat||id,name:nameOf(id),side,grp,title,hub,top,low,free,lead:!!proj&&m?.role==='manager',order:m?.order??i,on:!!st?.byBot[id]?.active,wait:waits.has(id)};
  });
@@ -75,8 +73,8 @@ function mapModel(){
 }
 function makeMap(){
  botMap=window.BotMap3D.create(map,{still,room:mapRoom,leaves:mapLeaves,card,
-  hidden:()=>paneHidden()||ui.tab!=='map'||!mapSeen,full:()=>document.documentElement.clientWidth, // it reaches from edge to edge (syncBleed)
-  list:mapListOn,cards:()=>ui.workerCards===true,onCards:on=>{ui.workerCards=on;saveUi()},
+  hidden:()=>paneHidden()||ui.tab!=='map'||map.hidden||!mapSeen,full:()=>document.documentElement.clientWidth, // it reaches from edge to edge (syncBleed)
+  cards:()=>ui.workerCards===true,onCards:on=>{ui.workerCards=on;saveUi();choosePref({workerCards:on?'on':'off'})},lineScale:()=>({thin:.65,bold:1.45}[prefsNow.lineWidth]||1),
   workerButton:w=>peekReadOnly()?'<div class="gwk" role="img"></div>':'<button type="button" class="gwk" '+pkBtnAttrs(w.btn,'')+'></button>', // the web view opens nothing
   plans:()=>mapPlans,keepPlan,
   onMove:()=>{hidePeek();setHover({edge:null},true)},
@@ -89,9 +87,9 @@ function makeMap(){
 // Nothing to show here: say so, in the map's own place. No bots at all is a new Orca, not a fault.
 function mapEmpty(){
  const all=!!data&&!data.bots.length,none=!!data&&(all||layoutNow.projects.length>0&&ui.project!=='all'&&!data.bots.some(id=>(mapPages.length<2?projectOfBot(id):pageOf(id))===ui.project));
- const says=data?.macOnly?T.macOnly:all?T.noBots:none?'No '+pageTitle(ui.project)+' bots in this snapshot.':'',low=none&&[...arrangeFor(ui.project).bots].find(([,b])=>b.low||b.dock==='low')?.[0];
- map.classList.toggle('map-empty',none);map.querySelector('.gb').dataset.empty=says;
- // In the space it hangs under the lowest of the cards in the middle, so it never lies behind one; in the list it is a row of its own.
+ const says=data?.macOnly?T.macOnly:all?T.noBots:none?window.BotState.i18n.t('ui.noABotsInThisSnapshot',{a:pageTitle(ui.project)}):'',low=none&&[...arrangeFor(ui.project).bots].find(([,b])=>b.low||b.dock==='low')?.[0];
+ map.classList.toggle('map-empty',none);
+ // In the space it hangs under the lowest of the cards in the middle, so it never lies behind one.
  const under=says&&(low&&map.querySelector('.node[data-bot="'+CSS.escape(low)+'"]')||map.querySelector('.node.me'));
  // An element of its own: ::before and ::after of a card belong to its flash and its fading.
  let note=map.querySelector('.map-none');const host=under&&under.closest('.c3');
@@ -116,20 +114,29 @@ function askMapFiles(){
   else setTimeout(askMapFiles,Math.min(15000,500*2**mapTries));
  });
 }
+let cameraSet=false;
+function customCamera(reset=false){
+ if(!botMap||!botMap.look||cameraSet&&!reset)return;
+ const tilt={flat:-.16,tilted:.18}[prefsNow.tilt]||0,zoom={near:1.15,far:.88}[prefsNow.zoom]||1;
+ if(tilt||zoom!==1)botMap.look({tilt,zoom});else if(reset)botMap.whole();
+ cameraSet=true;
+}
 function drawMap(){
- if(ui.tab!=='map'||!data||!map.clientWidth)return;
+ if(ui.tab!=='map'||!data||!$('#mapview').clientWidth)return;
+ if(botList.show())return;
  syncBleed();drawWorkStrip();
  if(!botMap){if(mapGone().length){if(!mapAsking)askMapFiles();return}makeMap()}
- const open=arrangeFor(ui.project).open;if(open&&!mapPlans){askPlans();if(!mapListOn())return}
+ const open=arrangeFor(ui.project).open;if(open&&!mapPlans){askPlans();return}
  map.classList.remove('loading');map.classList.toggle('open',open);
  map.querySelectorAll('.node[data-bot]').forEach(paintCard);
- botMap.layout();botMap.sync(mapModel());mapEmpty();prepareAll();
+ botMap.layout();botMap.sync(mapModel());customCamera();mapEmpty();prepareAll();
  fitCards(map);paintSelection();drawEdgeTip();
 }
 // Another width or height: the same map, fitted.
 function fitMap(){
- if(ui.tab!=='map'||!data||!botMap)return;
- const list=botMap.list;syncBleed();botMap.layout();if(list||botMap.list)fitCards(map); // into the list, in it, and out of it again
+ if(ui.tab!=='map'||!data)return;
+ if(map.hidden!==mapListOn()||map.hidden)return drawMap();
+ syncBleed();botMap?.layout();
 }
 // Details opened on a bot: when its card is out of view, or the column leaves the map so little room that names get
 // too small, the map goes to it (and back when they close). An open map is asked as it will be then: how wide, how much of it under the column.

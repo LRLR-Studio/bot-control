@@ -23,7 +23,7 @@ case "$*" in
   'bot list'*) echo '{"ok":true,"result":{"bots":[{"id":"${BOT}","name":"helper"}]}}';;
   'account list'*) echo '${JSON.stringify({ ok: true, result: { claude: { accounts: [], activeAccountId: null, systemDefault: { hasAuth: true } }, codex: { accounts: [], activeAccountId: null, systemDefault: { hasAuth: true } }, antigravity: { accounts: [], activeAccountId: 'agy-1' }, rateLimits: { claude: limits, codex: { ...limits, planType: 'pro' } } } })}';;
   'bot item list'*) echo '{"ok":true,"result":{"items":[],"page":{"nextCursor":null}}}';;
-  'bot chats'*) echo '{"ok":true,"result":{"chats":[{"id":"home-1","home":true,"closed":false,"title":"Home","lastActivityAt":${now}}]}}';;
+  'bot chats'*) printf '%s' '{"ok":true,"result":{"chats":[{"id":"home-1","home":true,"closed":false,"title":"Home","lastActivityAt":${now},"lastSaid":"First line ${'z'.repeat(160)}\\nPrivate second line"}]}}';;
   'worktree ps'*) echo '{"ok":true,"result":{"worktrees":[]}}';;
   'orchestration inbox'*) echo '{"ok":true,"result":{"messages":[]}}';;
   'orchestration worker-list'*) echo '{"ok":true,"result":{"workers":[],"page":{"nextCursor":null}}}';;
@@ -81,7 +81,7 @@ async function start(stored: Record<string, any> = {}, { bad = () => false as an
       settings: { get: async () => null, onDidChange: () => {} } })
   } finally { globalThis.setInterval = given }
   await wait(30)
-  const ask = (n: string, input: any = {}) => handlers[n](input, { signal: new AbortController().signal })
+  const ask = (n: string, input: any = {}, panelId = 'local') => handlers[n](input, { signal: new AbortController().signal, panel: { id: panelId } })
   return { store, posts, ask, event: () => event({}), look: () => looks[0](), text: () => [...store.entries()].map(e => e.join('=')).join('\n'),
     stop: async () => { await main.deactivate(); console.warn = warn; console.info = info } }
 }
@@ -126,6 +126,19 @@ test('without remaining-usage.json nothing is read before a panel asks, and none
   try { b.event(); b.look(); await settle(); assert.deepEqual([[...opened], programs(), written()], [[], [], {}]) } finally { await b.stop() }
 })
 
+// Inspect the wire data as well as the formatter used by the panel. Include legacy
+// strings so an extra untranslated line cannot slip past the no-flicker checks.
+type FileNotice = {key: 'remaining' | 'write', code: string, file?: string}
+const fileNotes = (warnings: FileNotice[]) => warnings.filter(w =>
+  w.key === 'remaining' || w.key === 'write' || /remainingFile|remaining-usage|written/.test(String(w)))
+function checkNotice(notice: FileNotice, english: string, korean: string) {
+  const lang = (globalThis as any).BotState.i18n.create()
+  for (const [tag, text] of [['en', english], ['ko', korean], ['en', english]]) {
+    lang.choose(tag)
+    assert.equal(lang.warning(notice), text)
+  }
+}
+
 test('the layout file names another place for remaining-usage.json: only there is it written; a place that may not be is told on the screen', async () => {
   const OTHER = '.config/other-tool/remaining-usage.json', other = () => { try { return JSON.parse(fs.readFileSync(join(HOME, OTHER), 'utf8')) } catch { return null } }
   inUse(true); layout({ usage: { remainingFile: '~/' + OTHER } }); const a = await start(choice({ prompts: 'off' }))
@@ -134,19 +147,28 @@ test('the layout file names another place for remaining-usage.json: only there i
     // The layout file goes: the place it named last holds.
     layout(null); fs.writeFileSync(join(HOME, OTHER), '{}'); await a.ask('usage', { force: true }); await until(() => other()?.sources, 'still there'); assert.deepEqual(written(), {})
   } finally { await a.stop() }
-  const told = async (remainingFile: string) => { layout({ usage: { remainingFile } }); const w = await start(choice({ prompts: 'off' })); try { w.look(); await w.ask('usage', { force: true }); await settle(); return [(await w.ask('snapshot', { force: true })).warnings.filter((t: string) => /remainingFile/.test(t)), (await w.ask('prefs')).remaining] } finally { await w.stop() } }
-  assert.deepEqual(await told('~/../x.json'), [['layout.json: usage.remainingFile must be a .json file inside your home folder'], false])
-  put('.config/other-tool/theirs.json', '{"theme":"dark"}'); assert.deepEqual(await told('~/.config/other-tool/theirs.json'), [['layout.json: usage.remainingFile already holds something else, so it is left alone'], false])
+  const told = async (remainingFile: string) => { layout({ usage: { remainingFile } }); const w = await start(choice({ prompts: 'off' })); try { w.look(); await w.ask('usage', { force: true }); await settle(); return [fileNotes((await w.ask('snapshot', { force: true })).warnings), (await w.ask('prefs')).remaining] } finally { await w.stop() } }
+  const outside = await told('~/../x.json')
+  assert.deepEqual(outside, [[{key: 'remaining', code: 'inside'}], false])
+  checkNotice(outside[0][0], 'layout.json: usage.remainingFile must be a .json file inside your home folder',
+    'layout.json의 usage.remainingFile에는 홈 폴더 안의 .json 파일을 지정하세요.')
+  put('.config/other-tool/theirs.json', '{"theme":"dark"}')
+  const occupied = await told('~/.config/other-tool/theirs.json')
+  assert.deepEqual(occupied, [[{key: 'remaining', code: 'occupied'}], false])
+  checkNotice(occupied[0][0], 'layout.json: usage.remainingFile already holds something else, so it is left alone',
+    'layout.json의 usage.remainingFile에 지정한 파일에 다른 데이터가 있어 그대로 두었습니다.')
   assert.equal(fs.readFileSync(join(HOME, '.config/other-tool/theirs.json'), 'utf8'), '{"theme":"dark"}'); assert.deepEqual(written(), {}); layout(null); inUse(false)
 })
 
 test('remaining-usage.json that cannot be written is told at once in the same line, without flicker, until it can or Usage is off', async () => {
   const dir = join(HOME, '.config/shut'); fs.mkdirSync(dir, { recursive: true }); inUse(false); layout({ usage: { remainingFile: '~/.config/shut/left.json' } }); fs.chmodSync(dir, 0o555)
   // As a panel asks: never forced, so the answer is the one read a moment ago. posts: what an open panel hears.
-  const w = await start(choice({ prompts: 'off' })), of = (l: string[]) => l.filter(t => /written/.test(t)), says = async () => of((await w.ask('snapshot')).warnings), posts = () => w.posts.filter(p => p.warnings).map(p => of(p.warnings)), go = async () => { await w.ask('usage', { force: true }); await settle() }
+  const w = await start(choice({ prompts: 'off' })), says = async () => fileNotes((await w.ask('snapshot')).warnings), posts = () => w.posts.filter(p => p.warnings).map(p => fileNotes(p.warnings)), go = async () => { await w.ask('usage', { force: true }); await settle() }
   try {
-    assert.deepEqual(await says(), []); await go(); const LINE = 'layout.json: usage.remainingFile could not be written: its folder does not allow it'
+    assert.deepEqual(await says(), []); await go(); const LINE = {key: 'write', file: 'usage.remainingFile', code: 'denied'}
     assert.deepEqual([await says(), posts()], [[LINE], [[LINE]]], 'said, and an open panel told')
+    checkNotice(posts()[0][0], 'layout.json: usage.remainingFile could not be written: its folder does not allow it',
+      'layout.json: usage.remainingFile 쓰기 실패 · 해당 폴더에 쓸 수 없습니다.')
     for (let i = 0; i < 3; i++) { await go(); assert.deepEqual(await says(), [LINE], 'it stays') } assert.equal(posts().length, 1, 'and is told once')
     await w.ask('snapshot', { force: true }); assert.deepEqual(await says(), [LINE], 'also after a whole read')
     fs.chmodSync(dir, 0o755); await go(); assert.deepEqual([await says(), posts()], [[], [[LINE], []]]); assert.ok(fs.existsSync(join(dir, 'left.json')))
@@ -154,7 +176,11 @@ test('remaining-usage.json that cannot be written is told at once in the same li
     await w.ask('setPrefs', { usage: 'full' }); await go(); assert.deepEqual(await says(), [LINE], 'and again when it is on')
     const n = posts().length, held = w.posts.length; await w.ask('setPrefs', { usage: 'limits' }); assert.deepEqual([await says(), posts().slice(n).filter(p => !p.length)], [[LINE], []], 'between the two that read it stays'); await w.ask('setPrefs', { usage: 'full' }); assert.deepEqual([await says(), posts().slice(n).filter(p => !p.length)], [[LINE], []]); assert.ok(w.posts.length > held); await go()
     // The usual place has no field to name.
-    layout(null); inUse(true); layout({}); fs.chmodSync(join(HOME, '.config/bot-control'), 0o555); await w.ask('snapshot', { force: true }); await go(); assert.deepEqual(await says(), ['remaining-usage.json could not be written: its folder does not allow it'])
+    layout(null); inUse(true); layout({}); fs.chmodSync(join(HOME, '.config/bot-control'), 0o555); await w.ask('snapshot', { force: true }); await go()
+    const usual = await says()
+    assert.deepEqual(usual, [{key: 'write', file: 'remaining-usage.json', code: 'denied'}])
+    checkNotice(usual[0], 'remaining-usage.json could not be written: its folder does not allow it',
+      'remaining-usage.json 쓰기 실패 · 해당 폴더에 쓸 수 없습니다.')
   } finally { fs.chmodSync(dir, 0o755); fs.chmodSync(join(HOME, '.config/bot-control'), 0o755); await w.stop(); layout(null); inUse(false) }
 })
 
@@ -182,7 +208,7 @@ test('Gemini limits and paired computers turned off in the settings: from the ne
     const news = () => w.posts.filter((v: any) => v.usage === true).length, had = news(); await set({ otherComputers: false }); await set({ otherComputers: true }); await settle(); assert.equal(news(), had)
     await set({ askGemini: 'no' }); await until(() => news() > had, 'new usage after Off'); await settle(); forget(); await set({ askGemini: 'limits' }); await until(() => /^agy usage/m.test(calls()), 'agy asked at once'); await settle()
     assert.deepEqual(await set({ askGemini: 'no' }), { askGemini: 'no', otherComputers: true }); assert.deepEqual(await read(), [false, false, true])
-    assert.deepEqual(await set({ otherComputers: false }), { askGemini: 'no', otherComputers: false }); assert.deepEqual(await read(), [false, false, false]); assert.deepEqual(file(), { v: 1, note: 'mine', usage: { askGemini: 'no' }, otherComputers: false })
+    assert.deepEqual(await set({ otherComputers: false }), { askGemini: 'no', otherComputers: false }); assert.deepEqual(await read(), [false, false, false]); assert.deepEqual(file(), { v: 1, note: 'mine', read:{prompts:'off'}, usage: { askGemini: 'no' }, otherComputers: false })
     await set({ askGemini: 'limits and plan' }); await set({ otherComputers: true }); assert.deepEqual(await read(), [true, true, true])
     assert.equal((await w.ask('setLayout', { rev: (await w.ask('layoutForm')).form.rev, change: { op: 'read', askGemini: 'often' } })).ok, false)
     // A value put there by hand that nobody understands is Off, on the screen too.
@@ -230,6 +256,45 @@ test('usage off: what was stored goes, also a save on its way, and stays gone af
     await until(() => [...again.store.keys()].some(k => k.startsWith('usage:v1')), 'stored again')
   } finally { await again.stop() }
   layout(null)
+})
+
+test('the browser drops a preview even if the worker includes it', async () => {
+  const { createWebView } = await import('./web.mjs')
+  const view = createWebView()
+  for (const promptsOff of [false, true, undefined]) {
+    const data = { schema: 2, bots: ['b'], promptsOff, lastSaid: { b: 'private preview' } }
+    for (const v of [view.reply('snapshot', data), view.reply('saved', data), view.post('live', data)]) {
+      assert.equal(v?.lastSaid, undefined)
+      assert.ok(!JSON.stringify(v).includes('private preview'))
+    }
+    assert.equal(data.lastSaid.b, 'private preview')
+  }
+})
+
+test('last chat words are only returned to Detailed, never stored or broadcast', async () => {
+  inUse(false); layout(null)
+  const w = await start(choice({usage:'off',prompts:'on'}))
+  try {
+    const read = (listLook?:string) => w.ask('snapshot',{listLook})
+    assert.ok(!JSON.stringify(await read()).includes('First line'))
+    for(const listLook of ['compact','first','detailed','first']) {
+      await w.ask('setPrefs',{listLook})
+      const s=await read(listLook)
+      const browser=await w.ask('snapshot',{listLook:'detailed'},'web')
+      assert.ok(!Object.hasOwn(browser,'lastSaid'))
+      assert.ok(!JSON.stringify(browser).includes('First line'))
+      assert.ok(!JSON.stringify(s).includes('Private second line'))
+      if(listLook==='detailed') {
+        assert.deepEqual(Object.values(s.lastSaid),['First line '+'z'.repeat(149)])
+        assert.ok(!JSON.stringify((globalThis as any).BotState.forSaving(s)).includes('First line'))
+        assert.ok(!JSON.stringify(await read('compact')).includes('First line'))
+      } else assert.ok(!JSON.stringify(s).includes('First line'))
+    }
+    await w.ask('setPrefs',{listLook:'detailed',prompts:'off'})
+    assert.ok(!JSON.stringify(await read('detailed')).includes('First line'))
+  } finally {await w.stop()}
+  assert.ok(!w.text().includes('First line'))
+  assert.ok(!JSON.stringify(w.posts).includes('First line'))
 })
 
 test('prompts off: no chat is opened for them and no text is left in what is stored, sent or posted; on brings them back', async () => {
@@ -309,7 +374,7 @@ test('choosing again while the storage cannot be read holds at once and is store
   try {
     const r = await w.ask('setPrefs', { usage: 'limits' }); assert.deepEqual([r.ok, r.saved, r.prefs], [true, false, { usage: 'limits', prompts: null }])
     assert.equal((await w.ask('usage')).only, 'limits'); assert.equal(kept(w).usage, 'off')
-    down = false; w.look(); await until(() => kept(w).usage === 'limits', 'stored'); assert.deepEqual(kept(w), { ...choice(OFF)['prefs:v1'], v: 1, usage: 'limits' })
+    down = false; w.look(); await until(() => kept(w).usage === 'limits', 'stored'); assert.deepEqual(kept(w), { ...choice(OFF)['prefs:v1'], v: 1, migrated:true, usage: 'limits' })
   } finally { await w.stop() }
 })
 
@@ -357,4 +422,28 @@ test('the worker stores the last good layout for the next one, and a map made wh
   const old = { at: 1, mark: 'the saved map' }, c = await start({ ...choice({ usage: 'off', prompts: 'off' }), lastSnapshot: old })
   try { assert.deepEqual(titles(await c.ask('snapshot', { force: true })), []) } finally { await c.stop() }
   assert.deepEqual(saved(c), old); layout(null)
+})
+
+test('usageBot reads no session files when usage is off or limits, and returns breakdown without prompt text when full', async () => {
+  inUse(false); layout(null)
+  for (const usage of ['off', 'limits'] as const) {
+    layout(null); forget()
+    const w = await start(choice({ usage, prompts: 'off' }))
+    try {
+      const r = await w.ask('usageBot', { bot: BOT, range: '24h' })
+      assert.equal(r.missing, usage)
+      await settle()
+      assert.deepEqual([...opened], [], `usageBot with usage=${usage} opens no files`)
+      assert.deepEqual(programs(), [], `usageBot with usage=${usage} runs no programs`)
+    } finally { await w.stop() }
+  }
+  layout(null); forget()
+  const w = await start(choice({ usage: 'full', prompts: 'off' }))
+  try {
+    await w.ask('snapshot'); await w.ask('usage')
+    const r = await w.ask('usageBot', { bot: BOT, range: '24h' })
+    assert.equal(r.bot, BOT)
+    assert.ok(!JSON.stringify(r).includes(SECRET), 'usageBot never includes prompt text')
+    assert.ok(r.total > 0 && r.chats.length >= 1)
+  } finally { await w.stop() }
 })

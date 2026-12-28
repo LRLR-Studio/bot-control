@@ -56,16 +56,16 @@ function syncPages(){
  if(!PROJECT_LIST.includes(ui.project))projectTo(PROJECT_LIST[0],{quiet:true});
  const sig=layoutSig+PROJECT_LIST.join();if(sig===tabsSig)return;tabsSig=sig;drawTabBar();
 }
-const pageTitle=pid=>pid==='all'?'All projects':pid==='shared'?layoutNow.projects.length?'No project':'All bots':window.BotState.PROJECT_META[pid]?.title||pid;
-const pageLabel=()=>map.setAttribute('aria-label',pageTitle(ui.project)+(layoutNow.projects.length?' bot map':', bot map'));
+const pageTitle=pid=>pid==='all'?window.BotState.i18n.t('ui.allProjects'):pid==='shared'?layoutNow.projects.length?window.BotState.i18n.t('ui.noProject'):window.BotState.i18n.t('ui.allBots'):window.BotState.PROJECT_META[pid]?.title||pid;
+const pageLabel=()=>map.setAttribute('aria-label',window.BotState.i18n.t('ui.aBotMap',{a:pageTitle(ui.project)}));
 function drawTabBar(){
  const host=$('.proj-tabs'),bar=host.parentElement,list=layoutNow.projects.length?PROJECT_LIST:[];
  bar.classList.remove('wait');bar.hidden=!list.length;host.classList.toggle('many',list.length>2);
  host.querySelectorAll('.proj-tab').forEach(b=>b.remove());
  for(const pid of list){
   const p=layoutNow.projects.find(p=>p.id===pid),b=document.createElement('button'),logo=picture('logo-'+pid)?p?.logo:null,name=pageTitle(pid);
-  b.type='button';b.className='proj-tab'+(logo?.style==='plate'?' plate':'');b.id='ptab-'+pid;b.dataset.project=pid;b.setAttribute('role','tab');b.setAttribute('aria-controls','map');
-  b.innerHTML='<span class="logo-lockup'+(logo&&logo.style!=='tint'?' boxed':'')+'" aria-label="'+safe(name)+'">'+(!logo?'<span class="logo-name">'+safe(pid==='all'?'All':name)+'</span>'
+  b.type='button';b.className='proj-tab'+(logo?.style==='plate'?' plate':'');b.id='ptab-'+pid;b.dataset.project=pid;b.setAttribute('role','tab');b.setAttribute('aria-controls','mapview');
+  b.innerHTML='<span class="logo-lockup'+(logo&&logo.style!=='tint'?' boxed':'')+'" aria-label="'+safe(name)+'">'+(!logo?'<span class="logo-name">'+safe(pid==='all'?window.BotState.i18n.t('ui.all'):name)+'</span>'
    :logo.style==='tint'?'<span class="logo-tint" data-art="logo-'+pid+'"></span>'
    :'<span class="logo-badge"><img class="logo-img" alt="'+safe(name)+'" decoding="async" draggable="false" data-art="logo-'+pid+'"></span>')+'</span><span class="pt-meta" id="pmeta-'+pid+'"></span>';
   const ratio=logo&&(logo.ratio||shapes['logo-'+pid]);if(ratio)b.querySelector('[data-art]').style.setProperty('--ratio',ratio);

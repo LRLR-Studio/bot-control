@@ -86,7 +86,9 @@ function createSigns(host, press) {
     begin() { seen = new Set() },
     put(id, t, o, size, al) {
       let e = all.get(id); if (!e) { all.set(id, e = document.createElement('button')); e.type = 'button'; e.onclick = () => press(id); host.append(e) }
-      const cls = 'pn of-' + root.BotLayout.NAMES[t.side]; if (e.className !== cls) e.className = cls; if (e.textContent !== t.text) { e.textContent = t.text; e.title = 'Show only ' + t.text }
+      const cls = 'pn of-' + root.BotLayout.NAMES[t.side]; if (e.className !== cls) e.className = cls; if (e.textContent !== t.text) e.textContent = t.text
+      const tip = root.BotState.i18n.t('ui.showOnly', {a:t.text})
+      if (e.title !== tip) e.title = tip
       e.hidden = false; e.style.fontSize = size.toFixed(1) + 'px'; e.style.opacity = al.toFixed(3); e.style.transform = `translate(${o[0].toFixed(1)}px,${o[1].toFixed(1)}px) translate(-50%,-50%)`; seen.add(id)
     },
     end() { for (const [id, e] of all) if (!seen.has(id)) e.hidden = true },

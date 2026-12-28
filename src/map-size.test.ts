@@ -19,7 +19,7 @@ test('a panel that was too narrow for the map and is widened in one step shows t
   for (const [say, s, from, to] of [['no layout file', snap(12, 0), '', ''], ['All', snap(16, 2), '', ''], ['from a tab with seats to All in the list', seated, 'harbor', 'all'], ['from All to a tab with seats in the list', seated, 'all', 'harbor']] as any) for (const width of [844, 1400]) {
     const start = async (w: number, project: string) => { await p.boot(s, { width: w, all: true, ...(project ? { stored: { uiState: { v: 2, at: Date.now(), project } } } : {}) }); await settle(p) }
     await start(width, to); const right = await cards(p); assert.ok(Object.keys(right).length > 3)
-    await start(390, from); if (to) await p.evalJs(`projectTo('${to}'); 0`); await sleep(60); assert.equal((await p.map()).list, true); await p.size(width); await settle(p); same(await cards(p), right, `${say}, ${width}`)
+    await start(390, from); if (to) await p.evalJs(`projectTo('${to}'); 0`); await sleep(60); assert.equal(await p.evalJs("!document.querySelector('#bot-list').hidden && !!document.querySelector('.bl-home')"), true); await p.size(width); await settle(p); same(await cards(p), right, `${say}, ${width}`)
     if (from) { await start(width, from); await p.size(390); await sleep(120); await p.evalJs(`projectTo('${to}'); 0`); await p.size(width); await settle(p); same(await cards(p), right, `${say}, back to ${width}`) }
   }
 }))

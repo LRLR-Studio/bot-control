@@ -1,3 +1,4 @@
+// 640 is the narrowest view that has map cards and their hover controls.
 // All projects on one map, the tabs around it, and what the person's four map choices do (panel-projects.js mapPrefs),
 // in a real browser with real keys and presses.
 import assert from 'node:assert/strict'
@@ -80,5 +81,5 @@ test('on All a real pointer works as on the other pages: a card under it tells a
 }))
 test('the first start on All: while the places are worked out no card shows, and none is ever seen on top of another', opt, () => withPanel('bc-first-', none, async p => {
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { window.__piles = []; window.__early = 0; const look = () => { const st = window.botControlMap?.state, seen = [...document.querySelectorAll('#map .c3')].filter(e => +getComputedStyle(e).opacity > 0 && getComputedStyle(e).visibility === 'visible'), at = new Set(seen.map(e => (r => Math.round(r.left) + ',' + Math.round(r.top))(e.getBoundingClientRect()))); if (st && !st.list && seen.length > at.size) __piles.push([seen.length, at.size, st.frames]); if (st && !st.frames && document.querySelector('#map .c3')) __early++; requestAnimationFrame(look) }; requestAnimationFrame(look) })()` })
-  for (const o of [{ all: true, width: 1600, height: 900 }, { all: true, width: 340, height: 800 }]) { await p.boot(snap(30, 2), { ...o, motion: true }); await p.rest(); assert.ok(await p.evalJs('__early') > 0, 'there was a moment without places'); assert.deepEqual(await p.evalJs('__piles'), []); assert.equal(await p.evalJs(`[...document.querySelectorAll('#map .c3')].filter(e => +getComputedStyle(e).opacity < .3).length`), 0) }
+  for (const o of [{ all: true, width: 1600, height: 900 }, { all: true, width: 640, height: 800 }]) { await p.boot(snap(30, 2), { ...o, motion: true }); await p.rest(); assert.ok(await p.evalJs('__early') > 0, 'there was a moment without places'); assert.deepEqual(await p.evalJs('__piles'), []); assert.equal(await p.evalJs(`[...document.querySelectorAll('#map .c3')].filter(e => +getComputedStyle(e).opacity < .3).length`), 0) }
 }))

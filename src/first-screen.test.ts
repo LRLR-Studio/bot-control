@@ -8,8 +8,8 @@ import './layout.js'
 const L = (globalThis as any).BotLayout, none = (e: string[]) => assert.deepEqual(e, [])
 
 // The note's own element under the map's middle card, or in the list a row of its own: its box as drawn, how much of it shows through all it stands in, and every card's box.
-const NOTE = `(() => { const box = r => [r.left, r.top, r.right, r.bottom], flat = botControlMap.list, m = map.getBoundingClientRect(), cards = [...map.querySelectorAll('.c3')].filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => box(e.firstElementChild.getBoundingClientRect()))
-  if (flat) { const g = map.querySelector('.gb'), s = getComputedStyle(g, '::before'), t = document.createElement('canvas').getContext('2d'); t.font = s.font; const w = t.measureText(g.dataset.empty).width, top = m.top + parseFloat(s.paddingTop), x = m.left + m.width / 2; return { text: s.content.includes(g.dataset.empty) ? g.dataset.empty : '', box: [x - w / 2, top, x + w / 2, top + parseFloat(s.lineHeight)], cards, map: box(m), opacity: +s.opacity } }
+const NOTE = `(() => { const box = r => [r.left, r.top, r.right, r.bottom], flat = map.hidden, m = map.getBoundingClientRect(), cards = [...map.querySelectorAll('.c3')].filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => box(e.firstElementChild.getBoundingClientRect()))
+  if (flat) { const e = document.querySelector('.bl-empty'); return { text:e.textContent, box:box(e.getBoundingClientRect()), cards, map:box(e.parentElement.getBoundingClientRect()), opacity:+getComputedStyle(e).opacity } }
   const all = map.querySelectorAll('.map-none'), e = all[0]; if (all.length !== 1) return { text: all.length + ' notes' }; let opacity = 1; for (let n = e; n; n = n.parentElement) { const s = getComputedStyle(n); opacity *= s.visibility === 'hidden' || s.display === 'none' ? 0 : +s.opacity }
   return { text: e.textContent, box: box(e.getBoundingClientRect()), cards, map: box(m), opacity, back: getComputedStyle(e).backgroundColor, mid: (r => r.left + r.width / 2)(e.parentElement.getBoundingClientRect()) } })()`
 const clear = (o: any, what: string) => { const [l, t, r, b] = o.box; assert.ok(o.opacity > .9, what + ' can be seen: ' + o.opacity); assert.ok(r - l > 100 && b - t > 8, what + ' has a size ' + o.box); if (o.mid) assert.ok(Math.abs((l + r) / 2 - o.mid) < 1, what + ' in the middle'); assert.ok(l >= o.map[0] - 1 && r <= o.map[2] + 1 && t >= o.map[1] && b <= o.map[3] + 1, what + ' inside the map ' + o.box + ' / ' + o.map); for (const c of o.cards) assert.ok(r <= c[0] || l >= c[2] || b <= c[1] || t >= c[3], what + ' off the card ' + c + ' / ' + o.box) }
@@ -124,4 +124,28 @@ test('a line of the worker that comes or goes changes on the screen at once, and
   // A read that does fail says how old the data is.
   await p.boot(team(Date.now())); await p.evalJs(`window.__ask = orca.plugin.request; orca.plugin.request = async (k, a) => { if (k === 'snapshot') throw Error('no'); return __ask(k, a) }; data.at -= 45 * 60000; load(true).then(() => 0)`); await sleep(60)
   assert.deepEqual(await says(), [FAILED, 'Data is over 30 minutes old.'])
+}))
+
+test('translated first-run notice fits at 340px and partial counts survive language changes', { skip: !hasChrome, timeout: 30000 }, () => withPanel('bc-intro-counts-', none, async p => {
+  await p.boot(team(Date.now()), { width: 340, intro: true })
+  const raw = '<b>{list} & $&</b>'
+  for (const lang of ['en', 'ko', 'ja', 'zh-CN', 'zh-TW', 'es', 'fr', 'de', 'pt', 'ru', 'tr']) {
+    const result = await p.evalJs(`(() => {
+      takePrefs({language:${JSON.stringify(lang)}})
+      const say = document.querySelector('.nt-say'), button = document.querySelector('#nt-intro-set')
+      const brief = say.innerText, full = button.title, fits = say.clientWidth > 0 && say.scrollWidth <= say.clientWidth
+      __live({part:{tasks:[17,12345], messages:[26,34567]}, warnings:[${JSON.stringify(raw)}]})
+      const lines = [...document.querySelectorAll('#nt-list .nt-i')].map(e=>e.textContent)
+      const escaped = !document.querySelector('#nt-list .nt-i b')
+      __live({items:data.items,flows:data.flows,warnings:[]})
+      return {language:I18.lang,brief,full,fits,lines,escaped}
+    })()`)
+    assert.equal(result.language, lang)
+    assert.ok(result.fits && result.brief.trim() && result.full.trim(), lang + ' ' + result.brief)
+    assert.equal(result.lines[1], raw)
+    assert.equal(result.escaped, true)
+    assert.doesNotMatch(result.lines[0], /[{}]/)
+    const format = new Intl.NumberFormat(lang)
+    for (const n of [17, 12345, 26, 34567]) assert.ok(result.lines[0].includes(format.format(n)), lang + ' ' + result.lines[0])
+  }
 }))

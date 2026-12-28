@@ -5,9 +5,8 @@ export const DAY = 86400000
 export const SHORT = 140
 export const timestamp = t => typeof t === 'number' ? t : Date.parse(t || '') || 0
 export const utc = s => s && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(s) ? Date.parse(s.replace(' ', 'T')+'Z') : timestamp(s)
-export const text = value => String(value || '')
-  .replace(/(?:file:\/\/|\/Users\/)\S+/g,'[local file]')
-  .replace(/\b(?:Bearer\s+\S+|(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-)[\w-]{12,}|(?:api[_-]?key|password|secret|token)\s*[:=]\s*\S+)/gi,'[redacted]')
+import './state.js'
+export const text = globalThis.BotState.maskWords
 
 // Is what was at `at` less than ms ago? Never when it lies ahead: the clock was put back, and then it is old.
 export const lately = (now, at, ms) => now >= at && now - at < ms

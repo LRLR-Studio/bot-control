@@ -7,12 +7,12 @@
 // panel-setup-bots.js: botsPart, groupsPart, moveFoot, paintMove.
 // Provides to panel-settings.js: drawSetup, setupOpened, setupClosed; to panel.js: setupEscape; to panel-picture.js and panel-setup-bots.js: askLayout, showPage, leavePage, setupPage, and how rows, fields and lists look.
 const {SWATCHES,pairOf,near:nearMeaning,asHex}=window.BotPalette;
-const SAVE_FAILED='Couldn’t save. Try again.';
+const SAVE_FAILED=()=>I18.t('ui.couldnTSaveTryAgain');
 // Why nothing can be changed at all, by the form's state.
-const STATE_SAYS={broken:'layout.json is not valid JSON. Nothing can be changed here until it is put right.',link:'layout.json is a link. Bot Control does not write through links.',locked:'layout.json is write-protected.',closed:'layout.json cannot be opened. Nothing can be changed here.'};
-const CHANGED='layout.json was changed elsewhere. The newer one is shown; your last change was not saved.';
-const WHY_SAYS={...STATE_SAYS,changed:CHANGED,gone:CHANGED,four:'Four projects are the most.',color:'Write a colour like #2b6cb0.',many:'Ten names are the most.',beginnings:'Twenty are the most.',forty:'Forty groups are the most.',seated:'Its places are fixed in your file.',type:'This is not a PNG, JPEG, WebP or SVG picture.',room:'All pictures together may be 180 KB. Remove one first.',large:'layout.json would be larger than 256 KB.',full:'The disk is full. Nothing was changed.',reading:'The bots are still being read. Try again in a moment.',noundo:'This can no longer be undone. Your change is saved.'};
-const whySays=(r,name='',what='project')=>r?.ok?'':r?.why==='same'?'There is already a '+what+' named '+name.trim()+'.':r?.why==='name'?'A '+what+' needs a name.':WHY_SAYS[r?.why==='many'&&r.at==='match'?'beginnings':r?.why]||SAVE_FAILED;
+const STATE_SAYS={get broken(){return I18.t('ui.layoutJsonIsNotValidJsonNothing')},get link(){return I18.t('ui.layoutJsonIsALinkBotControl')},get locked(){return I18.t('ui.layoutJsonIsWriteProtected')},get closed(){return I18.t('ui.layoutJsonCannotBeOpenedNothingCan')}};
+const CHANGED=()=>I18.t('ui.layoutJsonWasChangedElsewhereTheNewer');
+const WHY_SAYS={get changed(){return CHANGED()},get gone(){return CHANGED()},get four(){return I18.t('ui.fourProjectsAreTheMost')},get color(){return I18.t('ui.writeAColourLike2b6cb0')},get many(){return I18.t('ui.tenNamesAreTheMost')},get beginnings(){return I18.t('ui.twentyAreTheMost')},get forty(){return I18.t('ui.fortyGroupsAreTheMost')},get seated(){return I18.t('ui.itsPlacesAreFixedInYourFile')},get type(){return I18.t('ui.thisIsNotAPngJpegWebp')},get room(){return I18.t('ui.allPicturesTogetherMayBe180Kb')},get large(){return I18.t('ui.layoutJsonWouldBeLargerThan256')},get full(){return I18.t('ui.theDiskIsFullNothingWasChanged')},get reading(){return I18.t('ui.theBotsAreStillBeingReadTry')},get noundo(){return I18.t('ui.thisCanNoLongerBeUndoneYour')}};
+const whySays=(r,name='',what='project')=>r?.ok?'':r?.why==='same'?I18.t('duplicate.'+what,{name:name.trim()}):r?.why==='name'?I18.t('name.'+what):STATE_SAYS[r?.why]||WHY_SAYS[r?.why==='many'&&r.at==='match'?'beginnings':r?.why]||SAVE_FAILED();
 
 // ---- Fields ----
 // key -> { get: the stored text, save: async text -> '' or why it was not taken, end: for a field that is there only while it is filled in, of: which one
@@ -30,13 +30,13 @@ async function fieldDone(el){
  const key=el.dataset.f,f=setFields.get(key),v=el.value,page=setupPage;if(!f||el.dataset.asked===v)return;
  // While another text of it is on its way, the old one is a change.
  if(v===f.get()&&el.dataset.asked===undefined){delete el.dataset.typed;saysUnder(key,'');f.end?.();return}
- if(!el.dataset.typed)return; // drawn before a newer text was stored; nobody typed this
- el.dataset.asked=v;let why;try{why=await f.save(v)}catch{why=SAVE_FAILED}
+ if(!el.dataset.typed)return; // drawn before a newer text was stored; nobody() typed this
+ el.dataset.asked=v;let why;try{why=await f.save(v)}catch{why=SAVE_FAILED()}
  delete el.dataset.asked;await setupLet();if(el.value!==v)return; // typed on meanwhile
  // Why it was not taken is said above, or as a toast, once its field is gone: the press that left it may still be on its way to closing the page.
  // Of a new project that was given up nothing is said: nothing of it was to be stored.
  if(why){await new Promise(ok=>setTimeout(ok));const out=!ui.setup||setupLeaving;if(page?.kind==='new'&&(out||setupPage!==page))return;if(out){toast(why);return}if(setupPage!==page||!$('#e-'+key)||setFields.get(key)?.of!==f.of){saysAbove(why);return}}
- if(!why||why===CHANGED){el.value=(setFields.get(key)||f).get();delete el.dataset.typed;setupWhy.set(key,why);if(!why)f.end?.()}
+ if(!why||why===CHANGED()){el.value=(setFields.get(key)||f).get();delete el.dataset.typed;setupWhy.set(key,why);if(!why)f.end?.()}
  drawSetup();saysUnder(key,why);
 }
 // The key that ends a letter being put together (Hangul, Japanese) is no Enter and no Escape yet.
@@ -65,7 +65,7 @@ function takeForm(r){
  formFor=layoutNow.rev;drawSettings();
 }
 function askLayout(name,input={}){
- const turn=setupTurn.then(async()=>{let r=null;try{r=await orca.plugin.request(name,name==='layoutForm'?{}:{rev:setupForm?.rev??'',...input},{timeoutMs:20000})}catch{}if(r?.ok&&name!=='layoutForm'){setupSaid='';for(const [k,w] of setupWhy)if(w===CHANGED)saysUnder(k,'')}takeForm(r);return r||{ok:false,why:'failed'}});
+ const turn=setupTurn.then(async()=>{let r=null;try{r=await orca.plugin.request(name,name==='layoutForm'?{}:{rev:setupForm?.rev??'',...input},{timeoutMs:20000})}catch{}if(r?.ok&&name!=='layoutForm'){setupSaid='';for(const [k,w] of setupWhy)if(w===CHANGED())saysUnder(k,'')}takeForm(r);return r||{ok:false,why:'failed'}});
  setupTurn=turn.catch(()=>{});return turn;
 }
 const setLayout=change=>askLayout('setLayout',{change});
@@ -92,25 +92,25 @@ function drawPart(sel,html){
 const canSetUp=()=>!orca.web&&!!data&&!data.macOnly;
 const setupHead=(t,more='')=>'<h3 class="set-g">'+t+more+'</h3>';
 const setupButton=(id,act,t,more='')=>'<button type="button" class="btn" id="'+id+'" data-do="'+act+'"'+more+'>'+t+'</button>';
-const amount=(n,what)=>n+' '+what+(n===1?'':'s');
+const amount=(n,what)=>I18.count(what,n);
 
 // ---- You ----
 async function saveOwnerName(name){
- const r=await orca.plugin.request('setOwnerName',{name},{timeoutMs:15000}).catch(()=>null);if(!r?.ok)return SAVE_FAILED;
+ const r=await orca.plugin.request('setOwnerName',{name,...(prefsView.revision!==undefined?{rev:prefsView.revision}:{})},{timeoutMs:15000}).catch(()=>null);if(!r?.ok)return SAVE_FAILED();
  data.ownerName=normalizeOwnerName(r.ownerName);setOwnerName(data.ownerName);if(usageData)drawUsage();render();return '';
 }
 const otherNames=()=>layoutNow.owner.names.join(', ');
 function youPart(){
  const has=layoutNow.owner.photo;
- return setupHead('You')+textField('name',{name:'Name',max:40,placeholder:'You',help:'Also stands in the answers you send to your bots.',get:ownerName,save:saveOwnerName})+
-  '<div class="set-row"><span class="set-n" id="n-photo">Picture</span><div class="s-pic"><span class="s-round" aria-hidden="true">'+(has?'<img alt="" draggable="false" data-art="owner">':safe(firstLetter(meName())))+'</span>'+
-  setupButton('b-photo','photo',has?'Change picture…':'Add picture…',' data-file aria-describedby="n-photo"')+(has?setupButton('b-nophoto','nophoto','Remove',' data-file aria-label="Remove your picture"'):'')+'</div>'+setupHelp('photo')+'</div>'+
-  textField('names',{name:'Other names bots use for you',max:420,help:'So that “waits for Sam” is understood. Commas between them.',get:otherNames,save:async v=>whySays(await setLayout({op:'owner',names:v.split(',')}))});
+ return setupHead(I18.t('ui.you'))+textField('name',{name:I18.t('ui.name'),max:40,placeholder:I18.t('ui.you'),help:I18.t('ui.alsoStandsInTheAnswersYouSend'),get:ownerName,save:saveOwnerName})+
+  '<div class="set-row"><span class="set-n" id="n-photo">'+I18.t('ui.picture')+'</span><div class="s-pic"><span class="s-round" aria-hidden="true">'+(has?'<img alt="" draggable="false" data-art="owner">':safe(firstLetter(meName())))+'</span>'+
+  setupButton('b-photo','photo',has?I18.t('ui.changePicture'):I18.t('ui.addPicture'),' data-file aria-describedby="n-photo"')+(has?setupButton('b-nophoto','nophoto',I18.t('ui.remove'),' data-file aria-label="'+I18.t('ui.removeYourPicture')+'"'):'')+'</div>'+setupHelp('photo')+'</div>'+
+  textField('names',{name:I18.t('ui.otherNamesBotsUseForYou'),max:420,help:I18.t('ui.soThatWaitsForSamIsUnderstood'),get:otherNames,save:async v=>whySays(await setLayout({op:'owner',names:v.split(',')}))});
 }
 
 // ---- Projects ----
 // The pictures of the AIs stand among the rows of Look (panel-settings.js).
-const marksPart=()=>'<span class="set-n">Pictures for Claude, Codex, Gemini</span>'+['claude','codex','gemini'].map(k=>pictureRow('mark-'+k,k[0].toUpperCase()+k.slice(1),!!layoutNow.marks?.[k])).join('')+'<p class="set-h">In the Usage card.</p>';
+const marksPart=()=>'<span class="set-n">'+I18.t('ui.picturesForClaudeCodexGemini')+'</span>'+['claude','codex','gemini'].map(k=>pictureRow('mark-'+k,k[0].toUpperCase()+k.slice(1),!!layoutNow.marks?.[k])).join('')+'<p class="set-h">'+I18.t('ui.inTheUsageCard')+'</p>';
 // The bots of a project; null: those that belong to none. The shared ones are of all projects.
 const botsIn=id=>(data?.bots||[]).filter(b=>b!=='ME').filter(b=>{const m=botMeta(b);return id===null?m?.project==='shared'&&m.group!=='shared':m?.project===id});
 const plainColour=c=>c&&['light','dark'].every(t=>c[t].line===c[t].head&&c[t].line===c[t].tint)?{light:c.light.line,dark:c.dark.line}:null;
@@ -118,12 +118,12 @@ const dot=pair=>'<span class="s-dot" style="--l:'+pair.light+';--d:'+pair.dark+'
 const sideDot=p=>p.color?dot({light:p.color.light.line,dark:p.color.dark.line}):'<span class="s-dot s-'+window.BotLayout.NAMES[p.side]+'" aria-hidden="true"></span>';
 function projectsPart(){
  const ps=layoutNow.projects,none=ps.length?botsIn(null).length:0,full=ps.length>=4;
- return setupHead('Projects',' <span class="s-of">'+ps.length+' of 4</span>')+
+ return setupHead(I18.t('ui.projects'),' <span class="s-of">'+ps.length+' / 4</span>')+
   (ps.length?'<ul class="s-list">'+ps.map(p=>'<li><button type="button" class="s-item" id="p-'+safe(p.id)+'" data-do="project" data-id="'+safe(p.id)+'">'+sideDot(p)+'<b>'+safe(p.title)+'</b><span class="mut">'+amount(botsIn(p.id).length,'bot')+'</span><span class="mut" aria-hidden="true">›</span></button></li>').join('')+
-   (none?'<li class="s-item"><span class="s-dot none" aria-hidden="true"></span><b>No project</b><span class="mut">'+amount(none,'bot')+'</span><span aria-hidden="true"></span></li>':'')+'</ul>'
-   :'<p class="set-h">A project gives its bots a colour, a tab and a place on the map.</p>')+
-  (layoutNow.seats?'<p class="set-h">This map has fixed places. A bot you move takes a free one. Circles with a fixed place stay; others may move.</p>':'')+
-  setupButton('b-add','add','+ Add project',' data-file'+(full?' disabled aria-describedby="h-add"':''))+setupHelp('add',full?WHY_SAYS.four:'');
+   (none?'<li class="s-item"><span class="s-dot none" aria-hidden="true"></span><b>'+I18.t('ui.noProject')+'</b><span class="mut">'+amount(none,'bot')+'</span><span aria-hidden="true"></span></li>':'')+'</ul>'
+   :'<p class="set-h">'+I18.t('ui.aProjectGivesItsBotsAColour')+'</p>')+
+  (layoutNow.seats?'<p class="set-h">'+I18.t('ui.thisMapHasFixedPlacesABot')+'</p>':'')+
+  setupButton('b-add','add',I18.t('ui.addProject'),' data-file'+(full?' disabled aria-describedby="h-add"':''))+setupHelp('add',full?WHY_SAYS.four:'');
 }
 // A project without a colour wears the one of its side, which nearly is one of these.
 const SIDE_LIKE={'-1':['Teal','Sky'],1:['Orange'],'-2':['Sky'],2:['Pink']};
@@ -136,10 +136,10 @@ function colourRow(pair,given,but){
  const on=colourIs(pair,given),wide=setupPage.other||on==='other',typed=on==='other'?(sameColour(pairOf(pair.dark),pair)?pair.dark:pair.light):'',warn=pair&&nearMeaning(pair);
  const one=(v,name,inner,note='')=>'<button type="button" role="radio" class="s-sw" id="sw-'+v+'" data-do="colour" data-v="'+v+'" data-file aria-checked="'+(on===v)+'" tabindex="'+((on||SWATCHES[0].name)===v?0:-1)+'">'+inner+'<span>'+name+(note?'<small>'+safe(note)+'</small>':'')+'</span></button>';
  setFields.set('hex',{get:()=>typed,save:async v=>{const h=asHex(v);return h?chooseColour(pairOf(h)):v.trim()?WHY_SAYS.color:''}});
- return '<div class="set-row"><span class="set-n" id="n-colour">Colour</span><div class="s-sws" role="radiogroup" aria-labelledby="n-colour">'+
-  SWATCHES.map(s=>{const by=usedBy(s,but);return one(s.name,s.name,dot(s),by?'Used by '+by:'')}).join('')+one('other','Other…',on==='other'?dot(pair):'<span class="s-dot any" aria-hidden="true"></span>')+(on==='file'?one('file','From your file','<span class="s-dot any" aria-hidden="true"></span>'):'')+'</div>'+
-  (wide?'<div class="s-hex"><input type="color" id="c-any" data-file aria-label="Pick a colour" value="'+(typed||'#2b6cb0')+'"><input type="text" class="set-t" id="f-hex" data-f="hex" data-file maxlength="20" placeholder="#2b6cb0" value="'+typed+'" autocomplete="off" spellcheck="false" aria-label="Colour" aria-describedby="e-hex h-hex"></div>':'')+
-  setupHelp('hex',warn?'Close to the '+(warn==='purple'?'purple of decisions.':'green of working bots.'):'')+'</div>';
+ return '<div class="set-row"><span class="set-n" id="n-colour">'+I18.t('ui.colour')+'</span><div class="s-sws" role="radiogroup" aria-labelledby="n-colour">'+
+  SWATCHES.map(s=>{const by=usedBy(s,but);return one(s.name,I18.t('color.'+s.name),dot(s),by?I18.t('ui.usedByA',{a:by}):'')}).join('')+one('other',I18.t('ui.other'),on==='other'?dot(pair):'<span class="s-dot any" aria-hidden="true"></span>')+(on==='file'?one('file',I18.t('ui.fromYourFile'),'<span class="s-dot any" aria-hidden="true"></span>'):'')+'</div>'+
+  (wide?'<div class="s-hex"><input type="color" id="c-any" data-file aria-label="'+I18.t('ui.pickAColour')+'" value="'+(typed||'#2b6cb0')+'"><input type="text" class="set-t" id="f-hex" data-f="hex" data-file maxlength="20" placeholder="'+'#2b6cb0'+'" value="'+typed+'" autocomplete="off" spellcheck="false" aria-label="'+I18.t('ui.colour')+'" aria-describedby="e-hex h-hex"></div>':'')+
+  setupHelp('hex',warn?(warn==='purple'?I18.t('ui.closeToThePurpleOfDecisions'):I18.t('ui.closeToTheGreenOfWorkingBots')):'')+'</div>';
 }
 // On the page of a new project the colour is kept until Done, on a project's own it is stored.
 async function chooseColour(pair){
@@ -168,36 +168,36 @@ const choice=(act,name,words,on,tip=()=>'')=>'<div class="seg" role="radiogroup"
 // A picture somebody gave: how it looks, and the way to another one or none. more: what stands under it once there is one.
 function pictureRow(key,name,has,{help='',more='',cls=''}={}){
  return '<div class="set-row"><span class="set-n" id="n-'+key+'">'+safe(name)+'</span><div class="s-pic">'+(has?'<span class="s-art '+(cls||key.split('-')[0])+'" aria-hidden="true"><img alt="" draggable="false" data-art="'+key+'"></span>':'')+
-  setupButton('b-'+key,'pic',has?'Change…':'Add picture…',' data-k="'+key+'" data-name="'+safe(name)+'" data-file aria-describedby="n-'+key+'"')+(has?setupButton('x-'+key,'nopic','Remove',' data-k="'+key+'" data-file aria-describedby="n-'+key+'"'):'')+'</div>'+(has?more:'')+setupHelp(key,help)+'</div>';
+  setupButton('b-'+key,'pic',has?I18.t('ui.change'):I18.t('ui.addPicture'),' data-k="'+key+'" data-name="'+safe(name)+'" data-file aria-describedby="n-'+key+'"')+(has?setupButton('x-'+key,'nopic',I18.t('ui.remove'),' data-k="'+key+'" data-file aria-describedby="n-'+key+'"'):'')+'</div>'+(has?more:'')+setupHelp(key,help)+'</div>';
 }
-const LOGO_WORDS={plain:'As it is',tint:'Text colour',plate:'On black'};
+const LOGO_WORDS=()=>({plain:I18.t('ui.asItIs'),tint:I18.t('ui.textColour'),plate:I18.t('ui.onBlack')});
 
 // ---- A project ----
 const projectNow=id=>layoutNow.projects.find(p=>p.id===id),projectForm=id=>setupForm?.projects.find(p=>p.id===id);
 const setProject=async(id,set,name)=>whySays(await setLayout({op:'project',id,set}),name);
-const anew=()=>PROJECT_LIST.includes('all')?'The All projects tab is arranged anew.':'',SIDE_WORDS={left:'Left',right:'Right',top:'Top',bottom:'Bottom'};
+const anew=()=>PROJECT_LIST.includes('all')?I18.t('ui.theAllProjectsTabIsArrangedAnew'):'',SIDE_WORDS=()=>({left:I18.t('ui.left'),right:I18.t('ui.right'),top:I18.t('ui.top'),bottom:I18.t('ui.bottom')});
 // A project with fixed places stays on its side, and the others cannot take it.
 function sideRow(p,f){
- if(!f||f.seated)return '';const at=v=>setupForm.projects.find(q=>q.id!==p.id&&q.side===v),words=Object.fromEntries(Object.entries(SIDE_WORDS).filter(([v])=>!at(v)?.seated));
- return '<div class="set-row"><span class="set-n">Side</span>'+choice('side','Side',words,f.side,v=>at(v)?'Changes places with '+at(v).name:'')+setupHelp('side',anew())+'</div>';
+ if(!f||f.seated)return '';const at=v=>setupForm.projects.find(q=>q.id!==p.id&&q.side===v),words=Object.fromEntries(Object.entries(SIDE_WORDS()).filter(([v])=>!at(v)?.seated));
+ return '<div class="set-row"><span class="set-n">'+I18.t('ui.side')+'</span>'+choice('side',I18.t('ui.side'),words,f.side,v=>at(v)?I18.t('ui.changesPlacesWithA',{a:at(v).name}):'')+setupHelp('side',anew())+'</div>';
 }
 function orderRow(p){
  const ps=layoutNow.projects,i=ps.indexOf(p);if(ps.length<2)return '';
- return '<div class="set-row"><span class="set-n" id="n-order">Tab order</span><div class="s-btns">'+setupButton('b-earlier','order','Earlier',' data-v="-1" data-file aria-describedby="n-order"'+(i?'':' data-end'))+setupButton('b-later','order','Later',' data-v="1" data-file aria-describedby="n-order"'+(i<ps.length-1?'':' data-end'))+'</div>'+setupHelp('order',anew())+'</div>';
+ return '<div class="set-row"><span class="set-n" id="n-order">'+I18.t('ui.tabOrder')+'</span><div class="s-btns">'+setupButton('b-earlier','order',I18.t('ui.earlier'),' data-v="-1" data-file aria-describedby="n-order"'+(i?'':' data-end'))+setupButton('b-later','order',I18.t('ui.later'),' data-v="1" data-file aria-describedby="n-order"'+(i<ps.length-1?'':' data-end'))+'</div>'+setupHelp('order',anew())+'</div>';
 }
 const projectPage=id=>({kind:'project',id,find:'',ticked:new Set(),last:'',rename:'',title:()=>projectNow(id)?.title||'',gone:()=>!projectNow(id),draw(){
  const p=projectNow(id),f=projectForm(id),short=()=>projectForm(id)?.short||'';
- return textField('p-name',{name:'Name',max:60,get:()=>projectNow(id)?.title||'',save:v=>setProject(id,{name:v},v)})+
-  textField('p-short',{name:'Short name',max:24,placeholder:short()?p.title.slice(0,24):p.short,help:'For narrow places.',get:short,save:v=>setProject(id,{short:v})})+
+ return textField('p-name',{name:I18.t('ui.name'),max:60,get:()=>projectNow(id)?.title||'',save:v=>setProject(id,{name:v},v)})+
+  textField('p-short',{name:I18.t('ui.shortName'),max:24,placeholder:short()?p.title.slice(0,24):p.short,help:I18.t('ui.forNarrowPlaces'),get:short,save:v=>setProject(id,{short:v})})+
   colourRow(plainColour(p.color),!!p.color,id)+
-  pictureRow('icon-'+id,'Picture on its bots',p.icon)+pictureRow('logo-'+id,'Logo on its tab',!!p.logo,{cls:'logo'+(p.logo?.style==='plate'?' plate':''),more:p.logo?choice('style','How the logo is shown',LOGO_WORDS,p.logo.style):''})+
+  pictureRow('icon-'+id,I18.t('ui.pictureOnItsBots'),p.icon)+pictureRow('logo-'+id,I18.t('ui.logoOnItsTab'),!!p.logo,{cls:'logo'+(p.logo?.style==='plate'?' plate':''),more:p.logo?choice('style',I18.t('ui.howTheLogoIsShown'),LOGO_WORDS(),p.logo.style):''})+
   sideRow(p,f)+orderRow(p)+
-  textField('p-match',{name:'New bots join by name',max:1300,placeholder:'SHOP-',help:'New bots join if their name begins like this. Bots you have moved or changed yourself stay where they are.',get:()=>projectForm(id)?.match.join(', ')||'',save:v=>setProject(id,{match:v.split(',')})})+groupsPart(id)+
-  '<div class="set-row s-last">'+setupButton('b-remove','remove','Remove project',' data-file aria-describedby="h-remove"')+setupHelp('remove','No bot or chat is deleted.')+'</div>'+(botsIn(id).length?moveFoot():'');
+  textField('p-match',{name:I18.t('ui.newBotsJoinByName'),max:1300,placeholder:'SHOP-',help:I18.t('ui.newBotsJoinIfTheirNameBegins'),get:()=>projectForm(id)?.match.join(', ')||'',save:v=>setProject(id,{match:v.split(',')})})+groupsPart(id)+
+  '<div class="set-row s-last">'+setupButton('b-remove','remove',I18.t('ui.removeProject'),' data-file aria-describedby="h-remove"')+setupHelp('remove',I18.t('ui.noBotOrChatIsDeleted'))+'</div>'+(botsIn(id).length?moveFoot():'');
 }});
 async function removeProject(){
  const p=projectNow(setupPage.id),n=botsIn(p.id).length,r=await setLayout({op:'removeProject',id:p.id});
- if(r.ok)toast(p.title+' removed.'+(n?' Its '+amount(n,'bot')+(n===1?' has':' have')+' no project now.':''));else saysUnder('remove',whySays(r));
+ if(r.ok)toast(I18.t(n?'project.removed':'removed',{name:p.title,n}));else saysUnder('remove',whySays(r));
 }
 async function orderProject(b){
  const ids=layoutNow.projects.map(p=>p.id),i=ids.indexOf(setupPage.id),j=i+ +b.dataset.v;if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];
@@ -207,24 +207,24 @@ async function orderProject(b){
 // ---- A new project ----
 // ---- Lists of bots ----
 // Where a bot is, in words: its project and its group there. The shared ones go by the title of their circle, as on the map.
-const sharedName=()=>layoutNow.shared.title+' (in every project)';
+const sharedName=()=>I18.t('shared.all',{a:projectShort('shared')});
 function whereIs(id){
  const m=botMeta(id),p=projectNow(m?.project),g=p?.groups.find(g=>g.id===m.group);
- return p?p.title+(g?' · '+g.title:''):m?.group==='shared'?sharedName():layoutNow.projects.length?'No project':'';
+ return p?p.title+(g?' · '+g.title:''):m?.group==='shared'?sharedName():layoutNow.projects.length?I18.t('ui.noProject'):'';
 }
 const botIds=()=>(data?.bots||[]).filter(b=>b!=='ME'),byName=(a,b)=>nameOf(a).localeCompare(nameOf(b),undefined,{numeric:true});
 // A bot in a list: with a box when it can be ticked, and with a way to its own page.
 function botRow(id,{note=whereIs(id),tick=true,open=true}={}){
  const n=nameOf(id),k=safe(id),inner='<b>'+safe(n)+'</b><span class="mut">'+safe(note)+'</span>';
  return '<li data-name="'+safe((n+' '+(botMeta(id)?.name||'')).toLowerCase())+'">'+(tick?'<label class="s-item"><input type="checkbox" id="t-'+k+'" data-tick="'+k+'">'+inner+'</label>':'<span class="s-item">'+inner+'</span>')+
-  (open?'<button type="button" class="s-go" id="o-'+k+'" data-do="bot" data-id="'+k+'" aria-label="'+safe('Settings of '+n)+'" title="'+safe('Settings of '+n)+'"><span aria-hidden="true">›</span></button>':'')+'</li>';
+  (open?'<button type="button" class="s-go" id="o-'+k+'" data-do="bot" data-id="'+k+'" aria-label="'+safe(I18.t('ui.settingsOfA',{a:n}))+'" title="'+safe(I18.t('ui.settingsOfA',{a:n}))+'"><span aria-hidden="true">›</span></button>':'')+'</li>';
 }
-const findField=n=>n>=9?'<input type="search" class="set-t" id="t-find" placeholder="Find a bot" aria-label="Find a bot" autocomplete="off" spellcheck="false">':'';
-const tickAll='<button type="button" class="s-link" id="t-all" data-do="all"></button>',nobody='<p class="set-h" id="t-none" hidden>No bot has this in its name.</p>',noBots='<p class="set-h">Orca has no bots yet.</p>';
+const findField=n=>n>=9?'<input type="search" class="set-t" id="t-find" placeholder="'+I18.t('ui.findABot')+'" aria-label="'+I18.t('ui.findABot')+'" autocomplete="off" spellcheck="false">':'';
+const tickAll='<button type="button" class="s-link" id="t-all" data-do="all"></button>',nobody=()=>'<p class="set-h" id="t-none" hidden>'+I18.t('ui.noBotHasThisInItsName')+'</p>',noBots=()=>'<p class="set-h">'+I18.t('ui.orcaHasNoBotsYet')+'</p>';
 // The list with which something new is filled: nothing is stored before Done.
-const inProject=id=>projectNow(botMeta(id)?.project)?'in '+whereIs(id):'';
-const tickList=(ids,note=inProject)=>'<div class="set-row"><span class="set-n" id="n-bots">Bots <span class="mut" id="t-count"></span></span>'+(ids.length?findField(ids.length)+tickAll+'<ul class="s-list s-ticks" aria-labelledby="n-bots">'+ids.map(id=>botRow(id,{open:false,note:note(id)})).join('')+'</ul>'+nobody:noBots)+'</div>';
-const doneFoot=act=>'<div class="s-foot">'+setupButton('b-done',act,'Done',' data-file')+setupHelp('done')+'</div>';
+const inProject=id=>projectNow(botMeta(id)?.project)?I18.t('project.in',{a:whereIs(id)}):'';
+const tickList=(ids,note=inProject)=>'<div class="set-row"><span class="set-n" id="n-bots">'+I18.t('ui.bots')+' <span class="mut" id="t-count"></span></span>'+(ids.length?findField(ids.length)+tickAll+'<ul class="s-list s-ticks" aria-labelledby="n-bots">'+ids.map(id=>botRow(id,{open:false,note:note(id)})).join('')+'</ul>'+nobody():noBots())+'</div>';
+const doneFoot=act=>'<div class="s-foot">'+setupButton('b-done',act,I18.t('state.done'),' data-file')+setupHelp('done')+'</div>';
 // For a new project: those without one first, then the others in the order of their projects.
 function newOrder(){const at=id=>{const i=layoutNow.projects.findIndex(p=>p.id===botMeta(id)?.project);return i+1};return botIds().sort((a,b)=>at(a)-at(b)||byName(a,b))}
 // Names that begin alike, up to and with the first - _ : / or space, of two bots or more that have no project and none said of them in the file:
@@ -237,16 +237,16 @@ function beginnings(){
 }
 function offerPart(page){
  const all=page.own?[]:beginnings();if(!all.length)return '';const on=all.filter(g=>!page.off.has(g.match)),g=all[0],rest=window.BotLayout.nice(g.one.slice(g.match.length));
- return '<div class="set-row s-offer"><span class="set-n" id="n-alike">These names begin alike:</span><ul class="s-list" aria-labelledby="n-alike">'+all.map((g,i)=>'<li><label class="s-item"><input type="checkbox" id="al-'+i+'" data-begin="'+safe(g.match)+'"'+(page.off.has(g.match)?'':' checked')+'><b>'+safe(g.name)+'</b><span class="mut">'+amount(g.n,'bot')+' · '+safe(g.match)+'</span></label></li>').join('')+'</ul><div class="s-btns">'+
-  setupButton('b-alike','alike','Make '+amount(on.length,'project'),' data-file'+(on.length?'':' data-end')).replace('"btn"','"btn main"')+setupButton('b-own','own','Add my own')+'</div>'+setupHelp('alike','New bots with these names join by themselves. Cards leave the beginning out: '+g.one+' shows as '+rest+'.')+'</div>';
+ return '<div class="set-row s-offer"><span class="set-n" id="n-alike">'+I18.t('ui.theseNamesBeginAlike')+'</span><ul class="s-list" aria-labelledby="n-alike">'+all.map((g,i)=>'<li><label class="s-item"><input type="checkbox" id="al-'+i+'" data-begin="'+safe(g.match)+'"'+(page.off.has(g.match)?'':' checked')+'><b>'+safe(g.name)+'</b><span class="mut">'+amount(g.n,'bot')+' · '+safe(g.match)+'</span></label></li>').join('')+'</ul><div class="s-btns">'+
+  setupButton('b-alike','alike',I18.t('makeProjects',{n:on.length}),' data-file'+(on.length?'':' data-end')).replace('"btn"','"btn main"')+setupButton('b-own','own',I18.t('ui.addMyOwn'))+'</div>'+setupHelp('alike',I18.t('ui.newBotsWithTheseNamesJoinBy',{a:g.one,b:rest}))+'</div>';
 }
 async function makeAlike(){
  const page=setupPage;if(page.busy)return;page.busy=true;const free=SWATCHES.filter(s=>!usedBy(s)),was=new Set(layoutNow.projects.map(p=>p.id));
  const r=await setLayout({op:'addProjects',projects:beginnings().filter(g=>!page.off.has(g.match)).map((g,i)=>{const {light,dark}=free[i]||SWATCHES[i];return {name:g.name,color:{light,dark},match:[g.match]}})});page.busy=false;if(setupPage!==page)return;
  if(r.ok)leavePage('p-'+layoutNow.projects.find(p=>!was.has(p.id))?.id);else saysUnder('alike',whySays(r));
 }
-const newPage=()=>({kind:'new',title:()=>'New project',color:firstFree(),name:'',find:'',ticked:new Set(),last:'',off:new Set(),own:false,draw(){
- return offerPart(this)+textField('new',{name:'Name',max:60,get:()=>this.name,save:async v=>{this.name=v;return ''}}).replace('<input','<input data-first')+colourRow(this.color,true,'')+tickList(newOrder())+doneFoot('done');
+const newPage=()=>({kind:'new',title:()=>I18.t('ui.newProject'),color:firstFree(),name:'',find:'',ticked:new Set(),last:'',off:new Set(),own:false,draw(){
+ return offerPart(this)+textField('new',{name:I18.t('ui.name'),max:60,get:()=>this.name,save:async v=>{this.name=v;return ''}}).replace('<input','<input data-first')+colourRow(this.color,true,'')+tickList(newOrder())+doneFoot('done');
 }});
 const shownTicks=()=>[...document.querySelectorAll('#s-page .s-ticks li:not([hidden]) [data-tick]')];
 // What on a page is not in its text, so that a tick or a letter in the search draws nothing again.
@@ -255,8 +255,8 @@ function paintTicks(){
  for(const li of document.querySelectorAll('#s-page .s-ticks li')){li.hidden=!li.dataset.name.includes(find);seen+=!li.hidden}
  for(const ul of list)ul.closest('.s-grp')?.classList.toggle('off',!!find&&!ul.querySelector('li:not([hidden])'));
  for(const c of document.querySelectorAll('#s-page [data-tick]'))c.checked=p.ticked.has(c.dataset.tick);
- const on=shownTicks(),all=on.length>0&&on.every(c=>c.checked),b=$('#t-all'),n=$('#t-count');if(n){const k=tickedNow().length;n.textContent=k?k+' selected':''};
- if(b){b.textContent=(all?'Clear ':'Select ')+on.length+(find?' shown':'');b.hidden=!on.length}
+ const on=shownTicks(),all=on.length>0&&on.every(c=>c.checked),b=$('#t-all'),n=$('#t-count');if(n){const k=tickedNow().length;n.textContent=k?I18.t('ui.nSelected',{n:k}):''};
+ if(b){b.textContent=I18.t((all?'clear':'select')+(find?'Shown':''),{n:on.length});b.hidden=!on.length}
  if($('#t-none'))$('#t-none').hidden=seen>0||!find;
  paintMove();
 }
@@ -275,10 +275,11 @@ function drawSetup(){
  if(can&&formFor!==layoutNow.rev){formFor=layoutNow.rev;askLayout('layoutForm')}
  if(setupPage?.gone?.()){leavePage('b-add');return}
  // A long title is cut; its tip has the whole of it.
- const title=setupPage?setupPage.title():'';$('#s-title').textContent=title||'Settings';$('#s-title').title=title;$('#s-back').hidden=!setupPage;$('#s-main').hidden=!!setupPage;$('#s-page').hidden=!setupPage;
+ const title=setupPage?setupPage.title():'';$('#s-title').textContent=title||I18.t('ui.settings');$('#s-title').title=title;$('#s-back').hidden=!setupPage;$('#s-main').hidden=!!setupPage;$('#s-page').hidden=!setupPage;
  drawPart('#set-you',can?youPart():'');drawPart('#set-projects',can?projectsPart():'');drawPart('#set-bots',can?botsPart():'');if($('#set-marks'))drawPart('#set-marks',can&&prefsNow.usage!=='off'?marksPart():'');
  if(!setupPage)drawPart('#s-page','');else if(setupPage.draw){drawPart('#s-page',setupPage.draw());paintTicks()}
- const undo=can&&setupPage?.kind!=='picture'?setupForm?.undo||'':'',b=$('#s-undo');if(!undo&&b===document.activeElement)$('#s-title').focus({preventScroll:true});b.hidden=!undo;b.title=undo?'Undo: '+undo:'';
+ const undo=can&&setupPage?.kind!=='picture'?setupForm?.undo||'':'',b=$('#s-undo');if(!undo&&b===document.activeElement)$('#s-title').focus({preventScroll:true});b.hidden=!undo;const action=I18.t('undo.'+setupForm?.undoOp);
+ b.title=!undo?'':I18.lang==='en'?'Undo: '+undo:[I18.t('work.undo'),action].filter(Boolean).join(' · ');
  const blocked=!!STATE_SAYS[setupForm?.state];for(const e of setEl.querySelectorAll('[data-file]'))e.disabled=blocked||'end' in e.dataset||e.id==='b-add'&&layoutNow.projects.length>=4;
  for(const k of ['names','p-name','p-short','p-match','g-name','s-name','label']){const e=$('#f-'+k);if(e)e.readOnly=blocked}
  saysAbove(setupSaid);
@@ -295,12 +296,12 @@ const SETUP_DOES={
  back:()=>leavePage(),add:()=>showPage(newPage()),project:b=>showPage(projectPage(b.dataset.id)),done:makeProject,remove:removeProject,order:orderProject,
  alike:makeAlike,own(){setupPage.own=true;drawSetup();$('#f-new').focus()},
  side:async b=>{if(b.getAttribute('aria-checked')!=='true')saysUnder('side',await setProject(setupPage.id,{side:b.dataset.v}))},
- photo:()=>openPicture({key:'owner',title:'Your picture',then:'b-photo'}),
+ photo:()=>openPicture({key:'owner',title:I18.t('ui.yourPicture'),then:'b-photo'}),
  nophoto:async()=>{const r=await askLayout('setPicture',{key:'owner',data:null});saysUnder('photo',whySays(r));if(r.ok)$('#b-photo').focus({preventScroll:true})},
  pic:b=>openPicture({key:b.dataset.k,title:b.dataset.name,then:b.id}),
  nopic:async b=>{const k=b.dataset.k,r=await askLayout('setPicture',{key:k,data:null});saysUnder(k,whySays(r));if(r.ok)$('#b-'+k)?.focus({preventScroll:true})},
  style:async b=>{if(b.getAttribute('aria-checked')!=='true')saysUnder('logo-'+setupPage.id,await setProject(setupPage.id,{logoStyle:b.dataset.v}))},
- undo:async()=>{const r=await askLayout('undoLayout');if(r.ok)toast('Undone.');saysAbove(whySays(r))},
+ undo:async()=>{const r=await askLayout('undoLayout');if(r.ok)toast(I18.t('ui.undone'));saysAbove(whySays(r))},
  all(){const on=shownTicks(),all=on.every(c=>c.checked);for(const c of on)setupPage.ticked[all?'delete':'add'](c.dataset.tick);paintTicks()},
  async colour(b){
   const v=b.dataset.v;if(v==='file')return;if(v==='other'){setupPage.other=true;drawSetup();$('#f-hex')?.focus();return}

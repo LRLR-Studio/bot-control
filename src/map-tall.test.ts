@@ -95,16 +95,22 @@ test('tall map: another width and back is the same map; work that starts and end
   for (const w of [1300, 900, 720, 1080]) { await p.size(w, 1700); await sleep(200); await p.rest() } await unhover(p); assert.deepEqual(await p.evalJs(PLACES), first)
   await p.evalJs(`__live({ busy: [] }); 0`); await sleep(250); await p.rest(); assert.equal(await p.evalJs(homes), home)
   const list = async (w: number) => { await p.size(w, 1700); await sleep(200); await p.rest(); return p.evalJs('botControlMap.state.list') }
-  assert.deepEqual([await list(720), await list(675), await list(625), await list(650), await list(675), await list(720), await list(675)], [false, false, true, true, true, false, false])
+  assert.deepEqual([await list(720), await list(675), await list(625), await list(650), await list(675), await list(720), await list(675)], [false, false, true, false, false, false, false])
 }))
 
-test('tall map: the list of a narrow panel: Sam, LEAD and HELPER, the manager, the groups, all from the same left edge to the same right edge', opt, () => withPanel('map-tall-c-', none, async p => {
+test('tall map: the list of a narrow panel: LEAD and HELPER, the manager, the groups, all from the same left edge to the same right edge', opt, () => withPanel('map-tall-c-', none, async p => {
   await p.boot(team(Date.now()), { width: 600, height: 900 })
   for (const w of [600, 420]) for (const tab of ['harbor', 'meadow']) {
     await p.size(w, 900); await goTab(p, tab)
-    const v = await p.evalJs(`(() => { const q = s => [...map.querySelectorAll(s)].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top].map(Math.round) }); return { me: q('.me3 .me-box'), shared: q('.s3'), hub: q('.m3'), groups: q('.gl'), rest: q('.r3:not(.s3)') } })()`), what = `${w} ${tab} ${JSON.stringify(v)}`
-    const [me] = v.me, [a, b] = v.shared, [hub] = v.hub, first = Math.min(...v.groups.map((g: any) => g[2]))
-    assert.ok(me[2] < a[2] && a[2] === b[2] && b[2] < hub[2] && hub[2] < first, what); assert.deepEqual([a[0], b[1], hub[0], hub[1]], [me[0], me[1], me[0], me[1]], what); assert.equal(Math.min(...v.rest.map((r: any) => r[0])), me[0], what)
+    const v = await p.evalJs(`[...document.querySelectorAll('.bl-home')].map(e=>{const r=e.getBoundingClientRect();return [e.textContent,r.left,r.right,r.top]})`)
+    assert.ok(v.length >= 6)
+    assert.match(v[0][0], /LEAD/)
+    assert.match(v[1][0], /HELPER/)
+    assert.match(v[2][0], /Manager/)
+    for (const [i, a] of v.entries()) {
+      assert.deepEqual(a.slice(1,3), v[0].slice(1,3))
+      if (i) assert.ok(a[3] > v[i-1][3])
+    }
   }
 }))
 

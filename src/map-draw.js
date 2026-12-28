@@ -1,7 +1,7 @@
 // Draws one frame of the bot map: spheres, lines, decision lines, comets, dots on two canvases, and the places of the
 // cards (DOM). It changes nothing the map remembers except what a frame works out (screen places, line ends).
 // Reads from: window.BotMapLayout, window.BotMapFit (map-fit.js), window.BotState (traceWidth, cometStyle, COMET_HEAD), the view object of map3d.js.
-// Provides to map3d.js: window.BotMapDraw(view) -> { frame, resize, plain, hueOf, rgba, retheme }.
+// Provides to map3d.js: window.BotMapDraw(view) -> { frame, resize, hueOf, rgba, retheme }.
 ;(root => {
 'use strict'
 const L = root.BotMapLayout, { F, D, MID, clamp, mix, basis, homeAt, cardK, workK, discOf, join, CARD_W, CARD_H } = L, TAU = Math.PI * 2
@@ -142,7 +142,7 @@ root.BotMapDraw = V => {
 
   // ---- One line ----
   const air = k => clamp((k * V.cam.d / D - .62) / .8, 0, 1) // 0 farthest .. 1 front
-  const half = k => clamp(k, .55, 1.9) ** 1.55 * 1.12 * KW, thick = w => 1 + Math.log2(1 + w) * .34
+  const half = k => clamp(k, .55, 1.9) ** 1.55 * 1.12 * KW, thick = w => (1 + Math.log2(1 + w) * .34) * (V.lineScale?.() || 1)
   const RIM = { me: (t, h) => Math.min(.8 + t * .45, 1.75) + h * .25, hub: (t, h) => .675 * t + h * .25, grp: (t, h) => .5 * t + h * .25 }
   const halfAt = (e, s) => e.dec ? 1.8 * KW : RIM[e.kind](thick(e.w), 0) * half(s[2] || 1)
   const inkOn = (k, hue, al, lo) => { const d = air(k), c = colors(); return rgba(blend(c.bg, blend(c.fog, hue, mix(lo, 1, d ** .7)), al * mix(lo, 1, d ** .6)), 1) } // mixed into the page: for a card's edge
@@ -297,7 +297,7 @@ root.BotMapDraw = V => {
   // ---- A card pointed at, and those it writes with, get larger ----
   // Whatever its size, a card covers all of the place it has at rest, so what the pointer is on stays under it: it grows where it
   // is until its outer corner meets the circle, then that corner stays and it grows inward. [middle x, y, half width, height, scale]
-  const FULL = .82, READ = 7.8 / 14 // READ: a name is 7.8 px high
+  const FULL = .82, NAME_PX = 7.8, READ = NAME_PX / 14 // target for growing the whole card
   function grown(n, t) {
     const w = n.cw / 2, h = n.ch / 2; let [x, y] = n.s; if (t <= n.k) return [x, y, w * n.k, h * n.k, n.k]
     if (n.G && !n.out) { // one that stepped out from under the details may be out of its circle (map-fit.js step)
@@ -359,6 +359,16 @@ root.BotMapDraw = V => {
     for (const n of V.list) {
       const up = V.focus && V.focusOn && lit(n.id), [x, y, , , t] = grown(n, sizeOf(n, T.get(n))), v = near(n.s[3]), gone = !v || sa(n) < .02 || n.s[0] < -400 || n.s[0] > V.W + 400 || n.s[1] < -300 || n.s[1] > V.H + 300
       n.t = t; n.at = [x, y]; if (n.zw !== n.cw || n.zh !== n.ch) { n.zw = n.cw; n.zh = n.ch; const own = n.cw === n.w && n.ch === n.h; n.el.style.width = own ? '' : n.cw.toFixed(1) + 'px'; n.el.style.height = own ? '' : n.ch.toFixed(1) + 'px' }
+      // The rim, title or a worker can stop the card short. Keep its hit box and
+      // enlarge only the name within the 24px row. The map uses 13px (16 on hubs).
+      const size = up && V.focus.id === n.id && n.id !== 'ME' && !n.form && !gone && V.turned() && t * (n.hub ? 16 : 13) < NAME_PX
+        ? Math.min(20, Math.ceil(NAME_PX / Number(t.toFixed(4)))) : 0
+      if (size !== (n.nameSize || 0)) {
+        const label = n.el.querySelector('.name')
+        label.style.fontSize = size ? size + 'px' : ''
+        label.style.lineHeight = size ? '24px' : ''
+        n.nameSize = size
+      }
       setv(n.el, !gone); if (gone) { for (const l of n.leaves) if (l.el) setv(l.el, false); continue }
       sett(n.el, `translate(${(x - n.cw * t / 2).toFixed(2)}px,${(y - n.ch * t / 2).toFixed(2)}px) scale(${t.toFixed(4)})`)
       setz(n.el, up ? V.focus.id === n.id ? 4500 : 4000 : 200 + Math.round(3e5 / Math.max(80, n.s[3] - (n.id === 'ME' ? V.close() ? 150 : 2600 : 0)))); const fade = V.focus && !lit(n.id) ? .38 * V.focusA : 0; seto(n.el, v * n.dim / (1 - fade)); if (n.fd !== fade) { n.fd = fade; n.el.classList.toggle('fade', fade > 0); n.el.style.setProperty('--fade', fade.toFixed(2)) }
@@ -436,13 +446,7 @@ root.BotMapDraw = V => {
     drawComets(); placeTitles(); placeCards()
     return sliding || busy
   }
-  // The list form places the cards itself: take off all a frame has written on them.
-  function plain() {
-    const off = e => { for (const k of ['transform', 'zIndex', 'opacity', 'visibility', 'width', 'height']) e.style[k] = ''; e.tf = e.zi = e.op = e.vi = undefined }
-    for (const n of V.list) { off(n.el); n.el.dataset.step = 0; n.el.classList.remove('mid', 'fade'); n.was = null; n.fd = 0; n.form = n.step = n.zw = undefined; n.el.style.removeProperty('--z'); n.zq = undefined; if (n.sm) { n.sm.style.backgroundImage = 'none'; n.sv = '' } for (const l of n.leaves) if (l.el) setv(l.el, false) }
-    for (const G of V.groups.values()) off(G.el)
-  }
   const resize = () => { for (const c of [V.ground, V.top, layer.canvas]) { c.width = Math.round(V.W * V.dpr); c.height = Math.round(V.H * V.dpr) } }
-  return { frame, resize, plain, nameless: fit.nameless, hueOf, rgba, retheme: () => { C = null } }
+  return { frame, resize, nameless: fit.nameless, hueOf, rgba, retheme: () => { C = null } }
 }
 })(window)

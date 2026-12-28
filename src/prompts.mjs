@@ -19,7 +19,8 @@ const DROP_PREFIX = /^(?:──── From:|<task-notification>|\[SYSTEM NOTIFIC
 // 0.9.10: Orca-injected markers appended to one-time reminders/waits/deadlines and event-triggered
 // automations (fallback when agent-session-domain.db journal_items metadata is unavailable).
 // Matches Orca's exact ISO-timestamped system blocks, never user prose like "Reminder for PR ...".
-const ORCA_AUTOMATION_FOOTER = /(?:^|\n)\s*\[Orca: (?:it is \d{4}-\d\d-\d\dT[\d:.]+Z, the time you were asked to act at\. This is the only run\.|the deadline \d{4}-\d\d-\d\dT[\d:.]+Z came before the event you were waiting for\. This is the wait's only run\.|nothing you were waiting for came within \d+ days \(expired \d{4}-\d\d-\d\dT[\d:.]+Z\)\. This is the wait's only run[^\]]*)\]\s*$/
+// Only spaces of its own line before it: a run of empty lines is not tried again from each of them.
+const ORCA_AUTOMATION_FOOTER = /(?:^|\n)[^\S\n]*\[Orca: (?:it is \d{4}-\d\d-\d\dT[\d:.]+Z, the time you were asked to act at\. This is the only run\.|the deadline \d{4}-\d\d-\d\dT[\d:.]+Z came before the event you were waiting for\. This is the wait's only run\.|nothing you were waiting for came within \d+ days \(expired \d{4}-\d\d-\d\dT[\d:.]+Z\)\. This is the wait's only run[^\]]*)\]\s*$/
 const ORCA_EVENT_BLOCK = /(?:^|\n)\[Orca event: (?:Slack|GitHub|Linear|Webhook|Gmail|Google Calendar) · [^\]]+\]/
 
 // Boundary of a later injected block or agent mail after a multi-paragraph preamble (SOUL.md,
@@ -109,7 +110,7 @@ export function stripOrcaBlocks(raw) {
     break
   }
   s = s.trim()
-  if (!s || DROP_PREFIX.test(s) || ORCA_AUTOMATION_FOOTER.test(s) || ORCA_EVENT_BLOCK.test(s)) return ''
+  if (!s || DROP_PREFIX.test(s) || ORCA_AUTOMATION_FOOTER.test(s) || ORCA_EVENT_BLOCK.test(s.slice(0, s.lastIndexOf(']') + 1))) return ''
   return s
 }
 

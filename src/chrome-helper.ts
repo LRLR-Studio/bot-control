@@ -115,7 +115,7 @@ export function execChrome(args: string[], options: ExecFileOptions, done: (erro
 // in which frames were really drawn. On a busy computer the last bit of the way comes late. A map that never rests is a fault here:
 // nothing may be measured on it.
 export async function atRest(evalJs: (js: string, ms?: number) => Promise<any>, places = 'null', ms = 45000) {
-  const look = `new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const s = window.botControlMap?.state; ok({ busy: !s ? 'no map' : s.moving ? 'it moves' : s.waiting ? 'it waits for its places' : '', at: JSON.stringify(${places}) }) })))`
+  const look = `new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => { const s = window.botControlMap?.state; ok({ busy: document.querySelector('#bot-list:not([hidden])') ? '' : !s ? 'no map' : s.moving ? 'it moves' : s.waiting ? 'it waits for its places' : '', at: JSON.stringify(${places}) }) })))`
   let was: string | null = null, since = Date.now(), why = ''
   for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) {
     const { busy, at } = await evalJs(look, ms)

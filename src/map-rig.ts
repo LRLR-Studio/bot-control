@@ -41,7 +41,7 @@ G.document = Object.assign(new El('document'), { createElement: (t: string) => t
 G.getComputedStyle = () => ({ getPropertyValue: () => '', fontFamily: 'x' })
 // The plugin's files get the test's clock; node's own timers stay as they are for the test runner.
 const run = (code: string, names: string[] = [], values: any[] = []) => new Function('setTimeout', 'clearTimeout', ...names, code).call(G, later, drop, ...values)
-for (const f of ['state.js', 'layout.js', 'map-layout.js', 'map-open-seats.js', 'map-open.js', 'map-scene.js', 'map-fit.js', 'map-draw.js', 'map3d.js']) run(readFileSync(SRC + f, 'utf8'))
+for (const f of ['i18n.js', 'lang-en.js', 'state.js', 'layout.js', 'map-layout.js', 'map-open-seats.js', 'map-open.js', 'map-scene.js', 'map-fit.js', 'map-draw.js', 'map3d.js']) run(readFileSync(SRC + f, 'utf8'))
 const L = G.BotLayout
 export const O = G.BotMapOpen, S = G.BotMapScene
 // For whoever runs more of the panel on the same clock (changes-rig.ts): the time, a timer, a file's code, and the plans' solver.
@@ -76,7 +76,8 @@ export function panel({ bots, raw = null, seats = null, width = 1600, height = 9
   const take = (bs: any[], r: any) => { const l = L.read(r), meta = L.classifyBots(bs, l); return { ids: bs.map(b => b.id), meta, view: L.view(l, { rev: JSON.stringify(r) || 'none', seats: seats ? L.cleanSeats(seats) : null }), names: new Map(bs.map(b => [b.id, b.name])) } }
   let now = take(bots, raw), here: any, ev: any
   const none = () => {}, body = G.document.body, cover = () => { const c = widths(at.width, at.e); ev?.('botMap')?.cover(ui.selected ? c.over : 0, ui.selected, ui.selected ? c.past : 0) }, env: any = {
-    $: (s: string) => s === '#app' ? app : new El(), map, ui, data: { bots: now.ids, meta: now.meta }, st: { byBot: {}, decisions: [] }, flows: [], jobs: [], orca, still: () => at.still, paneHidden: () => at.shut, card: () => new El('node'),
+    $: (s: string) => s === '#app' ? app : s === '#mapview' ? map : new El(), map, prefsNow: { ...prefs }, choosePref: (patch: any) => Object.assign(env.prefsNow, patch),
+    botList: { show() { const list = ev('mapListOn')(); if (list && !map.hidden) ev('botMap')?.suspend(); return map.hidden = list } }, ui, data: { bots: now.ids, meta: now.meta }, st: { byBot: {}, decisions: [] }, flows: [], jobs: [], orca, still: () => at.still, paneHidden: () => at.shut, card: () => new El('node'),
     nameOf: (id: string) => now.names.get(id), meName: () => 'Me', botMeta: (id: string) => now.meta[id], TRACE_MIN: .1, content: () => widths(at.width, 0).content, detailW: () => widths(at.width, 0).column, wide: () => widths(at.width, 0).wide, sideRoom: () => widths(at.width, 0).side,
     peekFacts: () => ({ activeChats: [], idleChats: [], unlinked: [] }), peekReadOnly: () => web, liveNow: () => false, pkBtnAttrs: () => '', T: {}, projectOfBot: (id: string) => now.meta[id]?.project || 'shared', projInd: new El(), safe: (s: any) => s, icon: () => '', root: G.document.documentElement, barSeen: '', detailClosing: false,
     syncBleed: cover, projectTo: (pid: string, o: any = {}) => o.quiet ? void (ui.project = pid) : here.go(pid), Date: G.RigDate || Date

@@ -56,6 +56,10 @@ const stub = (snap: any, o: any) => `
       if (n === 'prefs' || n === 'setPrefs') return __choices(a);
       if (n === 'keepPlan') return { ok: window.__plans !== null };
       if (n === 'plans') return { plans: window.__plans === undefined ? {} : window.__plans };
+      // Decisions put off, as put-off.mjs keeps them. __putOff.fail: it cannot store one.
+      if (n === 'putOff') { const P = window.__putOff ??= { rev: 0 }, was = P.rows ?? (await orca.storage.get('putOff:v1'))?.rows ?? []; P.rows = was; const list = () => ({ ok: true, rev: P.rev, rows: P.rows })
+        if (!a.put && !a.drop) return { ok: true, list: list() }; if (P.fail) return { ok: false, list: list() }
+        P.rows = was.filter(r => r[0] !== a.put?.[0] && !a.drop?.some(d => d[0] === r[0] && (d[1] === undefined || d[1] === r[2]))).concat(a.put ? [a.put] : []); P.rev++; await orca.storage.set('putOff:v1', { v: 1, rows: P.rows }); return { ok: true, list: list() } }
       if (n === 'answers') return JSON.parse(JSON.stringify(__answers));
       return { ok: true } } } } }
   // Orca puts its theme on the page and says so; without the second the page keeps what this computer itself is set to.
@@ -70,7 +74,7 @@ export async function openPanel(prefix: string) {
     let off = () => {}
     const loaded = new Promise<void>(r => { off = on('Page.loadEventFired', () => { off(); r() }) as any })
     await send('Page.navigate', { url: c.baseUrl + '/panel.html' }); await withTimeout(loaded, 15000, 'load')
-    await waitFor(`window.__bcBoot && data && !data.cached && (ui.tab === 'now' || window.botControlMap && document.querySelector('#map .node.me') && !botControlMap.state.moving)`).catch(async e => { throw Error(e.message + '\non the page: ' + await evalJs('JSON.stringify(window.__errors)')) })
+    await waitFor(`window.__bcBoot && data && !data.cached && (ui.tab === 'now' || !document.querySelector('#bot-list').hidden || window.botControlMap && document.querySelector('#map .node.me') && !botControlMap.state.moving)`).catch(async e => { throw Error(e.message + '\non the page: ' + await evalJs('JSON.stringify(window.__errors)')) })
     await sleep(400)
   }
   const boot = async (snap: any, o: any = {}) => {
@@ -93,7 +97,7 @@ export async function openPanel(prefix: string) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k === ' ' ? 'Space' : k, modifiers, windowsVirtualKeyCode: code })
   }
   // The map at rest, and what it shows in numbers (map3d.js state).
-  const rest = () => waitFor('!botControlMap.state.moving && !botControlMap.state.waiting'), map = () => evalJs('botControlMap.state')
+  const rest = () => waitFor('map.hidden || !botControlMap.state.moving && !botControlMap.state.waiting'), map = () => evalJs('botControlMap.state')
   // A spot on the map with nothing on it: no card, sphere or line of the shown project. inside: in that group's sphere.
   const blank = (inside = ''): Promise<[number, number]> => evalJs(`(() => { const m = map.getBoundingClientRect(), s = botControlMap.state, k = s.side === 'harbor' ? -1 : 1, G = s.groups.find(g => g.key === ${JSON.stringify(inside)})?.s
     const lineGap = (x, y) => Math.min(99, ...s.lines.filter(l => l.ends).map(({ ends: [p, q] }) => { const dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) }))
@@ -115,11 +119,12 @@ export const worker = (bot: string, k: number, status = 'In progress') => [bot, 
 // News as the worker sends it; a later full read says the same.
 export const live = (x: any) => `(() => { const p = ${JSON.stringify(x)}; Object.assign(__snap, p); __live(p); return 0 })()`
 // Where everything stands on the page: cards, line ends, what is under the map. In the list form the cards' own boxes.
-export const PLACES = `(() => { const o = {}, s = botControlMap.state, r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top + scrollY, b.width, b.height].map(v => +v.toFixed(2)) }
+export const PLACES = `(() => { const o = {}, s = window.botControlMap?.state, r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top + scrollY, b.width, b.height].map(v => +v.toFixed(2)) }
+  if(map.hidden){for(const e of document.querySelectorAll('.bl-entry'))o[e.dataset.row]=r(e);o.list=r(document.querySelector('#bot-list'));o.usage=r(document.querySelector('#usage'));return o}
   for (const e of map.querySelectorAll('.c3')) if (e.offsetWidth && getComputedStyle(e).visibility !== 'hidden') o[e.querySelector('.node').dataset.bot || 'ME'] = r(e)
   for (const l of s.lines) if (l.ends && !l.dec) o['line ' + l.key] = l.ends.map(p => p.map(v => +v.toFixed(2)))
   o.map = r(map); o.strip = r(document.getElementById('work-strip')); o.usage = r(document.getElementById('usage')); return o })()`
-export const OVER = `(() => { const c = [...map.querySelectorAll('.c3')].filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => e.firstElementChild.getBoundingClientRect()); let m = 0
+export const OVER = `(() => { const c = [...document.querySelectorAll('#map .c3,.bl-entry')].filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => e.firstElementChild.getBoundingClientRect()); let m = 0
   for (const [i, a] of c.entries()) for (const b of c.slice(i + 1)) m = Math.max(m, Math.min(Math.min(a.right, b.right) - Math.max(a.left, b.left), Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))); return +m.toFixed(1) })()`
 export const unhover = async (p: any) => { await p.mouse('mouseMoved', 3, 3); await p.evalJs('document.activeElement?.blur(); 0'); await sleep(250); await p.rest() }
 export const withPanel = async (name: string, assertNoErrors: (e: string[]) => void, f: (p: any) => Promise<void>) => { const p = await openPanel(name); try { await f(p); assertNoErrors(await p.evalJs('window.__errors')) } finally { await p.close() } }

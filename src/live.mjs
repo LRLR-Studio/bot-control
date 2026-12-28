@@ -89,8 +89,12 @@ function asked(question) {
 }
 // An `items` row (and its question and wait events: {data, created_at}) as a plain record.
 // waitAt is when the wait started (the wait event's time), used only for how long it has waited.
-export function mapItem(row, question, wait, waitAt = null) {
+// askedAt: the same for its question. Without one the panel only says how long it waited at least.
+export function mapItem(row, question, wait, waitAt = null, askedAt = null) {
+  const ask = row.status === 'needs_you' && parse(question).ask
+  const cut = ask && (ask.context?.length > 4000 || ask.questions?.length > 8 || ask.questions?.some?.(q => q?.options?.length > 8))
   return {
+    ...(cut ? {outside:true} : {}),
     uid: String(row.uid),
     botId: String(row.owner_bot_id),
     number: Number(row.number),
@@ -103,6 +107,7 @@ export function mapItem(row, question, wait, waitAt = null) {
     // 0.6.0: the words around the question (Orca's ask.context), shown clamped above the options.
     context: row.status === 'needs_you' ? String(parse(question).ask?.context || '').slice(0, 4000) : '',
     waitAt: row.status === 'waiting' && Number(waitAt) ? Number(waitAt) : null,
+    ...(row.status === 'needs_you' && Number(askedAt) > 0 ? { askedAt: Number(askedAt) } : {}),
     snoozedUntil: Number(row.snoozed_until) || null,
     updatedAt: Number(row.updated_at) || null,
     createdAt: Number(row.created_at) || null,
@@ -114,9 +119,13 @@ export function mapItem(row, question, wait, waitAt = null) {
 // their bot by bot_work, and chat sessions with a running turn.
 export function busyFrom({ dispatches, work, running }) {
   const live = new Set(dispatches.filter(d => ['starting', 'ready'].includes(d.state) && (d.presence == null || d.presence === 'working')).map(d => d.dispatch_id))
-  const botIds = new Set()
-  for (const w of work) if (live.has(w.dispatch_id)) botIds.add(String(w.bot_id))
-  return { botIds: [...botIds].sort(), sessions: [...new Set(running.map(r => String(r.session_id)))].sort() }
+  const owners = new Map()
+  for (const {dispatch_id:id, bot_id} of work) if (live.has(id)) {
+    const bot = String(bot_id)
+    owners.set(id, owners.has(id) && owners.get(id) !== bot ? null : bot)
+  }
+  const bots = new Set(owners.values()), conflict = bots.delete(null)
+  return { botIds: [...bots].sort(), sessions: [...new Set(running.map(r => String(r.session_id)))].sort(), ...(conflict ? {conflict:true} : {}) }
 }
 
 const SQL = {
@@ -152,6 +161,7 @@ export async function defaultOpen() {
 export function createFileReader({ dir = ORCA_DIR, open }) {
   const dbs = new Map(), statements = new Map()
   let lastSequence = 0, lastEvent = 0, lastWorker = 0, lastBusy = '', started = false
+  let lastSessions = '', previousChats = '', historical = []
   const db = file => {
     if (!dbs.has(file)) {
       const path = join(dir, file)
@@ -208,20 +218,31 @@ export function createFileReader({ dir = ORCA_DIR, open }) {
         if (rows.length) {
           lastEvent = Number(rows.at(-1).last_event_id)
           const ev = id => id == null ? null : stmt('bot-items.sqlite', 'event').get(id) || null
-          out.items = rows.map(r => { const w = ev(r.wait_event); return mapItem(r, ev(r.question_event)?.data, w?.data, w?.created_at) })
+          out.items = rows.map(r => { const w = ev(r.wait_event), q = ev(r.question_event); return mapItem(r, q?.data, w?.data, w?.created_at, q?.created_at) })
         }
       }
       if (which.has('orchestration.db') || which.has('bot-work.sqlite') || which.has('agent-session-domain.db')) {
-        const busy = busyFrom({
-          dispatches: all('orchestration.db', 'dispatches'),
-          work: all('bot-work.sqlite', 'work'),
-          running: running()
-        })
+        const work = all('bot-work.sqlite', 'work')
+        const busy = busyFrom({dispatches: all('orchestration.db', 'dispatches'), work, running: running()})
         const k = JSON.stringify(busy)
-        if (k !== lastBusy) {
+        // Only active sessions need a fallback. A handoff can change current
+        // rows without changing the set of running turns. It needs no extra SQL.
+        const sessions = new Set(busy.sessions), sessionKey = JSON.stringify(busy.sessions)
+        if (sessionKey !== lastSessions) {
+          historical = sessions.size ? all('bot-work.sqlite', 'chats')
+            .filter(r => sessions.has(String(r.external_id))).map(r => [String(r.external_id), String(r.bot_id)]) : []
+          lastSessions = sessionKey
+        }
+        const current = work.filter(r => r.source === 'chat' && sessions.has(String(r.external_id)))
+          .map(r => [String(r.external_id), String(r.bot_id)])
+        const openIds = new Set(current.map(([id]) => id))
+        const chats = [...current, ...historical.filter(([id]) => !openIds.has(id))]
+        const key = JSON.stringify(chats)
+        if (k !== lastBusy || key !== previousChats) {
           lastBusy = k
+          previousChats = key
           out.busy = busy
-          out.chats = all('bot-work.sqlite', 'chats').map(r => [String(r.external_id), String(r.bot_id)])
+          out.chats = chats
         }
       }
       return out
@@ -237,7 +258,7 @@ export function createFileReader({ dir = ORCA_DIR, open }) {
 // files, turn: db-files.mjs and its number from before the files were opened. A replaced or missing file ends the watch at the next look,
 // onLost(why, true); so does one that cannot be asked three times in a row, onLost(why).
 export const WATCH_MS = 150, WATCH_IDLE_MS = 5000
-export function watchFiles({ dir = ORCA_DIR, open, onChange, onLost = () => {}, looking = () => true, also = null, every = WATCH_MS, idle = WATCH_IDLE_MS, files: disk = createDbFiles({ dir }), turn = disk.turn(), setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function watchFiles({ dir = ORCA_DIR, open, onChange, onLost = () => {}, looking = () => true, also = null, every = WATCH_MS, idle = WATCH_IDLE_MS, names = FILES, files: disk = createDbFiles({ dir }), turn = disk.turn(), setTimer = setTimeout, clearTimer = clearTimeout }) {
   let timer = null, closed = false, failed = 0, looks = 0, mark = also?.mark()
   const files = new Map()
   const close = () => {
@@ -246,7 +267,7 @@ export function watchFiles({ dir = ORCA_DIR, open, onChange, onLost = () => {}, 
     files.clear()
   }
   try {
-    for (const name of FILES) {
+    for (const name of names) {
       const path = join(dir, name), db = open(path), ask = db.prepare('PRAGMA data_version')
       files.set(name, { db, ask, seen: ask.get().data_version })
     }

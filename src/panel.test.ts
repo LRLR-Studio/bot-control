@@ -71,7 +71,7 @@ const usageReply = { v: 1, at: NOW, rolling: true, from24h: NOW - DAY, hour0: NO
   credit: { used: 0.068, limit: 50, start: Date.UTC(2026, 11, 1), resetsAt: Date.UTC(2027, 0, 1), calls: 8, dbs: 2, at: NOW },
   totals: { today: [1000, 1000, 0, 0], week: [1000, 1000, 0, 0] }, limits: [], sources: { files: 2, claude: 2, codex: 0, sessions: 2, mapped: 2, unmapped: 0 }, via: 'local' }
 // 0.8.6: the limits as the worker sends them (provider, then window order), with a stale unused Claude
-// 5-hour reading that is not shown. usageNoGemini: Gemini's readings are all stale and unused, so no column.
+// 5-hour reading that is not shown. usageNoGemini: all Antigravity readings are stale and unused, so omit its row.
 const lim = (provider: string, window: string, used: number, extra = {}) =>
   ({ provider, window, minutes: null, used, left: 100 - used, resetsAt: NOW + 5 * H, at: NOW - 60000, stale: false, ...extra })
 const GONE = { stale: true, resetsAt: NOW - 8 * H, at: NOW - 13 * H }
@@ -198,13 +198,14 @@ const usageV91 = {
   sources: { files: 12, claude: 8, codex: 2, antigravity: 2, opencode: 1, sessions: 10, mapped: 10, unmapped: 0, linked: true, readMs: 12, readBytes: 4096 }
 }
 // 0.9.4: Gemini plan 3p allocation (Opus 5.5 + GPT-OSS 120B via Antigravity / google-ai-plan),
-// unknown OpenCode provider (deepseek), and both quota-reading present and tokens-only cases.
+// DeepSeek and an unknown agent, with and without active third-party quotas.
 const usageV94Quota = {
   ...usageV91,
   models: [
     ...usageV91.models,
     { id: 'claude-opus-5-5@gemini-plan', provider: 'antigravity', hours: Array.from({ length: 24 }, (_, i) => i === 23 ? [300000, 120000, 1200000, 0] : z4()), days: Array.from({ length: 7 }, (_, i) => i === 6 ? [300000, 120000, 1200000, 0] : z4()) },
     { id: 'GPT-OSS 120B@gemini-plan', provider: 'antigravity', hours: Array.from({ length: 24 }, (_, i) => i === 23 ? [90000, 30000, 200000, 0] : z4()), days: Array.from({ length: 7 }, (_, i) => i === 6 ? [90000, 30000, 200000, 0] : z4()) },
+    { id: 'sample-1', provider: 'test-agent', hours: Array.from({ length: 24 }, (_, i) => i === 23 ? [900, 100, 0, 0] : z4()), days: Array.from({ length: 7 }, (_, i) => i === 6 ? [900, 100, 0, 0] : z4()) },
     { id: 'deepseek-r1', provider: 'deepseek', hours: Array.from({ length: 24 }, (_, i) => i === 23 ? [50000, 15000, 0, 0] : z4()), days: Array.from({ length: 7 }, (_, i) => i === 6 ? [50000, 15000, 0, 0] : z4()) }
   ],
   limits: [
@@ -223,19 +224,19 @@ const usageV94TokensOnly = {
     lim('antigravity', '3p-weekly', 0, { ...GONE, resetsAt: null })
   ]
 }
-// 0.9.5: Gemini card quotas read from `agy usage`, including unused Claude & GPT windows ("not started").
+// 0.9.5: Antigravity quotas read from `agy usage`, including unused Claude & GPT windows ("not started").
 const usageV95Agy = {
   ...usageV94Quota,
   limits: [
     ...usageV91.limits.filter((l: any) => l.provider !== 'antigravity'),
-    { provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 14, left: 86, resetsAt: Date.parse('2026-12-16T08:30:00Z'), at: NOW - 30000, stale: false, source: 'agy' },
+    { provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 14, left: 86, resetsAt: Date.parse('2026-12-16T16:30:00Z'), at: NOW - 30000, stale: false, source: 'agy' },
     { provider: 'antigravity', window: 'gemini-weekly', minutes: 10080, used: 42, left: 58, resetsAt: Date.parse('2026-12-20T02:00:00Z'), at: NOW - 30000, stale: false, source: 'agy' },
     { provider: 'antigravity', window: '3p-5h', minutes: 300, used: 0, left: 100, resetsAt: null, notStarted: true, at: NOW - 30000, stale: false, source: 'agy' },
     { provider: 'antigravity', window: '3p-weekly', minutes: 10080, used: 0, left: 100, resetsAt: null, notStarted: true, at: NOW - 30000, stale: false, source: 'agy' }
   ]
 }
 // 0.9.7: rolling windows at 15:40 (hour0 = Dec 15 16:00 -> x-axis clock hours 16, 22, 04, 10, now;
-// 7d slices ending Dec 10 .. Dec 15, Now with exact span tooltip "Dec 15 15:40 to Dec 16 15:40").
+// 7d slices ending Dec 10 .. Dec 15, Now with exact span tooltip "Dec 15 15:40 – Dec 16 15:40").
 const NOW_097 = Date.parse('2026-12-16T15:40:00Z')
 const usageV97Rolling = {
   v: 1, at: NOW_097, rolling: true,
@@ -473,28 +474,36 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
   gap=([p,q],x,y)=>{const dx=q[0]-p[0],dy=q[1]-p[1],t=Math.max(0,Math.min(1,((x-p[0])*dx+(y-p[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-p[0]-dx*t,y-p[1]-dy*t)};
  const point=(type,p,on=$('#map'))=>on.dispatchEvent(new PointerEvent(type,{clientX:p.x,clientY:p.y,button:0,pointerId:1,pointerType:'mouse',bubbles:true}));
  const mapPress=p=>{point('pointermove',p);point('pointerdown',p);point('pointerup',p)};
- const shownBots=()=>$$('#map .node[data-bot]').filter(n=>n.offsetWidth&&getComputedStyle(n).visibility!=='hidden').map(n=>n.dataset.bot).filter(b=>b!=='ME').sort();
+ const shownBots=()=>$('#map').hidden?$$('.bl-entry').map(e=>e.dataset.row).sort():$$('#map .node[data-bot]').filter(n=>n.offsetWidth&&getComputedStyle(n).visibility!=='hidden').map(n=>n.dataset.bot).filter(b=>b!=='ME').sort();
  const groupNames=()=>$$('#map .gl').filter(e=>e.offsetWidth&&getComputedStyle(e).visibility!=='hidden').map(e=>e.grp.grp).sort();
  for(let i=0;i<100&&!$('.tasks');i++)await wait(50);
  await wait(150);
- // 0.8.7: Usage limits, bordered cards per provider with plan header, plus "Other (not a bot)" bar.
+ // Limits are expandable rows. Each drawer repeats the tightest limit and shows all other current readings.
  if(name.startsWith('usage')){
-  for(let i=0;i<60&&!$('#usage .u-lim');i++)await wait(50);
+  for(let i=0;i<60&&!$('#usage .u-tb');i++)await wait(50);
   const txt=el=>el?el.textContent.replace(/\\s+/g,' ').trim():'';
-  const box=$('#usage .u-limits');
-  out.cols=$$('#usage .u-prov').map(c=>{const b=r(c),cs=getComputedStyle(c),list=c.querySelector('.u-prov-bars'),al=c.querySelector('.u-alloc');return {p:c.dataset.p||'',
-   header:txt(c.querySelector('.u-prov-h')),mark:!!c.querySelector('.u-prov-h .ai-mark'),
-   role:list?.getAttribute('role'),label:list?.getAttribute('aria-label'),
-   bars:[...c.querySelectorAll('.u-lim .ul-k')].map(txt),
-   resets:[...c.querySelectorAll('.u-lim .ul-r')].map(txt),
-   lefts:[...c.querySelectorAll('.u-lim .ul-n')].map(txt),
-   left:Math.round(b.left),top:Math.round(b.top),width:Math.round(b.width),
-   border:[cs.borderTopWidth,cs.borderTopStyle,cs.borderTopColor],radius:cs.borderTopLeftRadius,
-   pad:[parseFloat(cs.paddingTop),parseFloat(cs.paddingLeft)],shadow:cs.boxShadow,bgImg:cs.backgroundImage,
-   barH:[...c.querySelectorAll('.ul-bar')].map(e=>Math.round(r(e).height)),
-   alloc:al?{head:txt(al.querySelector('.u-alloc-h')),tip:al.title,rows:[...al.querySelectorAll('.u-alloc-row')].map(e=>({n:txt(e.querySelector('.u-alloc-n')),v:txt(e.querySelector('.u-alloc-v')),tip:e.title}))}:null}});
-  out.legCols=$$('#usage .u-leg-col').map(c=>({prov:c.dataset.prov||'',head:txt(c.querySelector('.u-leg-h')),
-   genericMark:!!c.querySelector('.u-leg-h .ai-generic'),
+  const table=()=>$('#usage .u-tb'),rows=()=>$$('#usage .u-tb [data-uexpand]');
+  const css=getComputedStyle(table());
+  out.table={border:[css.borderTopWidth,css.borderTopStyle],radius:css.borderTopLeftRadius,shadow:css.boxShadow,bgImg:css.backgroundImage};
+  out.cols=[];
+  for(const id of rows().map(e=>e.dataset.uexpand)){
+   const button=()=>rows().find(e=>e.dataset.uexpand===id);
+   const c=button(),b=r(c),cs=getComputedStyle(c),cell=c.querySelector('.u-ag-cell'),lim=c.querySelector('.u-k-l');
+   const col={p:id,header:txt(cell.querySelector('b')),plan:txt(cell.querySelector('small')),mark:!!cell.querySelector('.u-mark .ai-mark'),
+    left:Math.round(b.left),top:Math.round(b.top),bottom:Math.round(b.bottom),pad:[parseFloat(cs.paddingTop),parseFloat(cs.paddingLeft)],
+    grid:[Math.round(r(cell).left),Math.round(r(lim).left),Math.round(r(lim).top-r(cell).bottom)],
+    initial:c.ariaExpanded,primary:txt(lim.querySelector('.u-lt span')),pct:txt(lim.querySelector('b'))};
+   c.click();
+   const drawer=button().nextElementSibling;
+   col.expanded=button().ariaExpanded;col.drawer=drawer?.dataset.uexpBody;
+   col.bars=[...drawer.querySelectorAll('.u-dt-lim')].map(e=>[txt(e.querySelector('.u-lt span')),txt(e.querySelector('.u-lt b')),e.querySelector('i').style.width]);
+   col.detail=txt(drawer.querySelector('dl'));
+   col.overflow=table().scrollWidth-table().clientWidth;
+   button().click();col.closed=button().ariaExpanded==='false'&&!button().nextElementSibling;
+   out.cols.push(col);
+  }
+  out.legCols=$$('#usage .u-leg-col').map(c=>({prov:c.dataset.prov||'',head:txt(c.querySelector('.u-leg-h > span:nth-child(2)')),
+   genericMark:!!c.querySelector('.u-leg-h [data-fallback] .u-init'),
    rows:[...c.querySelectorAll('.u-leg-row')].map(e=>({n:txt(e.querySelector('.u-leg-n')),v:txt(e.querySelector('.u-leg-v'))}))}));
   if(name.startsWith('usage-097')){
    const snapRange=()=>({
@@ -506,8 +515,9 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
     xLabels:$$('#usage .u-chart svg text.ax[text-anchor="middle"]').map(t=>{const b=r(t);return {text:txt(t),now:t.classList.contains('now'),left:Math.round(b.left),right:Math.round(b.right)}}),
     barTitles:$$('#usage .u-chart svg rect.b title').map(t=>t.textContent||''),
     agentTips:$$('#usage .u-ag').map(e=>e.title),
-    allocHead:txt($('#usage .u-alloc-h')),
-    allocTips:$$('#usage .u-alloc-row').map(e=>e.title),
+    period:txt($('#usage .u-tb .th .u-k-v')),
+    allocation:txt($('#usage .u-leg-col[data-prov=antigravity] .u-leg-v')),
+    allocationTip:$('#usage .u-leg-col[data-prov=antigravity] .u-leg-row')?.title,
     pageOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth
    });
    out.init=snapRange();
@@ -521,13 +531,13 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
   out.agents=$$('#usage .u-ag').map(e=>{const bi=e.querySelector('.u-bar i');return {who:txt(e.querySelector('.who')),v:txt(e.querySelector('.v')),
    other:e.classList.contains('other'),barW:e.querySelector('.u-bar')?.style.width||'',barBg:bi?getComputedStyle(bi).backgroundColor:'',
    share:txt(e.querySelector('.u-other-share')),sub:txt(e.querySelector('.u-other-sub')),tip:e.title}});
-  out.overflow=box?box.scrollWidth-box.clientWidth:null;out.pageOverflow=document.documentElement.scrollWidth-document.documentElement.clientWidth;
-  out.barFill=$$('#usage .u-lim .ul-bar i').map(i=>getComputedStyle(i).backgroundImage!=='none'||getComputedStyle(i).backgroundColor!=='rgba(0, 0, 0, 0)');
+  out.overflow=table().scrollWidth-table().clientWidth;out.pageOverflow=document.documentElement.scrollWidth-document.documentElement.clientWidth;
+  out.barFill=$$('#usage .u-tb .u-pbar i').map(i=>r(i).height===6&&r(i).width>0&&getComputedStyle(i).backgroundColor!=='rgba(0, 0, 0, 0)');
   parent.postMessage(JSON.stringify(out),'*');return;
  }
  // 0.9.9: closed/handed-on failed workers drop card ✕ and Needs you, keep failure history + report title, and react to live Done.
  if(name==='v99'){
-  for(let i=0;i<80&&!$('#map .node.me');i++)await wait(40);
+  for(let i=0;i<80&&!$('#map .node.me,.bl-home');i++)await wait(40);
   await wait(200);
   const txt=el=>el?el.textContent.replace(/\\s+/g,' ').trim():'';
   takePrefs({motion:paused?'on':'off'});await wait(60);
@@ -582,7 +592,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
  }
  // Schema 2 (UUID bot.id + meta) keeps current Harbor screen working, brings the bot chosen before back, and separates HELPER/HARBOR-HELPER/MEADOW-HELPER in Usage.
  if(name==='phase1'){
-  for(let i=0;i<80&&!$('#map .node.me');i++)await wait(40);
+  for(let i=0;i<80&&!$('#map .node.me,.bl-home');i++)await wait(40);
   await wait(200);
   const txt=el=>el?el.textContent.replace(/\\s+/g,' ').trim():'';
   const mapBots=shownBots();
@@ -608,7 +618,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
  }
  // Phase 2: dual projects (Harbor + Meadow), 3 switch methods, scoping, Meadow black badge, new bots, narrow overflow fix.
  if(name.startsWith('phase2')){
-  for(let i=0;i<80&&!$('#map .node.me');i++)await wait(40);
+  for(let i=0;i<80&&!$('#map .node.me,.bl-home');i++)await wait(40);
   await wait(250);
   const txt=el=>el?el.textContent.replace(/\\s+/g,' ').trim():'';
   const curProj=()=>$('#ptab-meadow')?.getAttribute('aria-selected')==='true'?'meadow':'harbor';
@@ -628,13 +638,14 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
    brand:txt($('.brand-name')),
    headerBaseline:{brand:textBottom($('.brand-name')),ver:textBottom($('#ver')),live:textBottom($('#live .lv'))},
    sumMap:txt($('#sum-map')),
-   shared:['ME',...M().cards.filter(c=>c.side===0&&c.id!=='ME').sort((a,b)=>a.y-b.y).map(c=>c.id)],
+   shared:$('#map').hidden?shownBots():['ME',...M().cards.filter(c=>c.side===0&&c.id!=='ME').sort((a,b)=>a.y-b.y).map(c=>c.id)],
    ownerDec:txt($('#map .node.me .me-d')),
    pmetaHarbor:txt($('#pmeta-harbor')),
    pmetaMeadow:txt($('#pmeta-meadow')),
    meadowBadgeUnselected:badgeStyle(),
    workStrip:$$('#work-strip .ws-chip').map(c=>{const wt=c.querySelector('.ws-t');return {bot:c.dataset.bot,title:txt(wt),shared:!!c.querySelector('.ws-sh'),clipped:wt?wt.scrollWidth>wt.clientWidth+1:false}}),
    agentBarLefts:[...new Set($$('#usage .u-ag .u-bar').map(e=>Math.round(r(e).left)))],
+   botNames:$$('#usage .u-ag[data-ubot]').map(e=>[txt(e.querySelector('.who span')),e.title,e.ariaLabel]),
    agentNameClipped:$$('#usage .u-ag .who span').filter(s=>s.scrollWidth>s.clientWidth+1).map(txt),
    agentBarSegs:$$('#usage .u-ag:not(.other) .u-bar').map(b=>b.querySelectorAll('i').length),
    refNoteRight:(()=>{const n=$('#usage .u-ref-note');return n&&!n.hidden?Math.round(r(n).right-document.documentElement.clientWidth):null})(),
@@ -727,7 +738,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
   parent.postMessage(JSON.stringify(out),'*');return;
  }
  if(name==='v91'||name==='v91-narrow'){
-  for(let i=0;i<80&&(!$('#map .node.me')||!$('#usage .u-legend-grid'));i++)await wait(40);
+  for(let i=0;i<80&&(!$('#map .node.me,.bl-home')||!$('#usage .u-legend-grid'));i++)await wait(40);
   await wait(200);
   const txt=el=>el?el.textContent.replace(/\\s+/g,' ').trim():'';
   // Usage legend & token-kinds geometry (before any clicks, at rest)
@@ -737,7 +748,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
     n:txt(el.querySelector('.u-leg-n')),v:txt(el.querySelector('.u-leg-v')),
     h:Math.round(r(el).height),vRight:Math.round(r(el.querySelector('.u-leg-v')).right)
    }));
-   return {prov:c.dataset.prov,head:txt(c.querySelector('.u-leg-h')),left:Math.round(b.left),top:Math.round(b.top),width:Math.round(b.width),rows};
+   return {prov:c.dataset.prov,head:txt(c.querySelector('.u-leg-h > span:nth-child(2)')),total:txt(c.querySelector('.u-leg-h-v')),left:Math.round(b.left),top:Math.round(b.top),width:Math.round(b.width),rows};
   });
   const splitRows=$$('#usage .u-split .u-sk').map(el=>({
    l:txt(el.querySelector('.u-sk-l')),v:txt(el.querySelector('.u-sk-v')),
@@ -844,7 +855,8 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
     queueInitRows:$$('#detail .s-queue .drows>li').length,
     queueMoreBtn:txt($('#detail .s-queue .more.inline'))
    };
-   // Fold Needs attention and Queue
+   // Queue starts closed. Open it before checking the saved folds.
+   fSec('queue').click();await wait(300);
    fSec('attention').click();fSec('queue').click();await wait(20);
    allFold.afterCollapse={
     attExp:fSec('attention')?.getAttribute('aria-expanded'),attShut:fBody('attention')?.classList.contains('shut'),attInert:fBody('attention')?.inert,
@@ -882,7 +894,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
   parent.postMessage(JSON.stringify(out),'*');return;
  }
  if(name==='v89'){
-  for(let i=0;i<80&&!$('#map .node.me');i++)await wait(40);
+  for(let i=0;i<80&&!$('#map .node.me,.bl-home');i++)await wait(40);
   await wait(250);
   const txt=el=>el?el.textContent.replace(/\\s+/g,' ').trim():'';
   const reqs=()=>window.__reqs||[];
@@ -1041,7 +1053,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
    each('.top .actions',e=>chk('header right',R,r(e).right));
    out.grid=bad.slice(0,8)}
  const metaOf=t=>[...(t.querySelector('.meta')?.children||[])].map(text).filter(Boolean).join(' · ');
- const cards=()=>Object.fromEntries($$('#map .node[data-bot]').filter(e=>e.dataset.bot!=='ME').map(e=>[e.dataset.bot,[...e.classList].find(c=>c.startsWith('st-'))?.slice(3)]));
+ const cards=()=>$('#map').hidden?Object.fromEntries($$('.bl-entry').map(e=>[e.dataset.row,e.dataset.state])):Object.fromEntries($$('#map .node[data-bot]').filter(e=>e.dataset.bot!=='ME').map(e=>[e.dataset.bot,[...e.classList].find(c=>c.startsWith('st-'))?.slice(3)]));
  const counts=()=>Object.fromEntries($$('.summary .sum').map(b=>[b.dataset.filter,+(b.dataset.items??b.querySelector('.n').textContent)]));
  const runCell=()=>{const b=$('.summary .sum.k-running');return b?{text:text(b),tip:b.title}:null};
  const states=()=>$$('.tasks .task').map(t=>[...t.classList].find(c=>c.startsWith('k-')).slice(2));
@@ -1068,9 +1080,10 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
  if(name==='names'){
   for(let i=0;i<60&&!$('#usage .u-ag');i++)await wait(50);
   out.usageRows=$$('#usage .u-ag').map(e=>text(e.querySelector('.who'))+' | '+text(e.querySelector('.v')));
-  const cr=$('#usage .u-credit');
-  out.credit=cr?{t:text(cr.querySelector('.ul-k'))+'  '+text(cr.querySelector('.ul-n')),r:text(cr.querySelector('.ul-r')),p:cr.dataset.p,mark:!!cr.closest('.u-prov')?.querySelector('.u-prov-h .ai-mark.ai-claude'),w:cr.querySelector('.ul-bar i').style.width,tip:cr.title,
-   footCount:$$('#usage .u-foot').length}:null;
+  const cr=$('#usage [data-uexpand="opencode"]');
+  out.credit=cr?{used:text(cr.querySelector('.u-lt span')),left:text(cr.querySelector('.u-lt b')),plan:text(cr.querySelector('small')),
+   reset:text(cr.querySelector('.u-p2')),note:text(cr.querySelector('.u-p1')),mark:!!cr.querySelector('[data-agent-logo=opencode] .ai-mark'),
+   w:cr.querySelector('.u-pbar i').style.width,footCount:$$('#usage .u-foot').length}:null;
   const ob=$('#usage .u-ag.other');
   out.otherBar=ob?{w:ob.querySelector('.u-bar')?.style.width||'',share:text(ob.querySelector('.u-other-share')),sub:text(ob.querySelector('.u-other-sub'))}:null;
   out.chips=Object.fromEntries($$('.tasks .task').filter(t=>text(t.querySelector('.ttl')).startsWith('Wait for')).map(t=>[text(t.querySelector('.ttl')),text(t.querySelector('.chip'))]));
@@ -1349,7 +1362,13 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
  // ---- Bots tab: card dots agree with the summary and rows ----
  $('#tab-map').click();await wait(300);
  out.map={tab:$('#tab-map').getAttribute('aria-selected'),cards:cards(),byBot:Object.fromEntries(Object.entries(st().byBot).map(([k,v])=>[k,v.state])),
-  list:M().list,edges:lines(),dim:$$('#map .c3.dim').length,noLine:window.botControlMap.pulse('DEV-Y','TUGBOAT')};
+  list:$('#map').hidden,edges:$('#map').hidden?[]:lines(),dim:$$('#map .c3.dim').length,noLine:window.botControlMap?.pulse('DEV-Y','TUGBOAT')};
+ if(out.map.list){
+  out.map.badges=$$('.bl-entry:has([data-answer-toggle])').map(e=>e.dataset.row);
+  out.map.visibleLines=$$('#map canvas').filter(e=>e.offsetWidth).length;
+  $('.bl-entry[data-row="BERTH-X"] [data-act=bot]').click();await wait(300);
+  out.select={full:document.body.classList.contains('full'),title:text($('#d-title'))};
+ }else{
  // A message on its way: a comet on its line, then the receiver's edge shines, then it is over.
  {const h=b=>+$('#map .node[data-bot="'+b+'"]').closest('.c3').style.getPropertyValue('--hit'),seen={from:0,to:0};
   const ok=window.botControlMap.pulse('BERTH-X','PIER-WEIGHER'),comets=M().comets;for(let i=0;i<70;i++){await wait(50);seen.from=Math.max(seen.from,h('BERTH-X'));seen.to=Math.max(seen.to,h('PIER-WEIGHER'))}
@@ -1371,6 +1390,7 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
   sections:$$('#detail .d-body .sec-head .st').map(e=>e.textContent)};
  if(!out.select.full){
   out.select.sel=$$('#map .node.sel').map(e=>e.dataset.bot);
+ }
  }
  $('#back').click();await wait(300);
  $('#tab-now').click();await wait(200);
@@ -1441,7 +1461,10 @@ function render(): Promise<{ all: Result, reduced: Result }> {
     'if(n==="usage"&&__n==="usage-nogemini")return ' + JSON.stringify(usageNoGemini) + ';' +
     'if(n==="usage"&&__n==="usage-094-quota")return ' + JSON.stringify(usageV94Quota) + ';' +
     'if(n==="usage"&&__n==="usage-094-tokens")return ' + JSON.stringify(usageV94TokensOnly) + ';' +
-    'if(n==="usage"&&__n==="usage-095-agy")return ' + JSON.stringify(usageV95Agy) + ';' +
+    'if(n==="usage"&&__n==="usage-095-agy")return ' + JSON.stringify({ ...usageV95Agy, providers: ['claude', 'codex', 'antigravity'].map(id => ({
+      id, name: id === 'antigravity' ? 'Antigravity' : id, source: id === 'antigravity' ? 'agy' : 'orca', readAt: NOW - 30000,
+      limits: usageV95Agy.limits.filter(l => l.provider === id)
+    })) }) + ';' +
     'if(n==="usage"&&__n==="usage-097-empty")return ' + JSON.stringify(usageV97Empty) + ';' +
     'if(n==="usage"&&__n.startsWith("usage-097"))return ' + JSON.stringify(usageV97Rolling) + ';' +
     'if(n==="usage"&&__n.startsWith("usage"))return ' + JSON.stringify(usageLimits) + ';' +
@@ -1588,7 +1611,7 @@ test('a decision opens in place with its question and the chat to answer it', sk
     assert.ok(v.expand.timeline >= 1)
     assert.ok(v.expand.range.includes('Earlier steps may exist'))
     // 0.6.1: the open row has real buttons: the item and its bot's chat.
-    assert.deepEqual(v.expand.acts, ['Open #4', "Open X's chat"])
+    assert.deepEqual(v.expand.acts, ['Open #4', "Open home chat · X"])
   }
 })
 
@@ -1628,8 +1651,8 @@ test('criteria 4 and 5: a selected bot shows its details without covering a card
   assert.deepEqual(s.lit, ['BERTH-X', 'CREW-TRAINING', 'ME', 'PIER-WEIGHER', 'STORM-WATCHER'], 'Sam too: its decision waits on Sam')
   assert.equal(s.foot, 'tok-home-x')
   // 0.6.2: the details in the order a look needs them; the header's Open chat and title open the home chat.
-  assert.deepEqual(s.heads, ['Needs attention', 'Now', 'Activity'], s.heads.join())
-  assert.equal(s.titleTip, "Open X's chat in Orca")
+  assert.deepEqual(s.heads, ['Needs you', 'Chats', 'Now', 'Activity'], s.heads.join())
+  assert.equal(s.titleTip, "Open home chat · X")
   assert.deepEqual(s.sel, ['BERTH-X'])
   assert.equal(all.narrow.select.full, true)
 })
@@ -1641,8 +1664,14 @@ const EDGES = ['BERTH-X|CREW-TRAINING', 'BERTH-X|ME', 'BERTH-X|PIER-WEIGHER', 'B
 test('0.7.1 a message: a comet on its line, a soft edge on arrival, none where there is no line', skip, async () => {
   const { all } = await run()
   for (const v of [all.wide, all.narrow]) {
+    if(v.map.list){
+      assert.equal(v.map.visibleLines,0)
+      assert.deepEqual(v.map.badges,['BERTH-X'])
+      assert.ok(v.select.title)
+      continue
+    }
     const c = v.map.comet
-    assert.ok(c.ok > 0, 'says when it lands'); assert.equal(c.comets, v.map.list ? 0 : 1, 'the list of cards has no lines: the receiver only shines')
+    assert.ok(c.ok > 0, 'says when it lands'); assert.equal(c.comets, 1, 'the line carries a comet')
     assert.ok(c.seen.to > .5, 'the receiver gets a soft border: ' + c.seen.to); assert.ok(c.seen.from <= .5, 'the sender only a short, weaker one')
     assert.equal(c.after, 0); assert.equal(c.hitAfter, 0); assert.deepEqual(c.errors, [])
     assert.equal(v.map.noLine, false, 'Dev Y and Tugboat never talked: no line, so no comet')
@@ -1799,7 +1828,11 @@ test('0.8.0: options are buttons, the recommended one primary; a press sends a h
   assert.ok(/^Sent, waiting for/.test(v.sent.row), v.sent.row)
   assert.equal(v.sent.req.length, 1)
   const { id, q, ...req } = v.sent.req[0][1]
-  assert.deepEqual(req, { bot: 'BERTH-X', number: 41, label: 'Blue' }); assert.ok(typeof q === 'string' && q.length > 3, q); assert.ok(typeof id === 'string' && id.length >= 8, id)
+  // The signature keeps the original question line and choices. Only the
+  // structured question belongs in prompt, and the task identifies item u41.
+  assert.deepEqual(req, { bot: 'BERTH-X', number: 41, label: 'Blue', task: 't:u41', prompt: 'Which sail?' })
+  assert.equal(q, 'ctx Which sail? - Blue (recommended) - Dark green')
+  assert.ok(typeof id === 'string' && id.length >= 8, id)
 })
 
 test('0.6.0: with no way to answer from a plugin, an option opens the item in Orca with it copied, and says so', skip, async () => {
@@ -1859,7 +1892,7 @@ test('0.6.1: questions with no reply open to their words, who asked whom, what h
   assert.ok(v.open.facts[0].startsWith('Tugboat asked Manager · '), v.open.facts[0])
   assert.ok(v.open.facts.some((f: string) => f.startsWith('Orca: Manager ended its turn without answering')), v.open.facts.join('|'))
   assert.ok(v.open.facts.includes('Asked over 24 h ago and still open'))
-  assert.deepEqual(v.open.acts, [["Open Manager's chat", true], ["Open Tugboat's chat", true]])
+  assert.deepEqual(v.open.acts, [["Open home chat · Manager", true], ["Open home chat · Tugboat", true]])
   assert.equal(v.open.idMain, false, 'no raw id as content')
   assert.equal(v.open.idMeta, 'msg_open1')
   assert.equal(v.open.stillOpen, 'true', 'a press inside the open part does not fold it')
@@ -1937,7 +1970,7 @@ test('0.6.2 / 0.8.8 / 0.9.2: Owner keeps the 0.9.0 round photo + name with a tra
 
 test('0.6.2: details: Needs attention, Now, Queue, Activity; Activity has text tabs, day separators and a Completed tab', skip, async () => {
   const v = (await run()).all.v61
-  assert.deepEqual(v.secs, ['Needs attention', 'Now', 'Queue', 'Activity'])
+  assert.deepEqual(v.secs, ['Chats', 'Needs attention', 'Now', 'Queue', 'Activity'])
   assert.deepEqual(v.atabs.map((t: any) => t[0]), ['all', 'msg', 'ses', 'done'])
   assert.equal(v.atabs[0][1], 'true')
   assert.equal(v.atabAfter, 'done')
@@ -1960,7 +1993,7 @@ test('pressing a group\'s name goes near it, Esc back; Left/Right arrows turn th
   assert.equal(v.bots.resize.after, v.bots.resize.before, 'idle -> running keeps the card\'s size: ' + JSON.stringify(v.bots.resize))
   assert.equal(v.bots.resize.overlaps, 0, 're-layout has zero overlapping cards')
   assert.deepEqual(v.bots.resize.both, { text: '1 Chat|1 Worker', dots: 2, seps: 1 })
-  assert.deepEqual(v.bots.resize.detBoth, { text: '1 Chat|1 Worker', dots: 2, seps: 1 })
+  assert.deepEqual(v.bots.resize.detBoth, { text: 'Active · 1 Chat|1 Worker', dots: 2, seps: 1 })
   // Collapsible Now and Activity in #detail: start open, fold with aria-expanded + shut + inert, persist across bots.
   assert.deepEqual(v.detailFold.init, ['true', 'true'])
   assert.deepEqual(v.detailFold.afterClose, { exp: 'false', shut: true, inert: true })
@@ -1997,51 +2030,50 @@ test('0.8.7: Usage by bot, wait chips, warnings and the home chat name the Coord
 
 // 0.8.5: the monthly API credit is one more limit bar: Claude's mark and colour, used / $50.00 "est.",
 // when it resets, and the hover and "About these numbers" say it is a list-price estimate.
-test('0.8.6 / 0.9.1: the API credit bar reads "$0.07 / $50.00 est.", expires Jan 1 00:00, Claude mark, estimate explained in hover (no About footer)', skip, async () => {
+test('0.8.6 / 0.9.1: the OpenCode row separates estimated Claude API credit from plan limits and shows the reset date', skip, async () => {
   const c = (await run()).all.names.credit
   assert.ok(c, 'credit bar shown')
-  assert.equal(c.t, 'API credit · Monthly  $0.07 / $50.00 est.')
-  assert.equal(c.r, 'expires Jan 1 00:00')
-  assert.equal(c.p, 'claude'); assert.ok(c.mark, 'Claude mark')
-  assert.equal(c.w, '0.1%')
-  assert.match(c.tip, /estimate at list price/)
-  assert.match(c.tip, /since Dec 1 00:00 UTC/)
+  assert.equal(c.plan, 'Claude API credit')
+  assert.equal(c.used, '$0.07 of $50.00 used · est.')
+  assert.equal(c.left, '$49.93 left')
+  assert.equal(c.reset, '· resets Jan 1')
+  assert.equal(c.note, 'Credit, not a plan limit')
+  assert.ok(c.mark, 'OpenCode mark')
+  assert.equal(c.w, '99.9%', 'the bar shows the amount left')
   assert.equal(c.footCount, 0, 'About these numbers footer removed')
 })
 
-// 0.8.7: each provider column is a subtle bordered card with its mark, name and plan in the header
-// (omitting plan when missing), side by side at 1200 px and stacked at 340 px; "Other (not a bot)" gets
-// a neutral grey bar on the shared scale (setting 100% when largest).
-test('0.8.7: Usage limits are bordered provider cards with plan headers, stacked at 340; Other (not a bot) sets the bar scale', skip, async () => {
+test('0.8.7: Usage table shows the tightest limit, all readings on expansion and separate bot and Other scales', skip, async () => {
   const { all } = await run()
-  const want = [['claude', 'Claude · Pro', ['Weekly', 'Weekly, Fable', 'API credit · Monthly']],
-    ['openai', 'Codex · Go', ['5-hour', 'Weekly']],
-    ['gemini', 'Gemini', ['5-hour', 'Weekly']]]
+  const want = [
+    ['claude', 'Claude', 'Pro', 'Weekly, Fable', '15% left'],
+    ['codex', 'Codex', 'Go', 'Weekly', '70% left'],
+    ['antigravity', 'Antigravity', '', 'Weekly · Gemini models', '3% left'],
+    ['opencode', 'OpenCode', 'Claude API credit', '$0.07 of $50.00 used · est.', '$49.93 left']
+  ]
+  const reset = (name: string, left: number) => [name + ' · resets in 5 h (Wed 17:00)', left + '% left', left + '%']
   for (const k of ['usage-1200-light', 'usage-1200-dark', 'usage-340-light', 'usage-340-dark']) {
     const v = all[k]
-    assert.ok(v && v.cols, k + ' probed')
-    assert.deepEqual(v.cols.map((c: any) => [c.p, c.header, c.bars]), want, k)
-    assert.deepEqual(v.cols.map((c: any) => [c.role, c.label]), [['list', 'Claude limits left'], ['list', 'Codex limits left'], ['list', 'Gemini limits left']], k)
-    for (const c of v.cols) {
-      assert.equal(c.mark, true, k + ' mark in header')
-      assert.equal(c.border[0], '1px', k + ' 1px border')
-      assert.equal(c.border[1], 'solid', k + ' solid border')
-      assert.equal(c.radius, '8px', k + ' panel radius')
-      assert.ok(c.pad[0] >= 8 && c.pad[1] >= 8, k + ' inner padding ' + c.pad)
-      assert.equal(c.shadow, 'none', k + ' no heavy shadow')
-      assert.equal(c.bgImg, 'none', k + ' no card gradient')
-      assert.ok(c.barH.every((h: number) => h === 6), k + ' bar height ' + c.barH)
+    assert.deepEqual(v.table, { border: ['1px', 'solid'], radius: '8px', shadow: 'none', bgImg: 'none' }, k)
+    assert.deepEqual(v.cols.map((c: any) => [c.p, c.header, c.plan, c.primary, c.pct]), want, k)
+    assert.deepEqual(v.cols.map((c: any) => c.bars), [
+      [reset('Weekly', 60), reset('Weekly, Fable', 15)],
+      [reset('5-hour', 90), reset('Weekly', 70)],
+      [reset('5-hour · Gemini models', 100), reset('Weekly · Gemini models', 3)],
+      [['$0.07 of $50.00 used · est.', '$49.93 left', '99.9%']]
+    ], k)
+    assert.match(v.cols[3].detail, /from OpenCode/)
+    for (const [i,c] of v.cols.entries()) {
+      assert.deepEqual([c.initial,c.expanded,c.drawer,c.closed], ['false','true',c.p,true], k + ' disclosure for ' + c.p)
+      assert.equal(c.mark, true, k + ' agent logo')
+      assert.ok(c.pad[0] >= 7 && c.pad[1] >= 12, k + ' row padding ' + c.pad)
+      assert.ok(!i || c.top >= v.cols[i-1].bottom && c.left === v.cols[i-1].left, k + ' aligned rows')
+      const [agent, limit, gap] = c.grid
+      assert.ok(k.includes('1200') ? agent < limit && gap < 0 : agent === limit && gap >= 0, k + ' limit beside or below agent')
+      assert.equal(c.overflow, 0, k + ' expanded table fits')
     }
-    assert.ok(v.barFill.every(Boolean), k + ' fill')
+    assert.deepEqual(v.barFill, [true,true,true,true], k + ' four visible 6px bars')
     assert.equal(v.overflow, 0, k + ' no overflow'); assert.ok(v.pageOverflow <= 0, k + ' page does not scroll sideways')
-    const tops = v.cols.map((c: any) => c.top), lefts = v.cols.map((c: any) => c.left)
-    if (k.includes('1200')) {
-      assert.equal(new Set(tops).size, 1, k + ' one row: ' + tops)
-      assert.ok(lefts[0] < lefts[1] && lefts[1] < lefts[2], k + ' left to right: ' + lefts)
-    } else {
-      assert.equal(new Set(lefts).size, 1, k + ' one column: ' + lefts)
-      assert.ok(tops[0] < tops[1] && tops[1] < tops[2], k + ' top to bottom: ' + tops)
-    }
     // 0.10.1: bots scale to max bot tokens (Pier Weigher = 800 -> 100%) even when "Other (not a bot)" is larger (4000),
     // while "Other (not a bot)" renders below a divider with NO bar — only token count + "74% of total".
     const other = v.agents.find((a: any) => a.other), pr = v.agents.find((a: any) => a.who === 'HARBOR-PIER-WEIGHER')
@@ -2053,7 +2085,7 @@ test('0.8.7: Usage limits are bordered provider cards with plan headers, stacked
     assert.ok(other.tip.includes('Your own chats and other projects'), k + ' tooltip description')
   }
   const ng = all['usage-nogemini']
-  assert.deepEqual(ng.cols.map((c: any) => [c.p, c.header]), [['claude', 'Claude'], ['openai', 'Codex']])
+  assert.deepEqual(ng.cols.map((c: any) => [c.p, c.header]), [['claude', 'Claude'], ['codex', 'Codex'], ['opencode', 'OpenCode']])
 })
 
 test('0.8.9: direct Orca clicks (hover card, badges, sessions line), work strip trace, line hover/click, arrival labels, Laptop, IDLE caps, bigger Manager name', skip, async () => {
@@ -2161,8 +2193,8 @@ test('0.9.1 / 0.9.2: Owner is not a bot card (0.9.0 round photo + name with rect
   assert.ok(v.ownerLine.livePulses >= 1, 'live Sam prompt launches comet')
 
   // Every side panel section folds (Needs attention, Now, Queue, Activity), persists across bots, Queue keeps Show N more
-  assert.deepEqual(v.allFold.secs, ['det:sec:attention', 'det:sec:now', 'det:sec:queue', 'det:sec:activity'])
-  assert.deepEqual(v.allFold.init, ['true', 'true', 'true', 'true'])
+  assert.deepEqual(v.allFold.secs, ['det:sec:attention', 'det:sec:chats', 'det:sec:now', 'det:sec:queue', 'det:sec:activity'])
+  assert.deepEqual(v.allFold.init, ['true', 'true', 'false', 'true'])
   assert.equal(v.allFold.queueInitRows, 3)
   assert.equal(v.allFold.queueMoreBtn, 'Show 2 more')
   assert.deepEqual(v.allFold.afterCollapse, { attExp: 'false', attShut: true, attInert: true, qExp: 'false', qShut: true, qInert: true })
@@ -2196,11 +2228,17 @@ test('0.9.1: Usage refresh button (spins, usage-only force request, timestamp to
   assert.equal(wide.usageRefresh.failSpin, false)
   assert.equal(wide.usageRefresh.modelsKept, 6, 'previous usage data preserved on refresh failure')
 
-  // By model legend: grouped by provider in provider-card order, sorted by tokens, aligned columns at 1300px, stacked at 340px, zero mid-item wrap
-  assert.deepEqual(wide.usage.legCols.map((c: any) => c.prov), ['claude', 'codex', 'gemini'])
-  assert.deepEqual(wide.usage.legCols.map((c: any) => c.head), ['Claude', 'Codex', 'Gemini'])
-  assert.deepEqual(wide.usage.legCols[0].rows.map((r: any) => r.n), ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'])
-  assert.deepEqual(wide.usage.legCols[2].rows.map((r: any) => r.n), ['Gemini 4 Neon', 'Gemini 4 Hydrogen'])
+  // The legend ranks agents and the models within each agent by tokens, independently of table order.
+  for (const v of [wide, narrow]) {
+    const cols = v.usage.legCols
+    assert.deepEqual(cols.map((c: any) => [c.prov, c.head, c.total]), [
+      ['claude', 'Claude', '10M'], ['antigravity', 'Antigravity', '7.2M'], ['codex', 'Codex', '1.2M']
+    ])
+    assert.deepEqual(cols.map((c: any) => c.rows.map((r: any) => [r.n,r.v])), [
+      [['Opus 5.5', '6.9M'], ['Sonnet 5.5', '2.8M'], ['Haiku 5.5', '464K']],
+      [['Gemini 4 Neon', '7.1M'], ['Gemini 4 Hydrogen', '96K']], [['GPT-5.4', '1.2M']]
+    ])
+  }
   const wideWidths = wide.usage.legCols.map((c: any) => c.width)
   assert.ok(Math.max(...wideWidths) - Math.min(...wideWidths) <= 2, 'equal column widths at 1300px: ' + JSON.stringify(wideWidths))
   assert.equal(new Set(wide.usage.legCols.map((c: any) => c.top)).size, 1, 'provider columns share one row at 1300px')
@@ -2248,69 +2286,52 @@ test('0.9.3: running card glow animates only ::before opacity while card and con
   assert.ok(Math.min(...ops) <= 0.5 && Math.max(...ops) >= 0.95, 'glow opacity pulses across cycle: ' + JSON.stringify(ops))
 })
 
-test('0.9.4: Gemini card lists allocated Claude/GPT models (quota bars when real reading exists, tokens-only tooltip otherwise) and By model shows unknown providers with generic icon', skip, async () => {
+test('0.9.4: Antigravity model tokens stay attributed with or without current quotas, and unknown agents use a fallback', skip, async () => {
   const { all } = await run()
-  const withQuota = all['usage-094-quota'], tokensOnly = all['usage-094-tokens']
-
-  // With active 3p-5h / 3p-weekly readings: Gemini card shows both 3p quota bars AND Included models list.
-  const gq = withQuota.cols.find((c: any) => c.p === 'gemini')
-  assert.ok(gq, 'Gemini card rendered')
-  assert.deepEqual(gq.bars, ['5-hour', 'Weekly', '5-hour, Claude & GPT', 'Weekly, Claude & GPT'])
-  assert.ok(gq.alloc, 'Included models section rendered inside Gemini card')
-  assert.deepEqual(gq.alloc.rows.map((r: any) => [r.n, r.v]), [['Opus 5.5', '420K'], ['GPT-OSS 120B', '120K']])
-  assert.match(gq.alloc.tip, /Quota and reset time come from Orca/)
-  assert.equal(withQuota.overflow, 0)
-  assert.ok(withQuota.pageOverflow <= 0)
-
-  // By model legend: Opus 5.5 via Gemini plan & GPT-OSS 120B via Gemini plan appear under Gemini (NOT Claude/Codex);
-  // unknown provider deepseek appears with generic icon and provider id label.
-  assert.deepEqual(withQuota.legCols.map((c: any) => [c.prov, c.head]), [
-    ['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['deepseek', 'deepseek']
-  ])
-  const claudeRows = withQuota.legCols[0].rows.map((r: any) => r.n)
-  const codexRows = withQuota.legCols[1].rows.map((r: any) => r.n)
-  const geminiRows = withQuota.legCols[2].rows.map((r: any) => r.n)
-  assert.ok(!claudeRows.some((n: string) => /via Gemini plan/.test(n)), 'Claude column has no Gemini-plan models: ' + claudeRows)
-  assert.ok(!codexRows.some((n: string) => /via Gemini plan/.test(n)), 'Codex column has no Gemini-plan models: ' + codexRows)
-  assert.ok(geminiRows.includes('Opus 5.5 via Gemini plan'), 'Gemini column shows Opus 5.5 via Gemini plan: ' + geminiRows)
-  assert.ok(geminiRows.includes('GPT-OSS 120B via Gemini plan'), 'Gemini column shows GPT-OSS 120B via Gemini plan: ' + geminiRows)
-  assert.equal(withQuota.legCols[3].genericMark, true, 'unknown provider uses generic icon')
-  assert.deepEqual(withQuota.legCols[3].rows, [{ n: 'deepseek R1', v: '65K' }])
-
-  // Tokens-only (stale 0% 3p readings): NO 3p quota bars shown, Included models still lists tokens with tokens-only tooltip.
-  const gt = tokensOnly.cols.find((c: any) => c.p === 'gemini')
-  assert.ok(gt && gt.alloc)
-  assert.deepEqual(gt.bars, ['5-hour', 'Weekly'])
-  assert.deepEqual(gt.alloc.rows.map((r: any) => [r.n, r.v]), [['Opus 5.5', '420K'], ['GPT-OSS 120B', '120K']])
-  assert.match(gt.alloc.tip, /Tokens only: no current quota or reset-time reading/)
-
-  // 0.9.5 agy usage quotas: Gemini 5-hour & Weekly with reset times, plus Claude & GPT 5-hour & Weekly showing "not started" when empty.
-  const agy = all['usage-095-agy']
-  const ga = agy.cols.find((c: any) => c.p === 'gemini')
-  assert.ok(ga, 'Gemini card rendered from agy usage')
-  assert.deepEqual(ga.bars, ['5-hour', 'Weekly', '5-hour, Claude & GPT', 'Weekly, Claude & GPT'])
-  assert.deepEqual(ga.lefts, ['86% left', '58% left', '100% left', '100% left'])
-  assert.match(ga.resets[0], /^resets /, 'Gemini 5-hour shows reset time')
-  assert.match(ga.resets[1], /^resets /, 'Gemini Weekly shows reset time')
-  assert.equal(ga.resets[2], 'not started', 'unused Claude & GPT 5-hour shows "not started"')
-  assert.equal(ga.resets[3], 'not started', 'unused Claude & GPT Weekly shows "not started"')
-  assert.match(ga.alloc.tip, /agy usage/, 'Included models tooltip names agy usage')
-  assert.equal(agy.overflow, 0)
-  assert.ok(agy.pageOverflow <= 0)
+  const gemini = ['5-hour · Gemini models', 'Weekly · Gemini models']
+  const thirdParty = ['5-hour · Claude & GPT models', 'Weekly · Claude & GPT models']
+  for (const key of ['usage-094-quota', 'usage-094-tokens', 'usage-095-agy']) {
+    const v = all[key], ag = v.cols.find((c: any) => c.p === 'antigravity')
+    assert.ok(ag?.expanded === 'true' && ag.drawer === 'antigravity', key)
+    const agy = key === 'usage-095-agy', tokensOnly = key === 'usage-094-tokens'
+    const labels = tokensOnly ? gemini : [...gemini, ...thirdParty]
+    const left = agy ? [86,58,100,100] : tokensOnly ? [95,61] : [95,61,82,76]
+    assert.deepEqual(ag.bars.map(([label]: string[]) => label.split(/ · resets in | · Not started/)[0]), labels)
+    assert.deepEqual(ag.bars.map((bar: string[]) => bar.slice(1)), left.map(n => [n + '% left', n + '%']))
+    assert.match(ag.detail, agy ? /by agy usage/ : /by Orca/)
+    assert.match(ag.detail, /Gemini 4 Neon, Opus 5.5, GPT-OSS 120B, Gemini 4 Hydrogen/)
+    if (agy) {
+      assert.match(ag.bars[0][0], /resets in .*\(Wed 16:30\)$/)
+      assert.match(ag.bars[1][0], /resets in .*\(Sun 02:00\)$/)
+      assert.deepEqual(ag.bars.slice(2).map((bar: string[]) => bar[0]), thirdParty.map(l => l + ' · Not started'))
+    }
+    assert.deepEqual(v.legCols.map((c: any) => [c.prov, c.head]), [
+      ['claude','Claude'], ['antigravity','Antigravity'], ['codex','Codex'], ['deepseek','DeepSeek'], ['test-agent','Test Agent']
+    ])
+    const [claude, allocated, codex, deepseek, unknown] = v.legCols
+    assert.deepEqual(allocated.rows, [{n:'Gemini 4 Neon',v:'7.1M'}, {n:'Opus 5.5',v:'420K'}, {n:'GPT-OSS 120B',v:'120K'}])
+    assert.deepEqual(claude.rows[0], {n:'Opus 5.5',v:'6.9M'}, 'excludes the 420K under Antigravity')
+    assert.deepEqual(codex.rows, [{n:'GPT-5.4',v:'1.2M'}])
+    assert.deepEqual(deepseek.rows, [{n:'deepseek R1',v:'65K'}])
+    assert.equal(unknown.genericMark, true)
+    assert.deepEqual(unknown.rows, [{n:'sample-1',v:'1K'}])
+    assert.equal(v.overflow,0)
+    assert.ok(v.pageOverflow <= 0)
+  }
 })
 
-test('0.9.7: rolling Usage ranges ("Last 24h" / "Last 7 days"), clock-hour & 24h-slice labels/tooltips, copy, empty states, and the saved range', skip, async () => {
+test('0.9.7: rolling Usage ranges ("24h" / "7 days"), clock-hour & 24h-slice labels/tooltips, copy, empty states, and the saved range', skip, async () => {
   const { all } = await run()
   for (const k of ['usage-097-rolling', 'usage-097-narrow']) {
     const v = all[k]
     assert.ok(v && v.init && v.after7d && v.after24h, k + ' probed')
-    // Buttons: "Last 24h" (checked by default) and "Last 7 days".
+    // Buttons: "24h" (checked by default) and "7 days".
     assert.deepEqual(v.init.btns, [
-      { val: '24h', text: 'Last 24h', checked: 'true' },
-      { val: '7d', text: 'Last 7 days', checked: 'false' }
+      { val: '24h', text: '24h', checked: 'true' },
+      { val: '7d', text: '7 days', checked: 'false' }
     ], k + ' initial buttons')
-    assert.equal(v.init.modelHead, '6.3K last 24h', k + ' 24h By model total label')
-    assert.match(v.init.svgAria, /^Tokens in last 24h by hour, by model; peak /, k + ' 24h aria-label')
+    assert.equal(v.init.modelHead, '6.3K in 24h', k + ' 24h By model total label')
+    assert.match(v.init.svgAria, /^Tokens in last 24h by hour, by agent and model; peak /, k + ' 24h aria-label')
     // 15:40 -> hour0 = Dec 15 16:00 -> clock hours left to right: 16, 22, 04, 10, now.
     assert.deepEqual(v.init.xLabels.map((l: any) => ({ text: l.text, now: l.now })), [
       { text: '16', now: false }, { text: '22', now: false }, { text: '04', now: false }, { text: '10', now: false }, { text: 'now', now: true }
@@ -2319,21 +2340,22 @@ test('0.9.7: rolling Usage ranges ("Last 24h" / "Last 7 days"), clock-hour & 24h
       assert.ok(v.init.xLabels[i].left > v.init.xLabels[i - 1].right, k + ' 24h x-labels do not overlap: ' + JSON.stringify(v.init.xLabels))
     }
     // Yesterday bar tooltip includes yesterday's date; today bar omits date; last bar ends at current partial hour (15:40).
-    assert.ok(v.init.barTitles.some((t: string) => t.startsWith('Dec 15 17:00–18:00 UTC · Opus 5.5: 1K')), k + ' yesterday hour tooltip: ' + JSON.stringify(v.init.barTitles))
-    assert.ok(v.init.barTitles.some((t: string) => t.startsWith('04:00–05:00 UTC · Opus 5.5: 2K')), k + ' today hour tooltip: ' + JSON.stringify(v.init.barTitles))
-    assert.ok(v.init.barTitles.some((t: string) => t.startsWith('15:00–15:40 UTC · Opus 5.5: 3K')), k + ' current partial hour tooltip: ' + JSON.stringify(v.init.barTitles))
-    assert.ok(v.init.agentTips.some((t: string) => t.includes('tokens in last 24h')), k + ' 24h agent tooltip: ' + JSON.stringify(v.init.agentTips))
-    assert.equal(v.init.allocHead, 'Included modelslast 24h', k + ' 24h Gemini allocation label')
-    assert.ok(v.init.allocTips.some((t: string) => t.includes('(last 24h;')), k + ' 24h Gemini allocation tooltip')
+    assert.ok(v.init.barTitles.some((t: string) => t.startsWith('Dec 15 17:00–18:00 UTC · Claude · Opus 5.5: 1K')), k + ' yesterday hour tooltip: ' + JSON.stringify(v.init.barTitles))
+    assert.ok(v.init.barTitles.some((t: string) => t.startsWith('04:00–05:00 UTC · Claude · Opus 5.5: 2K')), k + ' today hour tooltip: ' + JSON.stringify(v.init.barTitles))
+    assert.ok(v.init.barTitles.some((t: string) => t.startsWith('15:00–15:40 UTC · Claude · Opus 5.5: 3K')), k + ' current partial hour tooltip: ' + JSON.stringify(v.init.barTitles))
+    assert.deepEqual(v.init.agentTips, ['HARBOR-HELPER: 6.3K in 24h · Claude 6K, Antigravity 300'], k)
+    assert.equal(v.init.period, '24h', k + ' table period')
+    assert.equal(v.init.allocation, '300', k + ' allocated tokens')
+    assert.equal(v.init.allocationTip, 'Antigravity · Opus 5.5: input 200, output 100, cache write 0, cache read 0', k)
     assert.ok(v.init.pageOverflow <= 0, k + ' no overflow in 24h')
 
-    // Switch to Last 7 days: 7 bars ending Dec 10 .. Dec 15, Now; exact span tooltips.
+    // Switch to 7 days: 7 bars ending Dec 10 .. Dec 15, Now; exact span tooltips.
     assert.deepEqual(v.after7d.btns, [
-      { val: '24h', text: 'Last 24h', checked: 'false' },
-      { val: '7d', text: 'Last 7 days', checked: 'true' }
+      { val: '24h', text: '24h', checked: 'false' },
+      { val: '7d', text: '7 days', checked: 'true' }
     ], k + ' 7d buttons')
-    assert.equal(v.after7d.modelHead, '11K last 7 days', k + ' 7d By model total label')
-    assert.match(v.after7d.svgAria, /^Tokens in last 7 days by 24h slice, by model; peak /, k + ' 7d aria-label')
+    assert.equal(v.after7d.modelHead, '11K in 7 days', k + ' 7d By model total label')
+    assert.match(v.after7d.svgAria, /^Tokens in last 7 days by 24h slice, by agent and model; peak /, k + ' 7d aria-label')
     const want7d = k === 'usage-097-narrow'
       ? [{ text: '12/10', now: false }, { text: '12/11', now: false }, { text: '12/12', now: false }, { text: '12/13', now: false }, { text: '12/14', now: false }, { text: '12/15', now: false }, { text: 'Now', now: true }]
       : [{ text: 'Dec 10', now: false }, { text: 'Dec 11', now: false }, { text: 'Dec 12', now: false }, { text: 'Dec 13', now: false }, { text: 'Dec 14', now: false }, { text: 'Dec 15', now: false }, { text: 'Now', now: true }]
@@ -2341,24 +2363,25 @@ test('0.9.7: rolling Usage ranges ("Last 24h" / "Last 7 days"), clock-hour & 24h
     for (let i = 1; i < v.after7d.xLabels.length; i++) {
       assert.ok(v.after7d.xLabels[i].left > v.after7d.xLabels[i - 1].right, k + ' 7d x-labels do not overlap: ' + JSON.stringify(v.after7d.xLabels))
     }
-    assert.ok(v.after7d.barTitles.some((t: string) => t.startsWith('Dec 14 15:40 to Dec 15 15:40 UTC · Opus 5.5: 4K')), k + ' previous 24h slice tooltip: ' + JSON.stringify(v.after7d.barTitles))
-    assert.ok(v.after7d.barTitles.some((t: string) => t.startsWith('Dec 15 15:40 to Dec 16 15:40 UTC · Opus 5.5: 6K')), k + ' last 24h slice tooltip: ' + JSON.stringify(v.after7d.barTitles))
-    assert.ok(v.after7d.agentTips.some((t: string) => t.includes('tokens in last 7 days')), k + ' 7d agent tooltip: ' + JSON.stringify(v.after7d.agentTips))
-    assert.equal(v.after7d.allocHead, 'Included modelslast 7 days', k + ' 7d Gemini allocation label')
-    assert.ok(v.after7d.allocTips.some((t: string) => t.includes('(last 7 days;')), k + ' 7d Gemini allocation tooltip')
+    assert.ok(v.after7d.barTitles.some((t: string) => t.startsWith('Dec 14 15:40 – Dec 15 15:40 UTC · Claude · Opus 5.5: 4K')), k + ' previous 24h slice tooltip: ' + JSON.stringify(v.after7d.barTitles))
+    assert.ok(v.after7d.barTitles.some((t: string) => t.startsWith('Dec 15 15:40 – Dec 16 15:40 UTC · Claude · Opus 5.5: 6K')), k + ' last 24h slice tooltip: ' + JSON.stringify(v.after7d.barTitles))
+    assert.deepEqual(v.after7d.agentTips, ['HARBOR-HELPER: 11K in 7 days · Claude 10K, Antigravity 1K'], k)
+    assert.equal(v.after7d.period, '7d', k + ' table period')
+    assert.equal(v.after7d.allocation, '1K', k + ' allocated tokens')
+    assert.equal(v.after7d.allocationTip, 'Antigravity · Opus 5.5: input 700, output 300, cache write 0, cache read 0', k)
     assert.ok(v.after7d.pageOverflow <= 0, k + ' no overflow in 7d')
 
-    // Switch back to Last 24h.
-    assert.equal(v.after24h.btns[0].checked, 'true', k + ' switched back to Last 24h')
-    assert.equal(v.after24h.modelHead, '6.3K last 24h', k + ' back to 24h total')
+    // Switch back to 24h.
+    assert.equal(v.after24h.btns[0].checked, 'true', k + ' switched back to 24h')
+    assert.equal(v.after24h.modelHead, '6.3K in 24h', k + ' back to 24h total')
   }
 
   // The saved range comes back.
   const lw = all['usage-097-saved-7d'], lt = all['usage-097-saved-24h']
-  assert.equal(lw.init.btns[1].checked, 'true', 'the saved range is Last 7 days')
-  assert.equal(lw.init.modelHead, '11K last 7 days')
-  assert.equal(lt.init.btns[0].checked, 'true', 'the saved range is Last 24h')
-  assert.equal(lt.init.modelHead, '6.3K last 24h')
+  assert.equal(lw.init.btns[1].checked, 'true', 'the saved range is 7 days')
+  assert.equal(lw.init.modelHead, '11K in 7 days')
+  assert.equal(lt.init.btns[0].checked, 'true', 'the saved range is 24h')
+  assert.equal(lt.init.modelHead, '6.3K in 24h')
 
   // Empty states use "last 24h" / "last 7 days".
   const emp = all['usage-097-empty']
@@ -2466,6 +2489,11 @@ test('Phase 2 (0.10.0): dual projects (Harbor + Meadow), 3 switch methods, scopi
   assert.ok(v.init.workStrip.some((c: any) => c.bot === P2_IDS.ops && c.shared && !c.clipped), 'Shared bot chip shows full title + Shared badge: ' + JSON.stringify(v.init.workStrip))
   assert.ok(!v.init.workStrip.some((c: any) => c.bot === P2_IDS.meadowLan || c.bot === P2_IDS.meadowOtt), 'no Meadow items in Harbor work strip')
   // By bot: full names unclipped, bars aligned on one vertical line, and colored model segments present.
+  const identified = (v: any) => {
+    const row = v.init.botNames.find(([name]: string[]) => name === 'HARBOR-STORM-WATCHER')
+    assert.ok(row && row[1].startsWith(row[0] + ':') && row[2] === row[1], 'full bot name in label and tooltip')
+  }
+  identified(v)
   assert.deepEqual(v.init.agentNameClipped, [], '1200px By bot names not clipped')
   assert.equal(v.init.agentBarLefts.length, 1, 'By bot bars share one left coordinate: ' + JSON.stringify(v.init.agentBarLefts))
   assert.ok(v.init.agentBarSegs.length > 0 && v.init.agentBarSegs.every((n: number) => n >= 1), 'By bot bars have colored model segments: ' + JSON.stringify(v.init.agentBarSegs))
@@ -2515,6 +2543,7 @@ test('Phase 2 (0.10.0): dual projects (Harbor + Meadow), 3 switch methods, scopi
   assert.deepEqual(vn.errors, [])
   assert.ok(vn.init.pageOverflow <= 0, '340px Harbor has no horizontal page overflow: ' + vn.init.pageOverflow)
   assert.ok(vn.init.refNoteRight == null || vn.init.refNoteRight <= 1, '340px Usage note stays within viewport: ' + vn.init.refNoteRight)
+  identified(vn)
   assert.deepEqual(vn.init.agentNameClipped, [], '340px By bot names not clipped')
   assert.equal(vn.init.agentBarLefts.length, 1, '340px By bot bars align on one left edge: ' + JSON.stringify(vn.init.agentBarLefts))
   // 0.10.4: LEAD and HELPER say Chat and Workers on one line at 340 px too (no stacking): answers-and-details measures their height.

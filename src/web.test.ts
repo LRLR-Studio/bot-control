@@ -280,7 +280,7 @@ test('0.15.4 web: a listed Mac gets the ids of the bots with a Home chat; a phon
 test('0.11.0 web: only the page\'s own files are served: never the worker, tests, the layout file, manifest or anything outside src/', async () => {
   const { srv, port } = await serve()
   try {
-    for (const p of ['/panel.js', '/panel-arrival.js', '/panel-usage.js', '/panel-map.js', '/layout.js', '/panel-projects.js', '/map-layout.js', '/map-open-seats.js', '/map-open.js', '/map-scene.js', '/map-fit.js', '/map-draw.js', '/panel-tabs.js', '/panel-hover.js', '/state.js', '/prefs.js', '/panel-settings.js', '/map3d.js', '/web.js', '/web.css', '/assets/icon.svg']) {
+    for (const p of ['/panel.js', '/panel-arrival.js', '/panel-usage.js', '/panel-map.js', '/panel-list.js', '/list-looks.js', '/list-rows.js', '/layout.js', '/panel-projects.js', '/map-layout.js', '/map-open-seats.js', '/map-open.js', '/map-scene.js', '/map-fit.js', '/map-draw.js', '/panel-tabs.js', '/panel-hover.js', '/state.js', '/prefs.js', '/panel-settings.js', '/map3d.js', '/web.js', '/web.css', '/assets/icon.svg']) {
       const r = await call(port, p, { headers: GOOD })
       assert.equal(r.status, 200, p)
       assert.ok(r.headers.etag, p)
@@ -410,7 +410,7 @@ test('0.15.3 web: the refused log stays short: made-up names are "other", and on
   let now = 1000
   const { srv, port, logs } = await serve({ now: () => now, peer: async () => 'user' })
   try {
-    const files = ['state.js', 'prefs.js', 'panel.js', 'panel-settings.js', 'map3d.js', 'map-open-seats.js', 'map-open.js', 'map-scene.js', 'map-fit.js', 'map-draw.js', 'layout.js', 'panel-projects.js', 'map-layout.js', 'panel-map.js', 'panel-tabs.js', 'panel-hover.js', 'panel-arrival.js', 'panel-usage.js', 'web.js', 'web.css']
+    const files = ['state.js', 'prefs.js', 'panel.js', 'panel-settings.js', 'map3d.js', 'map-open-seats.js', 'map-open.js', 'map-scene.js', 'map-fit.js', 'map-draw.js', 'layout.js', 'panel-projects.js', 'map-layout.js', 'panel-map.js', 'panel-list.js', 'list-looks.js', 'list-rows.js', 'panel-tabs.js', 'panel-hover.js', 'panel-arrival.js', 'panel-usage.js', 'web.js', 'web.css']
     const made = Array.from({ length: 200 }, (_, i) => `/assets/${'x'.repeat(300)}${i}.png`)
     for (const p of ['/state.js', ...made, ...files.map(f => '/' + f)]) await call(port, p, { headers: GOOD })
     now += 600001; await call(port, made[0], { headers: GOOD })
@@ -488,9 +488,11 @@ test('0.11.0: the web view binds 127.0.0.1 only, on its own port; remaining-usag
   assert.equal(web.WEB_PORT, 47632); assert.equal(web.WEB_HOST, '127.0.0.1')
   assert.ok(usage.REMAINING_USAGE_FILE.endsWith('/.config/bot-control/remaining-usage.json'))
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-  assert.deepEqual(manifest.capabilities.map((c: any) => c.kind), ['workspace:read', 'agent:read', 'settings:own', 'storage:own'])
+  assert.deepEqual(manifest.capabilities.map((c: any) => c.kind), ['workspace:read', 'agent:read', 'settings:own', 'storage:own', 'notifications:show'])
   assert.equal(manifest.execution, 'trusted-worker')
   assert.deepEqual(manifest.contributes.events, [{ on: 'agent.status.changed' }])
-  assert.equal(manifest.contributes.commands, undefined); assert.equal(manifest.contributes.statusBarItems, undefined)
+  assert.deepEqual(manifest.contributes.commands.map((x: any) => x.id), ['botControl.open','botControl.next','botControl.find','botControl.usage'])
+  assert.deepEqual(manifest.contributes.keybindings.map((x: any) => x.command), ['botControl.open','botControl.next'])
+  assert.deepEqual(manifest.contributes.statusBarItems.map((x: any) => [x.id,x.command]), [['activity','botControl.next']])
   assert.deepEqual(manifest.contributes.settings.map((x: any) => x.key), ['ownerName'])
 })

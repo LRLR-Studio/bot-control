@@ -76,3 +76,13 @@ test('a worker that ends settles the failed one beside it, whichever way the new
   const states = (s: any) => Object.fromEntries(s.workers.map((w: any) => [w[8], w[3]])), want = states(await make(worker('d2', 'succeeded', T0 - H, T0 - 1000)).snapshot(undefined, true))
   assert.deepEqual(want, { d1: 'Handed on', d2: 'Completed' }); assert.deepEqual(states(await live.snapshot()), want)
 })
+
+test('when a question was asked is only in Orca’s file: a full read keeps it while the item has not changed, and no longer', async () => {
+  const step: any = { status: 'needs_you', ask: ask('Move it?', [{ prompt: 'Move it?', options: opts('Yes', 'No') }]) }, o = orca(step)
+  const asked = async (force = false) => bare(await o.svc.snapshot(undefined, force))[6].askedAt
+  await o.svc.snapshot(undefined, true); assert.equal(await asked(), undefined, 'the command does not say it')
+  o.svc.apply(o.svc.resolve({ items: [{ ...fileItem(step), askedAt: T0 - 3 * H }] })); assert.equal(await asked(), T0 - 3 * H)
+  o.now += 60000; assert.equal(await asked(true), T0 - 3 * H)
+  o.item = { ...step, ask: ask('Move all?', [{ prompt: 'Move all?', options: opts('Yes', 'No') }]) }
+  o.now += 60000; assert.equal(await asked(true), undefined, 'another question')
+})

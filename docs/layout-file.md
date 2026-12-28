@@ -3,20 +3,31 @@
 Projects, groups, pictures and what belongs to a bot are kept in one file. The settings (the button at the top right of the panel) write it for you; you can also write
 it yourself, or do both. Without it Bot Control works as it is.
 
+## Updating from 1.1.1
+
+At startup, even with the panel closed, Bot Control checks the preferences it saved in Orca. It imports a preference
+only if it can read the saved value, the value differs from the default and the field is missing from
+`~/.config/bot-control/layout.json`. For example, if you turned **Your prompts** off in 1.1.1, the import adds
+`read.prompts` set to `"off"` unless the file already specifies it.
+
+The import creates the file only if it has something to add. In an existing file, your entries take precedence.
+Once the import is complete, removing a field or deleting the file does not repeat it. If you remove
+`read.usage` or `read.prompts`, Bot Control can still enforce the previous limit. Review these choices under **What is read**.
+
 ## What the settings do with it
 
-- They write `~/.config/bot-control/layout.json` anew with every change, in lines indented by two spaces. What you wrote in it and the settings do not know
-  stays. A bot you had not entered is written by its id alone, so that nothing is lost when it is renamed in Orca; an entry of yours stays
+- Changes to layout settings rewrite `~/.config/bot-control/layout.json` with two spaces of indentation. Unfamiliar fields
+  stay in the file. A bot you had not entered is written by its id alone, so that nothing is lost when it is renamed in Orca; an entry of yours stays
   under the name or id you gave it. If its `name` is an older one of the bot, a new name on the card also brings `name` up to date and puts the old
   one into `was`. `orca bot list` shows which id is which.
-- The file you wrote by hand is kept as it was in `layout.by-hand.json`, before the settings write over it for the first time and each time you have
-  changed it since. To go back, rename that file to `layout.json`.
+- Before the import or a settings change replaces a hand-edited file, Bot Control saves a copy in `layout.by-hand.json`.
+  To go back, rename that file to `layout.json`.
 - If the file changed while you were in the settings, your next press writes nothing: it shows the new state and says so.
 - A file that is not valid JSON is not touched. The settings say what is wrong and wait until it can be read. A `layout.json` that is a link is never
   written.
 - Pictures you choose are made small in the panel and saved beside the file as `screen-….webp` (or `.png`, `.jpg`). They are never deleted, so that Undo can bring
   them back. You may delete those that `layout.json` no longer names.
-- **Undo** goes back up to 20 changes, until Orca starts the plugin's worker anew.
+- **Undo** goes back up to 20 changes, until Orca starts the plugin's worker anew. It does not undo the one-time import.
 
 Only the file can set `seats`, `web`, `order`, `usage.apiCredit`, `usage.remainingFile` and `usage.notes`, the `style` of a mark,
 `"role": "remote"`, and separate colours for light and dark.
@@ -35,7 +46,7 @@ passed over, and a line on the screen names the first one and counts the rest. F
 
 | Field | What it says |
 |---|---|
-| `owner.names`, `owner.photo` | Names your bots use for you, as a list (`["Sam"]`), up to 10, so that "waits for Sam" is understood; a picture of you. The name on the map is **Your name** in the settings; Orca keeps it, not this file |
+| `owner.names`, `owner.photo` | Names your bots use for you, as a list (`["Sam"]`), up to 10, so that "waits for Sam" is understood; a picture of you. `owner.name` overrides the name in Orca |
 | `shared.name`, `shared.icon` | Title and picture for the bots that belong to every project. Without a title they are **Shared** on the map and in the settings |
 | `projects[]` | Up to four. The bots of a fifth stand without a project |
 | `projects[].name`, `id`, `short` | Its title; a fixed id; a short title for narrow places. A name or an id is needed |
@@ -74,8 +85,8 @@ The seats file is a plain JSON file name in the same folder, up to 256 KB.
 
 ## Rows of the settings
 
-Under your name, the projects and the bots stand these choices. A row shows only where it can change something. The last two are kept in the layout file
-(`usage.askGemini`, `otherComputers`), the pictures for the AIs too (`usage.marks`); the others in Orca's storage.
+Under your name, the projects and the bots stand these choices. A row shows only where it can change something. Use the [generated choices table](for-ai.md) for all layout paths, presets and the checker.
+Panel changes and file edits share the same file. A browser stores only its own presentation choices.
 
 | Row | Choices (first is the default) | Shows |
 |---|---|---|
@@ -83,6 +94,11 @@ Under your name, the projects and the bots stand these choices. A row shows only
 | Motion | On, Calm, Off | always |
 | Clock | 24-hour, 12-hour | always |
 | Open on | Where I was, Bots, Work | always |
+| Usage view | Table compares agents. Timeline shows their limits over time. Switching keeps the range and selected bot. | unless Usage is off |
+| Bot details | Chats groups workers by chat. Tasks starts with the work in Now. Both put decisions first. | always |
+| Work timeline | Off, On: a List and Timeline switch in Work, for the last 24 hours | always |
+| Put off decisions | Off, On: fold a decision away for an hour or until tomorrow, in this Orca only | in Orca, not in a browser |
+| Waiting times | Off, On: how long decisions waited and how long your answer took | always |
 | Pictures for Claude, Codex, Gemini | The coloured ring, or a picture of yours, for each | unless Usage is off |
 | Map layout | Scattered, Orbits | with no project, with one project without groups, or when bots without a project have a tab of their own; not while Places is Fixed, from your file |
 | Group circles | On, Off | with groups |
@@ -94,6 +110,8 @@ Under your name, the projects and the bots stand these choices. A row shows only
 | Your prompts | Show, Off | always |
 | Gemini limits | Limits, Limits and plan, Off | unless Usage is off |
 | Bots on paired computers | On, Off | always |
+
+**Web usage details** is a file-only choice. With web access and Limits and tokens enabled, `web.usageDetails` in `layout.json` allows a browser to request per-bot usage with anonymous chat and worker labels. It defaults to `false`. Chat and task titles are excluded.
 
 **Reset look and map** puts the choices of Look and Map back, but not the pictures. With two or more projects, the **All** tab shows everyone together; Shift and the arrow
 keys move between pages.

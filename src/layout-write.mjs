@@ -12,6 +12,7 @@ import { access, chmod, constants, lstat, mkdir, open, readdir, rename, unlink }
 import { createHash, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { ART_MAX, KINDS, LAYOUT_NAME, openPlain, parseLayout, TEXT_MAX } from './layout-file.mjs'
+import { putChoices } from './layout-prefs.mjs'
 import { edit } from './layout-edit.mjs'
 export const BY_HAND = 'layout.by-hand.json', WROTE_KEY = 'layoutWrote', STEPS = 20, ONE_PICTURE_MAX = 24576
 const TRIES = 3
@@ -78,16 +79,21 @@ export function createLayoutWriter({ dir, storage = null, file, about, deps = {}
   }
   const textOf = (raw, was) => JSON.stringify(raw, null, 2) + (was === null || was.endsWith('\n') ? '\n' : '')
   const answer = f => inTurn(async () => { try { await f(); return { ok: true } } catch (e) { if (e instanceof No) return { ok: false, why: e.why, ...(e.at ? { at: e.at } : {}) }; if (!WHY[e?.code]) console.warn('Settings not written: ' + String(e?.code || e?.message || e).slice(0, 120)); return { ok: false, why: WHY[e?.code] || 'failed' } } })
-  const step = (said, before) => (is, after, hand) => { steps.push({ before, after, said: words(said), hand }); if (steps.length > STEPS) steps.shift() }
+  const step = (said, before, op='settings') => (is, after, hand) => { steps.push({ before, after, said: words(said), op, hand }); if (steps.length > STEPS) steps.shift() }
   // A file that is not there begins with what the last one said of usage, or a place named for remaining-usage.json would be forgotten without a word.
   const begin = is => is.raw || { v: 1, ...(file.saidOfUsage() ? { usage: structuredClone(file.saidOfUsage()) } : {}) }
   const apply = (is, change, first) => {
     // Before Orca was read nobody knows the bots, and the answer could not show the change. What is read can be chosen all the same: its rows go by the form.
     const a = about() || (change?.op === 'read' ? { bots: [], seated: [] } : null); if (!a) throw new No('reading')
     const from = begin(is), r = edit(from, change, a); if (r.why) throw new No(r.why, r.at)
-    return { text: textOf(r.raw, is.text), done: step(r.said, is.bytes ?? textOf(from, null)), first }
+    return { text: textOf(r.raw, is.text), done: step(r.said, is.bytes ?? textOf(from, null), change.op), first }
   }
   return {
+    preferences: (rev, patch, migration=false) => answer(() => write(rev, is => {
+      const raw = putChoices(begin(is),patch)
+      if (!raw) throw new No('broken')
+      return { text:textOf(raw,is.text), done:migration?()=>{}:step('settings',is.bytes ?? textOf(begin(is),null)) }
+    })),
     change: (rev, change) => answer(() => { if (change?.op === 'picture') throw new No('failed'); return write(rev, is => apply(is, change)) }),
     // given: { key, data: base64 or null, style }. Only what a page can draw without running it: no SVG.
     picture: (rev, given) => answer(() => {
@@ -108,7 +114,7 @@ export function createLayoutWriter({ dir, storage = null, file, about, deps = {}
       try {
         const is = now(), s = steps.at(-1); if (s && s.after !== is.rev) steps.length = 0
         let state = is.text === null ? 'none' : 'ready'; if (is.stat) try { accessSync(join(dir, LAYOUT_NAME), constants.W_OK) } catch { state = 'locked' }
-        return { state, raw: is.raw || {}, rev: is.rev, undo: steps.at(-1)?.said || '' }
+        return { state, raw: is.raw || {}, rev: is.rev, undo: steps.at(-1)?.said || '', undoOp: steps.at(-1)?.op || '' }
       } catch (e) { return { state: e instanceof No ? e.why : 'closed', raw: {}, rev: '', undo: '' } }
     }
   }

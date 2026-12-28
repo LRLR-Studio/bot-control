@@ -21,8 +21,8 @@ test('the settings open beside the map or, in a narrow window, over it; every ro
   for (const [width, height] of [[1200, 900], [340, 800], [340, 420]]) {
     await p.boot(team(Date.now()), { width, height, remaining: true })
     await p.press('#settings', 0, .5, .5); await sleep(80)
-    assert.deepEqual(await p.evalJs(ROWS), ['theme', 'motion', 'clock', 'open', 'groupCircles', 'projectAreas', 'allTab', 'traces', 'places', 'usage', 'prompts', 'askGemini', 'otherComputers'], 'two projects with groups: no Map layout')
-    assert.deepEqual(await p.evalJs(`[...document.querySelectorAll('#set-rows .set-g')].map(e => e.textContent)`), ['Look', 'Map', 'What is read'])
+    assert.deepEqual(await p.evalJs(ROWS), ['language', 'theme', 'motion', 'listLook', 'clock', 'open', 'botDetails', 'usageView', 'timeline', 'putOff', 'answerTimes', 'fontSize', 'density', 'listSort', 'hideIdle', 'groupCircles', 'projectAreas', 'allTab', 'traces', 'places', 'statusBar', 'notifications', 'usage', 'prompts', 'askGemini', 'otherComputers'], 'two projects with groups: no Map layout')
+    assert.deepEqual(await p.evalJs(`[...document.querySelectorAll('#set-rows .set-g')].map(e => e.textContent)`), ['Look', 'Map', 'Outside the panel', 'What is read'])
     const cut = await p.evalJs(`(() => { const m = document.querySelector('#settings-menu'), b = m.getBoundingClientRect(), bad = []
       if (b.left < 0 || b.right > innerWidth || innerWidth < 600 && b.bottom > innerHeight || m.scrollWidth > m.clientWidth) bad.push('menu ' + [b.left, b.right, b.bottom, m.scrollWidth, m.clientWidth])
       for (const e of m.querySelectorAll('button, p, h3, .set-n')) { if (!e.getClientRects().length) continue; const r = e.getBoundingClientRect(); if (r.left < b.left - .5 || r.right > b.right + .5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push(e.textContent) }
@@ -42,13 +42,13 @@ test('the menu with keys only: Tab from row to row, arrows along a row, Enter or
   await p.boot(team(Date.now()), { motion: true, width: 340, height: 800 })
   await p.evalJs(`document.querySelector('#settings').focus(); 0`); await p.key('Enter'); await sleep(60)
   assert.deepEqual([await p.evalJs(MENU), await p.evalJs(FOCUS)], [true, 's-title'])
-  await p.key('Tab'); assert.equal(await p.evalJs(FOCUS), 'web-open'); for (let i = 0; i < 20 && await p.evalJs(FOCUS) !== 'theme orca'; i++) await p.key('Tab'); assert.equal(await p.evalJs(FOCUS), 'theme orca', 'behind you, the projects and the bots')
+  await p.key('Tab'); assert.equal(await p.evalJs(FOCUS), 'web-open'); for (let i = 0; i < 36 && await p.evalJs(FOCUS) !== 'theme orca'; i++) await p.key('Tab'); assert.equal(await p.evalJs(FOCUS), 'theme orca', 'behind you, the projects and the bots')
   await p.key('ArrowRight'); await p.key('ArrowRight'); assert.equal(await p.evalJs(FOCUS), 'theme dark'); assert.deepEqual(await p.evalJs(SENT), [], 'an arrow chooses nothing')
   await p.key('Enter'); await sleep(60); assert.equal((await p.evalJs(CHOSEN)).theme, 'dark'); assert.equal(await p.evalJs(FOCUS), 'theme dark', 'the focus stays')
   const seen: string[] = []
-  for (let i = 0; i < 20; i++) { await p.key('Tab'); seen.push(await p.evalJs(FOCUS)); if (seen.at(-1) === 'set-reset') break
+  for (let i = 0; i < 36; i++) { await p.key('Tab'); seen.push(await p.evalJs(FOCUS)); if (seen.at(-1) === 'set-reset') break
     assert.ok(await p.evalJs(`(() => { const r = document.activeElement.getBoundingClientRect(), m = document.querySelector('#settings-menu').getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom + 1 })()`), 'scrolled into view: ' + seen.at(-1)) }
-  assert.deepEqual(seen, ['motion on', 'clock 24h', 'open last', 'b-mark-claude', 'b-mark-codex', 'b-mark-gemini', 'groupCircles on', 'projectAreas off', 'allTab on', 'traces 10h', 'places file', 'usage full', 'prompts on', 'askGemini limits', 'otherComputers true', 'set-reset'])
+  assert.deepEqual(seen, ['motion on', 'listLook compact', 'clock 24h', 'open last', 'botDetails chats', 'usageView table', 'timeline off', 'putOff off', 'answerTimes off', 'fontSize normal', 'density normal', 'listSort layout', 'hideIdle off', 'b-mark-claude', 'b-mark-codex', 'b-mark-gemini', 'section-Map', 'groupCircles on', 'projectAreas off', 'allTab on', 'traces 10h', 'places file', 'section-Outside', 'statusBar on', 'notifications off', 'section-What', 'usage full', 'prompts on', 'askGemini limits', 'otherComputers true', 'set-reset'])
   await p.key('Enter'); await sleep(60)
   assert.equal((await p.evalJs(CHOSEN)).theme, 'orca'); assert.deepEqual(await p.evalJs(SENT), [{ theme: 'dark' }, { reset: true }])
   for (let i = 0; i < 14 && await p.evalJs(FOCUS) !== 'prompts on'; i++) await p.key('Tab', 8); await p.key('ArrowRight'); await p.key(' '); await sleep(60); assert.equal((await p.evalJs(CHOSEN)).prompts, 'off')
@@ -58,15 +58,15 @@ test('the menu with keys only: Tab from row to row, arrows along a row, Enter or
 test('rows that cannot apply are not there; Reset leaves what is read; a choice that could not be passed on goes back', skip, () => withPanel('bc-menu-rows-', none, async p => {
   const open = async (snap: any, o = {}) => { await p.boot(snap, o); await p.press('#settings', 0, .5, .5); await sleep(80); return p.evalJs(ROWS) }
   const [a] = LAYOUT.projects
-  assert.deepEqual(await open(bare(Date.now(), [])), ['theme', 'motion', 'clock', 'open', 'layout', 'traces', 'usage', 'prompts', 'askGemini', 'otherComputers'])
-  assert.deepEqual(await open(bare(Date.now(), [{ ...a, groups: [] }])), ['theme', 'motion', 'clock', 'open', 'layout', 'traces', 'usage', 'prompts', 'askGemini', 'otherComputers'])
-  assert.deepEqual(await open(bare(Date.now(), [a])), ['theme', 'motion', 'clock', 'open', 'layout', 'groupCircles', 'traces', 'usage', 'prompts', 'askGemini', 'otherComputers']); assert.deepEqual(await p.evalJs('PROJECT_LIST'), ['harbor', 'shared'], 'Map layout is for the second tab: bots of no project')
+  assert.deepEqual(await open(bare(Date.now(), [])), ['language', 'theme', 'motion', 'listLook', 'clock', 'open', 'botDetails', 'usageView', 'timeline', 'putOff', 'answerTimes', 'fontSize', 'density', 'listSort', 'hideIdle', 'layout', 'traces', 'statusBar', 'notifications', 'usage', 'prompts', 'askGemini', 'otherComputers'])
+  assert.deepEqual(await open(bare(Date.now(), [{ ...a, groups: [] }])), ['language', 'theme', 'motion', 'listLook', 'clock', 'open', 'botDetails', 'usageView', 'timeline', 'putOff', 'answerTimes', 'fontSize', 'density', 'listSort', 'hideIdle', 'layout', 'traces', 'statusBar', 'notifications', 'usage', 'prompts', 'askGemini', 'otherComputers'])
+  assert.deepEqual(await open(bare(Date.now(), [a])), ['language', 'theme', 'motion', 'listLook', 'clock', 'open', 'botDetails', 'usageView', 'timeline', 'putOff', 'answerTimes', 'fontSize', 'density', 'listSort', 'hideIdle', 'layout', 'groupCircles', 'traces', 'statusBar', 'notifications', 'usage', 'prompts', 'askGemini', 'otherComputers']); assert.deepEqual(await p.evalJs('PROJECT_LIST'), ['harbor', 'shared'], 'Map layout is for the second tab: bots of no project')
   // A layout with seats, All off, and bots of no project: their tab has seats too, so Map layout would change nothing.
   const now = Date.now(), seated: any = team(now), loose = ['Oak', 'Moss', 'Finch']; seated.bots = [...seated.bots, ...loose]; for (const id of loose) { seated.icons[id] = 'bot'; seated.meta[id] = { id, name: id, display: id, project: 'shared' } }
-  assert.deepEqual(await open(seated, { stored: { 'prefs:v1': { v: 1, allTab: 'off' } } }), ['theme', 'motion', 'clock', 'open', 'groupCircles', 'allTab', 'traces', 'places', 'usage', 'prompts', 'askGemini', 'otherComputers']); assert.equal(await p.evalJs(`PROJECT_LIST.includes('shared')`), true)
+  assert.deepEqual(await open(seated, { stored: { 'prefs:v1': { v: 1, allTab: 'off' } } }), ['language', 'theme', 'motion', 'listLook', 'clock', 'open', 'botDetails', 'usageView', 'timeline', 'putOff', 'answerTimes', 'fontSize', 'density', 'listSort', 'hideIdle', 'groupCircles', 'allTab', 'traces', 'places', 'statusBar', 'notifications', 'usage', 'prompts', 'askGemini', 'otherComputers']); assert.equal(await p.evalJs(`PROJECT_LIST.includes('shared')`), true)
   await open(team(Date.now()), { stored: { 'prefs:v1': { v: 1, theme: 'light', motion: 'calm', allTab: 'off', usage: 'limits', prompts: 'off' } } })
   await p.evalJs(`document.querySelector('#set-reset').scrollIntoView({ block: 'center' }); 0`); await sleep(80); await p.press('#set-reset', 0, .5, .5); await sleep(80)
-  assert.deepEqual(await p.evalJs('({ ...prefsNow })'), { theme: 'orca', motion: 'on', clock: '24h', open: 'last', layout: 'scatter', groupCircles: 'on', projectAreas: 'off', allTab: 'on', traces: '10h', places: 'file', usage: 'limits', prompts: 'off' })
+  assert.deepEqual(await p.evalJs('({ ...prefsNow })'), { ...await p.evalJs('PREF_DEFAULTS'), theme: 'orca', motion: 'on', listLook: 'compact', botView: 'map', listFolded: [], clock: '24h', open: 'last', botDetails: 'chats', usageView: 'table', layout: 'scatter', groupCircles: 'on', projectAreas: 'off', allTab: 'on', traces: '10h', places: 'file', usage: 'limits', prompts: 'off' })
   assert.equal(await p.evalJs(`document.querySelector('#set-reset').getAttribute('aria-disabled')`), 'true')
   await p.evalJs('__choices.fail = true; 0'); await pick(p, 'usage', 'full'); await sleep(100)
   assert.equal((await p.evalJs(CHOSEN)).usage, 'limits'); assert.match(await p.evalJs(`document.querySelector('#toast').textContent`), /Couldn’t change the setting/)
@@ -161,7 +161,7 @@ test('an Off that could not be stored: said so, can be pressed again, and the ch
 test('rows that come or go while the menu is open: drawn at once, the focus stays, and the next press does not close it', skip, () => withPanel('bc-menu-late-', none, async p => {
   await p.boot(bare(Date.now(), [])); await p.press('#settings', 0, .5, .5); await sleep(60); await p.evalJs(`document.querySelector('[data-pref=usage][data-v=full]').focus(); 0`)
   await p.evalJs(`apply({ ...data, cached: false, layout: ${JSON.stringify(team(Date.now()).layout)} }); 0`); await sleep(60); await p.rest(); await sleep(60) // the tabs appear and move what is under them
-  assert.deepEqual(await p.evalJs(ROWS), ['theme', 'motion', 'clock', 'open', 'groupCircles', 'projectAreas', 'allTab', 'traces', 'places', 'usage', 'prompts', 'askGemini', 'otherComputers']); assert.equal(await p.evalJs(FOCUS), 'usage full')
+  assert.deepEqual(await p.evalJs(ROWS), ['language', 'theme', 'motion', 'listLook', 'clock', 'open', 'botDetails', 'usageView', 'timeline', 'putOff', 'answerTimes', 'fontSize', 'density', 'listSort', 'hideIdle', 'groupCircles', 'projectAreas', 'allTab', 'traces', 'places', 'statusBar', 'notifications', 'usage', 'prompts', 'askGemini', 'otherComputers']); assert.equal(await p.evalJs(FOCUS), 'usage full')
   // A press that itself draws other rows.
   await p.evalJs(`document.querySelector('[data-pref=usage][data-v=limits]').addEventListener('click', () => { setSig = '' }); 0`); await pick(p, 'usage', 'limits')
   assert.deepEqual([await p.evalJs(MENU), (await p.evalJs(CHOSEN)).usage, await p.evalJs(FOCUS)], [true, 'limits', 'usage limits'])

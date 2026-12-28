@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "bot-control",
   "name": "Bot Control",
-  "version": "1.1.1",
-  "description": "A live map of your Orca bots, for macOS. See which ones are working, who is messaging whom, and who is waiting for a decision from you. Answer there, or click through to the chat or worker. Also shows what is left of your Claude, Codex and Gemini limits.",
+  "version": "1.2.0",
+  "description": "See your Orca bots on a live map or in a grouped list on macOS. Find active chats and workers, answer decisions, and compare agent limits and usage over time. Unofficial.",
   "author": {
     "name": "LRLR"
   },
@@ -11,8 +11,8 @@
   "repository": "https://github.com/LRLR-Studio/bot-control",
   "icon": "images/icon.png",
   "cover": {
-    "path": "images/cover.png",
-    "alt": "Six bots in two projects around their owner; one bot waits for a decision"
+    "path": "images/cover.webp",
+    "alt": "Ten bots exchange messages across Moon Quest, Arena and Sky Rally. A dotted purple line links Race Lead to one pending decision for LRLR."
   },
   "screenshots": [
     {
@@ -61,6 +61,17 @@
         "whenHidden": "keep"
       }
     ],
+    "customEditors": [
+      {
+        "id": "tab",
+        "title": "Bot Control",
+        "extensions": [
+          ".botcontrol"
+        ],
+        "entry": "src/tab.html",
+        "frame": "isolated"
+      }
+    ],
     "events": [
       {
         "on": "agent.status.changed"
@@ -76,6 +87,43 @@
         "maxLength": 40,
         "placeholder": "You"
       }
+    ],
+    "commands": [
+      {
+        "id": "botControl.open",
+        "title": "Bot Control — Open panel"
+      },
+      {
+        "id": "botControl.next",
+        "title": "Bot Control — Next decision"
+      },
+      {
+        "id": "botControl.find",
+        "title": "Bot Control — Find a bot"
+      },
+      {
+        "id": "botControl.usage",
+        "title": "Bot Control — Show usage"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "botControl.open",
+        "key": "Mod+Alt+Shift+B"
+      },
+      {
+        "command": "botControl.next",
+        "key": "Mod+Alt+Shift+J"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "activity",
+        "text": "◆ – · ● –",
+        "alignment": "right",
+        "command": "botControl.next",
+        "tooltip": "Open Bot Control and go to the next decision"
+      }
     ]
   },
   "capabilities": [
@@ -90,6 +138,9 @@
     },
     {
       "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
     }
   ]
 }

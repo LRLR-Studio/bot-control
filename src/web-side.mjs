@@ -30,8 +30,8 @@ export const WEB_ADDRESS_MS = 15000
 
 // handlers(): the panel's requests by name (a page gets the ones in READ_REQUESTS); changed(): it was turned on or off; live(): what the panel is
 // told of the live source; run: Orca's command.
-export function createWebSide({orca,layoutFile,run,handlers,changed,live,chatIds,version,shared,describe}){
-  let gone=false,web=null,webStarting=null,webKeep=null,webLook=null,webSeq=0,webSays='',webSaid='',webFailed='',webDevices=parseDevices('')
+export function createWebSide({orca,layoutFile,run,handlers,changed,live,chatIds,version,shared,describe,usageAllowed=()=>true}){
+  let gone=false,web=null,webStarting=null,webKeep=null,webLook=null,webSeq=0,webSays='',webSaid='',webFailed='',webDevices=parseDevices(''),webUsageDetails=false,webUsageGen=0
   const webIdle=()=>{webKeep?.();webKeep=null;webLook?.();webLook=null}
   const stopWeb=async(reason)=>{
     const w=web;web=null
@@ -56,10 +56,14 @@ export function createWebSide({orca,layoutFile,run,handlers,changed,live,chatIds
   // Asked at every request a page makes (one look at the file's time), so a device taken out is refused from then on, and with
   // every event, read, menu and the minute's look, so that open pages end and the view starts or stops by itself.
   function webCheck(){
-    const r=layoutFile.read(),w=r.unread?EMPTY.web:r.layout.web,says=w.on?'on '+w.devices:''
-    if(gone||says===webSays)return
-    const was=webSays;webSays=says;webDevices=parseDevices(w.devices)
-    if(was&&says){web?.drop('devices changed');webNotes()}else webApply().catch(()=>{})
+    const r=layoutFile.read(),w=r.unread?EMPTY.web:r.layout.web,says=w.on?'on '+w.devices:'',details=!!(w.on&&w.usageDetails&&usageAllowed())
+    if(gone||(says===webSays&&details===webUsageDetails))return
+    const was=webSays,wasDet=webUsageDetails;webSays=says;webUsageDetails=details;webDevices=parseDevices(w.devices)
+    if(wasDet!==details)webUsageGen++
+    if(was&&says){
+      if(was!==says){web?.drop('devices changed');webNotes()}
+      else if(wasDet!==details)web?.syncUsageDetails(details)
+    }else webApply().catch(()=>{})
     changed()
   }
   function webNotes(){
@@ -92,7 +96,7 @@ export function createWebSide({orca,layoutFile,run,handlers,changed,live,chatIds
     if(web||webStarting)return
     webStarting=(async()=>{
       const srv=createWebServer({port:webDeps.port,handlers:Object.fromEntries(READ_REQUESTS.map(n=>[n,handlers()[n]])),
-        identity:webIdentity,peer:webDeps.peer,devices:()=>{webCheck();return webDevices},info:()=>({version,live:live()}),chatIds,log:m=>console.info(m)})
+        identity:webIdentity,peer:webDeps.peer,devices:()=>{webCheck();return webDevices},allowUsageBot:()=>{webCheck();return !!webUsageDetails},usageDetailsGen:()=>{webCheck();return webUsageGen},info:()=>({version,live:live()}),chatIds,log:m=>console.info(m)})
       try{
         const at=await srv.listen()
         if(gone){await srv.close('stopping');return}
@@ -109,6 +113,8 @@ export function createWebSide({orca,layoutFile,run,handlers,changed,live,chatIds
     broadcast(name,v){try{web?.broadcast(name,v)}catch{}},
     stop(){gone=true;webIdle();return stopWeb('stopping')},
     get on(){return !!webSays},
+    get usageDetails(){return !!webUsageDetails},
+    get usageDetailsGen(){return webUsageGen},
     get clients(){return web?.clients||0}
   }
 }

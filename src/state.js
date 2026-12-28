@@ -16,7 +16,9 @@
 //                   ("long"), never moved.
 //   result    worker  needs check (Failed, Abandoned, Unconfirmed) / Stopped / Completed, within
 //                   24 h of its end (else its last state change, else its start: "estimated").
-(function (root) {
+;(function (root) {
+  if (!root.BotState?.i18n && typeof require === 'function') { require('./i18n.js'); require('./lang-en.js') }
+  const L = root.BotState.i18n
   const DAY = 86400000, LONG = 2 * 3600000
   const OWNER_NAME_MAX = 40
   const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -37,25 +39,13 @@
   // Plain concatenation only so characters like $& or $1 stay verbatim.
   function ownerText(kind, rawName, arg) {
     const n = normalizeOwnerName(rawName === undefined ? activeOwner : rawName)
-    if (kind === 'name') return n || 'You'
-    if (kind === 'decisionFor') return n ? 'Decision for ' + n : 'Decision for you'
-    if (kind === 'decisionCount') {
-      const c = Number(arg) || 0
-      return n ? c + ' ' + (c === 1 ? 'decision' : 'decisions') + ' for ' + n : c + ' ' + (c === 1 ? 'decision' : 'decisions') + ' for you'
-    }
-    if (kind === 'waitingFor') return n ? 'Waiting for ' + n : 'Waiting for you'
-    if (kind === 'asked') return (n || 'You') + ' asked ' + String(arg ?? '')
-    if (kind === 'arrow') return (n || 'You') + ' → ' + String(arg ?? '')
-    if (kind === 'from') return '← ' + (n || 'You')
-    if (kind === 'promptsMissing') {
-      const src = String(arg || 'the other Orca')
-      return n
-        ? 'Direct prompts from ' + n + ' are read from ' + src + ' transcripts and are not available on this machine.'
-        : 'Your direct prompts are read from ' + src + ' transcripts and are not available on this machine.'
-    }
-    if (kind === 'noPrompts') return n ? 'No prompts from ' + n + ' in the last 24 hours' : 'No prompts from you in the last 24 hours'
-    if (kind === 'waitsOn') return n ? 'Waits on ' + n : 'Waits on you'
-    if (kind === 'ownChats') return n ? n + '’s own chats and other projects' : 'Your own chats and other projects'
+    const you = n || L.t('owner.you')
+    if (kind === 'name') return you
+    if (kind === 'arrow') return you + ' → ' + String(arg ?? '')
+    if (kind === 'from') return '← ' + you
+    if (kind === 'asked') return L.t('owner.asked', {a:you, b:arg})
+    if (['decisionFor','decisionCount','waitingFor','promptsMissing','noPrompts','waitsOn','ownChats'].includes(kind))
+      return L.t('owner.' + kind + (n ? 'Named' : ''), {a:n, n:Number(arg)||0, b:arg||L.t('owner.other')})
     if (kind === 'answerSubject') {
       const opt = String(arg?.option ?? '').replace(/\s+/g, ' ').slice(0, 120)
       return (n || 'Your owner') + ' chose "' + opt + '" on #' + arg?.number
@@ -70,7 +60,7 @@
         'This came from the panel (the Bot Control plugin), not from ' + (n || 'your owner') + ' typing in Orca. Record it on item #' + numStr + ' as ' + (n ? n + "'s" : "your owner's") + " answer and continue. Do not reply to this message: the panel has no mailbox; it reads the item's status."
       ].join('\n')
     }
-    return n || 'You'
+    return n || L.t('owner.you')
   }
 
   // Neutralizes IP addresses (IPv4/IPv6) and Tailscale MagicDNS names (*.ts.net) while preserving
@@ -127,7 +117,7 @@
   let h12 = false
   const setClock = v => { h12 = v === '12h' }
   const half = h => h < 12 ? ' am' : ' pm', hm = (h, mi) => h12 ? (h % 12 || 12) + ':' + pad2(mi) + half(h) : pad2(h) + ':' + pad2(mi)
-  function formatTz(ms, opts, tz = timeZone(), locale = 'en-GB') {
+  function formatTz(ms, opts, tz = timeZone(), locale = L.lang === 'en' ? 'en-GB' : L.lang) {
     if (h12 && opts.hour) opts = { ...opts, hour: 'numeric', hourCycle: 'h12' }
     return getDtf(locale, tz, opts).format(new Date(ms))
   }
@@ -170,22 +160,23 @@
   }
   const pad2 = n => String(n).padStart(2, '0')
   const formatTime = (ms, tz = timeZone()) => ms ? formatTz(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, tz) : ''
-  const formatDateTime = (ms, tz = timeZone()) => ms ? formatTz(ms, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, tz) : 'Unknown'
-  const formatMonthDay = (ms, tz = timeZone()) => formatTz(ms, { month: 'short', day: 'numeric' }, tz, 'en-US')
+  const formatDateTime = (ms, tz = timeZone()) => ms ? formatTz(ms, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, tz) : L.t('ui.unknown')
+  const formatMonthDay = (ms, tz = timeZone()) => formatTz(ms, { month: 'short', day: 'numeric' }, tz, L.lang === 'en' ? 'en-US' : L.lang)
   const formatMonthDayTime = (ms, tz = timeZone()) => formatMonthDay(ms, tz) + ' ' + formatTime(ms, tz)
-  const formatMd = (ms, tz = timeZone()) => { const p = tzParts(ms, tz); return p.m + ' ' + p.d }
-  const formatMdShort = (ms, tz = timeZone()) => { const p = tzParts(ms, tz); return p.mo + '/' + p.d }
-  const formatHm = (ms, tz = timeZone()) => { const p = tzParts(ms, tz); return hm(p.h, p.mi) }
+  const formatMd = (ms, tz = timeZone()) => L.lang !== 'en' ? formatMonthDay(ms, tz) : (() => { const p = tzParts(ms, tz); return p.m + ' ' + p.d })()
+  const formatMdShort = (ms, tz = timeZone()) => { if (L.lang !== 'en') return formatTz(ms,{month:'numeric',day:'numeric'},tz); const p = tzParts(ms, tz); return p.mo + '/' + p.d }
+  const formatHm = (ms, tz = timeZone()) => { const p = tzParts(ms, tz); return L.lang === 'en' ? hm(p.h, p.mi) : formatTime(ms,tz) }
   // As short as it can be, for the foot of a chart: 06, 6 am; 05:30, 5:30 am.
-  const formatHour = (ms, tz = timeZone()) => { const p = tzParts(ms, tz); return p.mi ? hm(p.h, p.mi) : h12 ? (p.h % 12 || 12) + half(p.h) : pad2(p.h) }
+  const formatHour = (ms, tz = timeZone()) => { const p = tzParts(ms, tz); if (L.lang !== 'en') return p.mi ? formatTime(ms,tz) : formatTz(ms,{hour:'2-digit',hourCycle:'h23'},tz); return p.mi ? hm(p.h, p.mi) : h12 ? (p.h % 12 || 12) + half(p.h) : pad2(p.h) }
   const formatMdHm = (ms, tz = timeZone()) => formatMd(ms, tz) + ' ' + formatHm(ms, tz)
   function formatDayLabel(ms, now = Date.now(), tz = timeZone()) {
     const k = t => formatTz(t, { year: 'numeric', month: '2-digit', day: '2-digit' }, tz, 'en-CA')
     const d = k(ms)
-    return d === k(now) ? 'Today' : d === k(dayStart(now, tz) - 1000) ? 'Yesterday' : formatTz(ms, { weekday: 'short', month: 'short', day: 'numeric' }, tz)
+    return d === k(now) ? L.t('ui.today') : d === k(dayStart(now, tz) - 1000) ? L.t('ui.yesterday') : formatTz(ms, { weekday: 'short', month: 'short', day: 'numeric' }, tz)
   }
   function formatChipTime(ms, tz = timeZone()) {
     const p = tzParts(ms, tz)
+    if (L.lang !== 'en') return formatMdHm(ms,tz)
     return pad2(p.mo) + '-' + pad2(p.d) + ' ' + hm(p.h, p.mi)
   }
   const PRIORITY = ['decision', 'attention', 'blocked', 'reply', 'running', 'waiting', 'scheduled', 'idle']
@@ -251,17 +242,16 @@
   function resolvedSummary(list) {
     const arr = Array.isArray(list) ? list.filter(Boolean) : []
     if (!arr.length) return ''
-    const rawKinds = [...new Set(arr.map(w => RESULT_WORD[w.rawStatus] || 'failed'))]
-    const verb = rawKinds.length === 1 ? rawKinds[0] : 'failed'
-    const resKinds = [...new Set(arr.map(w => w.status === 'Handed on' ? 'handed on' : 'resolved'))]
-    const how = resKinds.length === 1 ? resKinds[0] : 'resolved'
+    const rawKinds = [...new Set(arr.map(w => w.rawStatus || 'Failed'))]
+    const failure = L.t('summary.' + (rawKinds.length === 1 ? rawKinds[0] : 'Failed'), {n:arr.length})
+    const hand = arr.every(w => w.status === 'Handed on')
     const nums = [...new Set(arr.map(w => w.number).filter(n => n != null && n !== ''))]
     let ctx = ''
     if (nums.length === 1) {
       const st = ITEM_STATUS_WORD[String(arr[0].itemStatus || '').toLowerCase()] || ''
-      ctx = ' (item #' + nums[0] + (st ? ' ' + st : '') + ')'
+      ctx = L.t('summary.item', {id:nums[0], state:st ? ' ' + L.status(st) : ''})
     }
-    return plural(arr.length, 'worker', 'workers') + ' ' + verb + ', ' + how + ctx
+    return L.t(hand ? 'summary.handed' : 'summary.resolved', {failure,ctx})
   }
 
   // ---- One row per worker ----
@@ -328,8 +318,8 @@
   // How a count of workers reads. all: every one In progress, held: those of them that wait. text: what stands on the
   // screen (plus is its faint part), say: the same in words, for tooltips and screen readers.
   function workerWords(all, held = 0, lower = false) {
-    const on = Math.max(0, all - held), word = on === 1 ? 'Worker' : 'Workers', main = on + ' ' + (lower ? word.toLowerCase() : word), plus = held ? '+' + held : ''
-    return {main, plus, text: main + (plus && ' ' + plus), say: held ? 'Workers: ' + (on ? on + ' working, ' : '') + held + ' waiting on a command' : main}
+    const on = Math.max(0, all - held), main = L.count(lower ? 'workerLow' : 'worker', on), plus = held ? '+' + L.number(held) : ''
+    return {main, plus, text: main + (plus && ' ' + plus), say: held ? L.t(on ? 'workers.both' : 'workers.held', {n:on,h:held}) : main}
   }
   // Distinct workers In progress among rows, tasks' runs and unlinked runs, and how many of them wait.
   function countLive(active, tasks, loose) {
@@ -383,20 +373,53 @@
     return m && typeof m.group === 'string' && m.group ? m.group : 'ungrouped'
   }
   // The cell's line about the bot's work, never about the bot: "1 worker failed", not "1 failed".
-  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
   function workSentence(state, k, ownerName) {
     if (state === 'decision') return ownerText('decisionCount', ownerName, k.d.length)
     if (state === 'attention') {
       const kinds = [...new Set(k.a.map(x => x.status))]
-      return kinds.length === 1 ? plural(k.a.length, 'worker ', 'workers ') .replace(/ $/, '') + ' ' + RESULT_WORD[kinds[0]] : plural(k.a.length, 'worker needs check', 'workers need check')
+      return L.t('summary.' + (kinds.length === 1 ? kinds[0] : 'check'), {n:k.a.length})
     }
-    if (state === 'blocked') return plural(k.b.length, 'item blocked', 'items blocked')
-    if (state === 'reply') return plural(k.r.length, 'question awaiting reply', 'questions awaiting reply')
-    if (state === 'waiting') return plural(k.w.length, 'item waiting', 'items waiting')
-    if (state === 'scheduled') return plural(k.s.length, 'item scheduled', 'items scheduled')
-    return ''
+    const list = {blocked:k.b,reply:k.r,waiting:k.w,scheduled:k.s}[state]
+    return list ? L.t('summary.' + state, {n:list.length}) : ''
   }
+  // Characters that turn the direction of the text or draw nothing go (joiners stay: emoji and some scripts need them).
+  const maskWords = value => String(value || '').replace(/[\p{Bidi_Control}\u00ad\u180e\u200b\u2060-\u2064\u206a-\u206f\ufeff]/gu, '')
+  .replace(/(?:file:\/\/|\/Users\/)\S+/g,'[local file]')
+  .replace(/\b(?:Bearer\s+\S+|(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-)[\w-]{12,}|(?:api[_-]?key|password|secret|token)\s*[:=]\s*\S+)/gi,'[redacted]')
+  // Option labels are sent as text. If the panel cannot show that text
+  // unambiguously, keep only the link to the original item.
+  function unclearDecision(question, options, context) {
+    const hidden = s => typeof s !== 'string' || maskWords(s) !== s ||
+      /\[(?:redacted|local file)\]|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b\u2060\ufeff]/iu.test(s)
+    if (!Array.isArray(options || []) || hidden(question || '') || hidden(context || '')) return true
+    const seen = new Set()
+    for (const group of options || []) {
+      if (!Array.isArray(group?.options) || hidden(group.prompt || '') || group.prompt?.length > 300) return true
+      if (group.options.length && (!String(group.prompt || question || '').trim() || (!group.prompt && question?.length > 600))) return true
+      for (const label of group.options) {
+        if (hidden(label) || label.length > 200) return true
+        // Compare the visible forms, never send this comparison key.
+        const key = label.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'').replace(/\s+/g,' ').trim()
+        if (!key || seen.has(key)) return true
+        seen.add(key)
+      }
+    }
+    return false
+  }
+  function decisionRow(i) {
+    if (i[2] !== 'needs_you') return i
+    const x = extraOf(i)
+    if (!x.outside && !unclearDecision(i[4], x.options, x.context)) return i
+    return [...i.slice(0,4), '', i[5], {...x, outside:true, options:[], context:''}]
+  }
+  // A decision its owner put off in this Orca (snap.putOff, from the panel: "bot#n" -> until). It is still open there; here it is
+  // on an axis of its own, so no count, line or list of decisions has it until it comes back.
+  // Is it still the question that was put off? The time it was asked tells; where that is not known on both sides, any change of the item
+  // ends it: rather too early than a new question that nobody sees. For the panel and the status bar alike.
+  const stillPutOff = (row, q) => row.asked && q.asked ? row.asked === q.asked : !!row.changed && row.changed === q.changed
+  const laterOf = (snap, i) => i[2] === 'needs_you' && snap && snap.putOff && num(snap.putOff[i[0] + '#' + i[1]]) || null
   function deriveState(snap, now, working) {
+    if (snap?.items) snap = {...snap, items:snap.items.map(decisionRow)}
     now = now || Date.now()
     const bots = (snap && snap.bots) || []
     const items = (snap && snap.items) || []
@@ -404,17 +427,19 @@
     const flows = (snap && snap.flows) || []
     const busy = working instanceof Set ? working : new Set(working || [])
     const out = {decisions: [], attention: [], blocked: [], replies: [], running: [], waiting: [], scheduled: [],
-      stopped: [], completed: [], resolved: [], active: [], inProgress: [], recent: [], byBot: {}, summary: {}}
+      putOff: [], stopped: [], completed: [], resolved: [], active: [], inProgress: [], recent: [], byBot: {}, summary: {}}
 
     for (const i of items) {
       const [bot, n, status, title, question, token] = i, x = extraOf(i)
       const key = 'i:' + bot + '#' + n
-      if (status === 'needs_you') {
+      const later = laterOf(snap, i)
+      if (later) out.putOff.push({key: 'd:' + bot + '#' + n, bot, number: n, title, until: later})
+      else if (status === 'needs_you') {
         // 0.10.4 answer: where an answer the owner pressed on the board stands (snap.answering, from the panel):
         // sending | sent (its bot has it) | late (3 min on, nothing changed) | failed. The item still waits in
         // Orca until its bot records it; a sent one just no longer waits for the owner.
         const answer = (snap && snap.answering && snap.answering[bot + '#' + n]) || null
-        out.decisions.push({key: 'd:' + bot + '#' + n, answer, bot, number: n, title, question: question || '', token: token || null,
+        out.decisions.push({key: 'd:' + bot + '#' + n, answer, bot, number: n, title, ...(x.outside ? {outside:true} : {}), question: question || '', token: token || null,
           options: Array.isArray(x.options) ? x.options : [], context: String(x.context || ''), chat: x.chat || null, at: num(x.updatedAt) || null})
       } else if (status === 'in_progress') {
         out.inProgress.push({key, bot, number: n, title, at: num(x.updatedAt) || null})
@@ -497,8 +522,9 @@
       const reported = on.some(m => (m.extra.links || []).some(l => l && l.report === w[5]) || (m.extra.events || []).some(e => e && e.kind === 'report' && e.text === w[5]))
       const task = status === 'In progress' && w[5] && !reported ? w[5] : ''
       const row = {key: 'w:' + (w[8] || w[0] + '#' + w[1] + '@' + w[4]), id: w[8] || null, bot: w[0], number: w[1],
-        items: on.map(m => ({key: 'i:' + m.key, bot: m.bot, number: m.number, title: m.title, status: m.status})), title: w[2] || 'Agent running', status, rawStatus, itemStatus: itemStatus || null, subject: w[5] || report || '', task,
+        items: on.map(m => ({key: 'i:' + m.key, bot: m.bot, number: m.number, title: m.title, status: m.status})), title: w[2] || L.t('work.agentRunning'), status, rawStatus, itemStatus: itemStatus || null, subject: w[5] || report || '', task,
         report, start: num(w[4]) || null, at: t.at || null, estimated: t.estimated,
+        ...(meta?.noReport?{noReport:true}:{}),...(meta?.quietMinutes?{quietMinutes:meta.quietMinutes}:{}),
         wait: status === 'In progress' ? waitSince(meta && meta.wait) : null, quiet: status === 'In progress' && !!(meta && meta.quiet)}
       if (w[8]) resolvedWorkers.set(w[8], row)
       if (status === 'In progress') { out.active.push(row); continue }
@@ -516,7 +542,7 @@
       if (!bots.includes(bot)) continue
       const mine = out.active.filter(w => w.bot === bot)
       const titles = [...new Set(mine.map(w => w.title))]
-      out.running.push({key: 'run:' + bot, bot, title: titles[0] || 'Agent running', more: Math.max(0, titles.length - 1),
+      out.running.push({key: 'run:' + bot, bot, title: titles[0] || L.t('work.agentRunning'), more: Math.max(0, titles.length - 1),
         since: mine.length ? Math.min(...mine.map(w => w.start || now)) : null, workers: mine.length, wait: allWait(mine), known: titles.length > 0})
     }
 
@@ -534,15 +560,15 @@
       const state = d.length ? 'decision' : a.length ? 'attention' : b.length ? 'blocked' : r.length ? 'reply' :
         run.length ? 'running' : w.length ? 'waiting' : s.length ? 'scheduled' : 'idle'
       let sentence = ''
-      if (state === 'decision') sentence = d.length + (d.length > 1 ? ' decisions' : ' decision')
+      if (state === 'decision') sentence = L.count('decision',d.length)
       else if (state === 'attention') {
         const kinds = [...new Set(a.map(x => x.status))]
-        sentence = kinds.length === 1 ? a.length + ' ' + RESULT_WORD[kinds[0]] : a.length + ' need check'
-      } else if (state === 'blocked') sentence = 'Blocked'
-      else if (state === 'reply') sentence = 'Awaiting reply' + (r.length > 1 ? ' · ' + r.length : '')
+        sentence = kinds.length === 1 ? L.lang === 'en' ? a.length + ' ' + RESULT_WORD[kinds[0]] : L.t('summary.'+kinds[0], {n:a.length}) : L.t('summary.check', {n:a.length})
+      } else if (state === 'blocked') sentence = L.t('work.list.blocked')
+      else if (state === 'reply') sentence = L.t('state.reply') + (r.length > 1 ? ' · ' + r.length : '')
       else if (state === 'running') sentence = run[0].title
-      else if (state === 'waiting') sentence = 'Waiting'
-      else if (state === 'scheduled') sentence = 'Scheduled'
+      else if (state === 'waiting') sentence = L.t('work.wait.none')
+      else if (state === 'scheduled') sentence = L.t('work.sections.scheduled')
       // 0.6.1: ACTIVE, defined once. A bot is active when its own chat works (a busy pane, or the live
       // busy list) or a worker it started runs. It is the bot's own state, apart from the state of its
       // work (work: the most urgent of decision / needs check / blocked / reply / waiting / scheduled).
@@ -560,7 +586,7 @@
         for (const f of flows) {
           if ((f.a === bot || f.b === bot) && num(f.time) > (lastSeen || 0)) lastSeen = num(f.time)
         }
-        remote = {where: safePlaceName(rb.where, 'the other Orca'), lastSeen, ...(num(rb.asOf) ? {asOf: num(rb.asOf)} : {}), ...(rb.cachedLive ? {cachedLive: true} : {}), ...(rb.unasked ? {unasked: true} : {})}
+        remote = {where: safePlaceName(rb.where, L.t('owner.other')), lastSeen, ...(num(rb.asOf) ? {asOf: num(rb.asOf)} : {}), ...(rb.cachedLive ? {cachedLive: true} : {}), ...(rb.unasked ? {unasked: true} : {})}
       }
       const ownerName = snap && snap.ownerName !== undefined ? snap.ownerName : activeOwner
       out.byBot[bot] = {state, sentence, work: workSentence(state, {d, a, b, r, w, s}, ownerName), long: state === 'reply' && r.some(x => x.long),
@@ -586,13 +612,40 @@
   // decision > needs check > blocked > running > awaiting reply > in progress (open, nothing running) >
   // waiting > scheduled > planned > done. Running means a worker or the bot's own agent runs now, as
   // on the bot's card; an item Orca has in progress with nothing running is "open".
-  const RANK = {decision: 0, attention: 1, blocked: 2, running: 3, reply: 4, open: 5, waiting: 6, scheduled: 7, planned: 8, done: 9, canceled: 10}
-  const STATE_LABEL = {decision: 'Decision for you', attention: 'Needs check', blocked: 'Blocked', running: 'Running',
-    reply: 'Awaiting reply', open: 'In progress', waiting: 'Waiting', scheduled: 'Scheduled', planned: 'Planned', done: 'Done', canceled: 'Canceled'}
+  const RANK = {decision: 0, attention: 1, blocked: 2, running: 3, reply: 4, open: 5, waiting: 6, scheduled: 7, putoff: 7.5, planned: 8, done: 9, canceled: 10}
+  const STATE_LABEL = L.bind({
+    "decision": "state.decision",
+    "attention": "state.attention",
+    "blocked": "work.list.blocked",
+    "running": "work.sections.running",
+    "reply": "state.reply",
+    "open": "state.open",
+    "waiting": "work.wait.none",
+    "scheduled": "work.sections.scheduled",
+    "putoff": "later.title",
+    "planned": "state.planned",
+    "done": "state.done",
+    "canceled": "work.canceled.none"
+  })
   const LINK_STATUS = {completed: 'Completed', succeeded: 'Completed', failed: 'Failed', stopped: 'Stopped', abandoned: 'Abandoned', working: 'In progress'}
-  const EVENT_LABEL = {created: 'Created', start: 'Worker started', handoff: 'Instruction', question: 'Question', answer: 'Answer',
-    report: 'Report', wait: 'Waiting', done: 'Done', canceled: 'Canceled', Completed: 'Worker done', Failed: 'Failed',
-    Stopped: 'Stopped', Abandoned: 'Abandoned', Unconfirmed: 'Unconfirmed', 'Handed on': 'Worker restarted', Resolved: 'Worker failed, resolved'}
+  const EVENT_LABEL = L.bind({
+    "created": "work.created.none",
+    "start": "work.start.none",
+    "handoff": "event.handoff",
+    "question": "event.question",
+    "answer": "event.answer",
+    "report": "event.report",
+    "wait": "work.wait.none",
+    "done": "state.done",
+    "canceled": "work.canceled.none",
+    "Completed": "event.Completed",
+    "Failed": "event.Failed",
+    "Stopped": "event.Stopped",
+    "Abandoned": "event.Abandoned",
+    "Unconfirmed": "event.Unconfirmed",
+    "Handed on": "work.Handed on.one",
+    "Resolved": "work.Resolved.one"
+  })
 
   const CLOSED = ['done', 'canceled']
   // The shape of a snapshot and its rows. Raise it when a row changes its places: a map saved with another number is not used.
@@ -624,117 +677,177 @@
   // did it, {b} to whom, {n} how many, {x} a repeat mark (" ×4", empty for one), {o} an outcome.
   // A frame is picked by the step's kind, then the most specific variant that has what it needs.
   // Item titles, message subjects and questions are never translated: they show as written.
-  const STRINGS = {
-    repeat: ' ×{n}',
-    created: {a: '{a} created it', none: 'Created'},
-    start: {a: '{a} started a worker', aN: '{a} started {n} workers', none: 'Worker started', noneN: '{n} workers started'},
-    handoffScope: {a: '{a} added scope{x}', none: 'Scope added{x}'},
-    handoffWorker: {a: '{a} instructed the worker{x}', none: 'Worker instructed{x}'},
-    handoffBot: {ab: '{a} handed off to {b}{x}', a: '{a} handed off{x}', b: 'Handed off to {b}{x}', none: 'Handoff{x}'},
-    question: {ab: '{a} asked {b}{x}', a: '{a} asked{x}', none: 'Question{x}'},
-    answer: {ab: '{a} replied to {b}{x}', a: '{a} replied{x}', b: 'Replied to {b}{x}', none: 'Replied{x}'},
-    report: {one: 'Worker reported done', many: 'Worker reported done{x}'},
-    reportOther: {one: 'Worker reported {o}', many: 'Worker reported {o}{x}'},
-    Completed: {one: 'Worker finished', many: 'Worker finished{x}'},
-    Failed: {one: 'Worker failed', many: 'Worker failed{x}'},
-    Stopped: {one: 'Worker stopped', many: 'Worker stopped{x}'},
-    Abandoned: {one: 'Worker abandoned', many: 'Worker abandoned{x}'},
-    Unconfirmed: {one: 'Worker state unconfirmed', many: 'Worker state unconfirmed{x}'},
-    // 0.6.2 / 0.9.9: failures superseded by a later worker (Handed on) or closed item (Resolved).
-    'Handed on': {one: 'Worker restarted', many: 'Worker restarted{x}'},
-    Resolved: {one: 'Worker failed, resolved', many: 'Worker failed, resolved{x}'},
-    wait: {a: '{a} is waiting', none: 'Waiting'},
-    done: {a: '{a} closed it', none: 'Closed'},
-    canceled: {a: '{a} canceled it', none: 'Canceled'},
-    other: {a: '{a}: {k}', none: '{k}'},
-    worker: 'Worker',
-    // Rows for running work no task shows.
-    agentTitle: '{a} is working in its own chat',
-    agentLine: 'No task is linked to this work',
-    agentRunning: 'Agent running',
-    // 0.15.5: a worker whose turn is over, waiting for a command it started. The short form is for the small map cards.
-    held: 'Waiting on a command', heldShort: 'Waiting',
-    agentDetail: 'Its own chat is working on this',
-    workerTitle: 'Worker {i}',
-    workerLine: '{a} started it; no task links it',
-    workerLineNone: 'Started; no task links it',
-    noBot: 'No bot known',
-    noEvents: 'No confirmed events yet',
-    loadingEvents: 'Loading saved events',
-    storyTip: 'Oldest to newest',
-    // A decision row says what is asked; the question and options stay as written.
-    askOptions: 'Options: {o}',
-    askRecommended: '{o} (recommended)',
-    askMore: '+{n} more',
-    askNone: 'No question text',
-    // The header: the brand lockup and the plugin version (read from orca-plugin.json by the worker).
-    lockup: 'Bot Control',
-    versionTip: 'Bot Control {v}',
-    // 0.6.0: Work tab sections, row actions, answering a decision, opening things in Orca.
-    sections: {needs: 'Needs you', running: 'Running', waiting: 'Waiting', scheduled: 'Scheduled', idle: 'Not started or paused',
-      closed: 'Closed in the last 24 h', loose: 'Questions with no reply'},
-    filters: {open: 'open', decisions: 'decisions', attention: 'to check', blocked: 'blocked', running: 'running'},
-    filtersOne: {decisions: 'decision'},
-    filterTip: {open: '{n} open (not closed), including running work with no task', zero: 'None now', some: '{n} {l}: show only these'},
-    // 0.8.0: the Running cell counts what runs by kind; its tip says how many items that touches.
-    runChatOne: 'chat', runChatMany: 'chats',
-    runTip: '{w}. {n} items have running work: show only these', runTipOne: '{w}. 1 item has running work: show it',
-    sharedWorker: 'Worker shared with {n} items', sharedWorkerOne: 'Worker shared with 1 item',
-    sharedTip: 'The worker running this item also works on {n} other items: it is one worker, not {m}',
-    openChat: 'Open chat', openPr: 'Open PR', openItem: 'Open in Orca', details: 'Details',
-    openChatTip: "Open this task's chat in Orca", openPrTip: 'Open {r} on GitHub', openItemTip: 'Open this task in Orca, in this window', detailsTip: "{a}'s details",
-    recommended: 'Recommended',
-    contextMore: 'Show all', contextLess: 'Show less',
-    pickTip: 'Answer “{o}”',
-    send: 'Send {o}?', sendBtn: 'Send', cancel: 'Cancel', undo: 'Undo', sendFailed: 'Not sent. Answer it in Orca.',
-    // 0.8.0: a press hands the choice to the item's own bot (an Orca handoff from the panel); the bot
-    // records it on the item. The panel never says the Orca question is answered: the next refresh shows
-    // the item's own status.
-    // 0.10.4: where the answer stands, in the decision's last line (one line; nothing below it moves):
-    // sending (5 s to undo) -> sent, waiting for the bot -> gone when the item's own status changes. After
-    // 3 min without a change it says so and offers the bot's chat.
-    sentTo: 'Sent {o} to {a}', ansUndo: 'Sending to {a} in {s} s', ansSending: 'Sending to {a}…', ansSent: 'Sent, waiting for {a}', ansWait: 'to update #{n}',
-    ansLate: 'Not handled yet', ansLateBy: 'by {a}', ansSentTip: 'Your choice “{o}” went to {a} at {w} as a handoff on #{n}. This stays until {a} changes the item.',
-    ansOpenChat: 'Open chat', ansAgain: 'Answer again', ansAgainTip: '{a} has not changed #{n} yet. Choose again to send another answer.', undoLate: 'Too late to undo: it is already on its way', ansNotNow: 'This question just changed. Nothing was sent', ansAlready: 'Already answered. Nothing more was sent', ansHeldTip: 'Your answer is on its way',
-    answerLabel: {sending: 'Sending your answer', sent: 'Answer sent, waiting for the bot', late: 'Answer not handled yet', failed: 'Answer not sent'},
-    ansMoved: '#{n} no longer waits for you: {s}', ansNewQ: '#{n} has a new question for you',
-    ansSay: {undo: 'Sending “{o}” to {a}. Undo is available for 5 seconds.', sending: 'Sending “{o}” to {a}.', sent: 'Sent “{o}” to {a}. Waiting for it to update number {n}.',
-      late: '{a} has not handled “{o}” after 3 minutes. Open its chat to check.', failed: 'Not sent: {r}. Choose again.'},
-    sendFailedWhy: 'Not sent: {r}. Try again, or answer it in Orca.', pickSendTip: 'Send “{o}” to {a} (5 s to undo)',
-    peekSessions: 'Chats and workers', peekNone: 'No chat or worker in the last 24 h', peekResolved: 'Failure history', peekWaits: 'Waits on', peekOpen: 'Open items', peekNoOpen: 'No open items', notRead: 'Not read', partOf: 'Too much for one view. Shown: {list}', notReadLine: 'Orca did not answer for this bot. What it has open is not known.', homeChat: 'Home chat',
-    tabBotsTip: '{n} bots working now', tabBotsNone: 'No bot is working now', tabWorkTip: '{n} open, {d} need you',
-    picked: 'Opened #{n} in Orca. “{o}” is copied: pick it there.', pickedNoCopy: 'Opened #{n} in Orca. Pick “{o}” there.',
-    pickedRow: 'Copied {o}. Pick it in the Orca window that just opened.', pickedRowNoCopy: 'Opened in Orca. Pick {o} there.', openFailed: 'Orca could not open it. Reload and try again.',
-    openedHere: 'Opened in this window', openedRemote: 'Opened on {w}, not in this window', chatFailed: 'The chat could not be opened. Reload to retry.',
-    noPromptsHere: 'Your prompts are shown for Claude Code bots only.',
-    macOnly: 'Bot Control works on macOS only.',
-    noBots: 'No bots yet. Make one in Orca, and it appears here.',
-    chatSaved: 'Saved map: the chat opens after the update', chatClosed: 'This chat is closed', chatNone: 'Chat not available',
-    selfOne: '{a} working', selfMany: '{n} bots busy in chat', selfTip: 'Working in their own chat, on no listed task: {l}. Press for details.',
-    waitChipTip: 'Waits on {b}{w}', untilWord: ' until {w}',
-    nothingOpen: 'Nothing open.', notAllRead: 'Not every bot could be read. What they have open is not known.', seeBots: 'See the bots ›', nothingHere: 'Nothing here.', showOpen: 'Show open',
-    showMore: 'Show more ({n} left)', newSince: 'New since you folded it',
-    // 0.6.1: what an open row shows and does.
-    askedBy: '{a} asked {b}', askedAt: '{w}', more: 'More', less: 'Less', noText: 'The message had no text.',
-    noTextYet: 'Its text comes with the next full read.',
-    noAnswer: 'Orca: {b} ended its turn without answering', stale: 'Stale', staleTip: 'Asked over 24 h ago and still open',
-    settledTitle: 'Settled elsewhere', settledItem: 'Settled in {a} #{n}', becameItem: 'Became {a} #{n}', askerClosed: "{a}'s #{n} it was for is closed",
-    settledReply: '{a} answered in another message', settledTip: 'No longer waits: {w}',
-    openChatOf: "Open {a}'s chat", openItemN: 'Open #{n}', openItemOf: 'Open {a} #{n}', openWorker: 'Open worker',
-    openedChat: "Opened {a}'s chat in this window", askedChat: "Asked Orca on this computer to open {a}'s Home chat", openedChatRemote: "Opened {a}'s chat on {w}, not in this window",
-    openedItem: 'Opened {a} #{n} in this window', openedPr: 'Opened {r} in your browser', noChat: '{a} has no open chat',
-    openedWorker: 'Opened worker in this window', openedWorkerRemote: 'Opened worker on {w}, not in this window', workerFailed: 'The worker could not be opened.',
-    // 0.15.7: what a press on a worker did. {t} its name in quotes, {f} its folder, {o} " on Desktop" or nothing.
-    workerChat: 'Opened {t}{o}', workerBehind: 'Opened the {f} folder{o}. {t} is in another tab there.',
-    workerFolder: 'Opened the {f} folder{o}. Look for {t} in its tabs.', workerAsked: 'Asked Orca{o} to open {t}. Not confirmed yet.',
-    workerItem: '{y}, so {a} #{n} opened instead', workerNone: '{y}, and it has no item to open.',
-    workerWhy: { closed: 'The tab of {t} is closed', gone: 'Orca no longer has the chat or folder of {t}', window: 'No Orca window could show {t}',
-      place: 'Orca cannot open the folder of {t} from here', unknown: 'Orca names no chat for {t}', failed: 'Orca could not open {t}' },
-    openWorkerTip: 'Open this worker in Orca',
-    whatNext: 'After', workersHead: 'Workers', timelineHead: 'Timeline',
-    runChat: 'its chat', runChat1: '1 Chat', runChatN: '{n} Chats', runWorkers: '{n} Workers', runWorker: '1 Worker', runningAlso: 'Working: {l}',
-    timelineTip: 'Messages: the last 7 days Orca kept. Workers and the item: as Orca keeps them. Earlier steps may exist without a record here.'
-  }
+  const STRINGS = L.bind({
+    "list": {"map": "work.list.map", "list": "work.list.list", "view": "work.list.view", "find": "work.list.find", "search": "work.list.search", "answer": "work.list.answer", "working": "work.list.working", "stuck": "work.list.stuck", "open": "work.list.open", "expand": "work.list.expand", "details": "work.list.details", "reply": "work.list.reply", "empty": "work.list.empty", "ungrouped": "work.list.ungrouped", "blocked": "work.list.blocked", "waiting": "work.list.waiting", "silent": "work.list.silent", "home": "work.list.home", "now": "work.list.now", "quiet": "work.list.quiet", "headings": ["work.list.headings.0", "work.list.headings.1", "work.list.headings.2", "work.list.headings.3", "work.list.headings.4", "work.list.headings.5"], "look": "work.list.look", "compact": "work.list.compact", "detailed": "work.list.detailed", "first": "work.list.first", "compactHelp": "work.list.compactHelp", "detailedHelp": "work.list.detailedHelp", "firstHelp": "work.list.firstHelp", "prompts": "work.list.prompts", "promptsUsage": "work.list.promptsUsage"},
+    "repeat": "work.repeat",
+    "created": {"a": "work.created.a", "none": "work.created.none"},
+    "start": {"a": "work.start.a", "aN": "work.start.aN", "none": "work.start.none", "noneN": "work.start.noneN"},
+    "handoffScope": {"a": "work.handoffScope.a", "none": "work.handoffScope.none"},
+    "handoffWorker": {"a": "work.handoffWorker.a", "none": "work.handoffWorker.none"},
+    "handoffBot": {"ab": "work.handoffBot.ab", "a": "work.handoffBot.a", "b": "work.handoffBot.b", "none": "work.handoffBot.none"},
+    "question": {"ab": "work.question.ab", "a": "work.question.a", "none": "work.question.none"},
+    "answer": {"ab": "work.answer.ab", "a": "work.answer.a", "b": "work.answer.b", "none": "work.answer.none"},
+    "report": {"one": "work.report.one", "many": "work.report.many"},
+    "reportOther": {"one": "work.reportOther.one", "many": "work.reportOther.many"},
+    "Completed": {"one": "work.Completed.one", "many": "work.Completed.many"},
+    "Failed": {"one": "work.Failed.one", "many": "work.Failed.many"},
+    "Stopped": {"one": "work.Stopped.one", "many": "work.Stopped.many"},
+    "Abandoned": {"one": "work.Abandoned.one", "many": "work.Abandoned.many"},
+    "Unconfirmed": {"one": "work.Unconfirmed.one", "many": "work.Unconfirmed.many"},
+    "Handed on": {"one": "work.Handed on.one", "many": "work.Handed on.many"},
+    "Resolved": {"one": "work.Resolved.one", "many": "work.Resolved.many"},
+    "wait": {"a": "work.wait.a", "none": "work.wait.none"},
+    "done": {"a": "work.done.a", "none": "work.done.none"},
+    "canceled": {"a": "work.canceled.a", "none": "work.canceled.none"},
+    "other": {"a": "work.other.a", "none": "work.other.none"},
+    "worker": "work.worker",
+    "agentTitle": "work.agentTitle",
+    "agentLine": "work.agentLine",
+    "agentRunning": "work.agentRunning",
+    "held": "work.held",
+    "heldShort": "work.wait.none",
+    "agentDetail": "work.agentDetail",
+    "workerTitle": "work.workerTitle",
+    "workerLine": "work.workerLine",
+    "workerLineNone": "work.workerLineNone",
+    "noBot": "work.noBot",
+    "noEvents": "work.noEvents",
+    "loadingEvents": "work.loadingEvents",
+    "storyTip": "work.storyTip",
+    "askOptions": "work.askOptions",
+    "askRecommended": "work.askRecommended",
+    "askMore": "work.askMore",
+    "moreButton": "work.moreButton",
+    "askNone": "work.askNone",
+    "askOutside": "work.askOutside",
+    "lockup": "work.lockup",
+    "versionTip": "work.versionTip",
+    "sections": {"needs": "work.sections.needs", "running": "work.sections.running", "waiting": "work.wait.none", "scheduled": "work.sections.scheduled", "idle": "work.sections.idle", "closed": "work.sections.closed", "loose": "work.sections.loose"},
+    "filters": {"open": "work.filters.open", "decisions": "work.filters.decisions", "attention": "work.filters.attention", "blocked": "work.filters.blocked", "running": "work.filters.running"},
+    "filterTip": {"open": "work.filterTip.open", "zero": "work.filterTip.zero", "some": "work.filterTip.some"},
+    "runChatOne": "work.runChatOne",
+    "runChatMany": "work.runChatMany",
+    "runTip": "work.runTip",
+    "runTipOne": "work.runTipOne",
+    "sharedWorker": "work.sharedWorker",
+    "sharedWorkerOne": "work.sharedWorkerOne",
+    "sharedTip": "work.sharedTip",
+    "openChat": "work.openChat",
+    "openPr": "work.openPr",
+    "openItem": "work.openItem",
+    "details": "work.details",
+    "openChatTip": "work.openChatTip",
+    "openPrTip": "work.openPrTip",
+    "openItemTip": "work.openItemTip",
+    "detailsTip": "work.detailsTip",
+    "recommended": "work.recommended",
+    "contextMore": "work.contextMore",
+    "contextLess": "work.contextLess",
+    "pickTip": "work.pickTip",
+    "send": "work.send",
+    "sendBtn": "work.sendBtn",
+    "cancel": "work.cancel",
+    "undo": "work.undo",
+    "sendFailed": "work.sendFailed",
+    "sentTo": "work.sentTo",
+    "ansUndo": "work.ansUndo",
+    "ansSending": "work.ansSending",
+    "ansSent": "work.ansSent",
+    "ansLate": "work.ansLate",
+    "ansSentTip": "work.ansSentTip",
+    "ansOpenChat": "work.openChat",
+    "ansAgain": "work.ansAgain",
+    "ansAgainTip": "work.ansAgainTip",
+    "undoLate": "work.undoLate",
+    "ansNotNow": "work.ansNotNow",
+    "ansAlready": "work.ansAlready",
+    "ansHeldTip": "work.ansHeldTip",
+    "answerLabel": {"sending": "work.answerLabel.sending", "sent": "work.answerLabel.sent", "late": "work.answerLabel.late", "failed": "work.answerLabel.failed"},
+    "ansMoved": "work.ansMoved",
+    "ansNewQ": "work.ansNewQ",
+    "ansSay": {"undo": "work.ansSay.undo", "sending": "work.ansSay.sending", "sent": "work.ansSay.sent", "late": "work.ansSay.late", "failed": "work.ansSay.failed"},
+    "sendFailedWhy": "work.sendFailedWhy",
+    "pickSendTip": "work.pickSendTip",
+    "peekSessions": "work.peekSessions",
+    "peekNone": "work.peekNone",
+    "peekResolved": "work.peekResolved",
+    "peekWaits": "work.peekWaits",
+    "peekOpen": "work.peekOpen",
+    "peekNoOpen": "work.peekNoOpen",
+    "notRead": "work.notRead",
+    "notReadLine": "work.notReadLine",
+    "homeChat": "work.homeChat",
+    "tabBotsTip": "work.tabBotsTip",
+    "tabBotsNone": "work.tabBotsNone",
+    "tabWorkTip": "work.tabWorkTip",
+    "picked": "work.picked",
+    "pickedNoCopy": "work.pickedNoCopy",
+    "pickedRow": "work.pickedRow",
+    "pickedRowNoCopy": "work.pickedRowNoCopy",
+    "openFailed": "work.openFailed",
+    "openedHere": "work.openedHere",
+    "openedRemote": "work.openedRemote",
+    "chatFailed": "work.chatFailed",
+    "noPromptsHere": "work.noPromptsHere",
+    "macOnly": "work.macOnly",
+    "noBots": "work.noBots",
+    "chatSaved": "work.chatSaved",
+    "chatClosed": "work.chatClosed",
+    "chatNone": "work.chatNone",
+    "selfOne": "work.selfOne",
+    "selfMany": "work.selfMany",
+    "selfTip": "work.selfTip",
+    "waitChipTip": "work.waitChipTip",
+    "untilWord": "work.untilWord",
+    "nothingOpen": "work.nothingOpen",
+    "notAllRead": "work.notAllRead",
+    "seeBots": "work.seeBots",
+    "nothingHere": "work.nothingHere",
+    "showOpen": "work.showOpen",
+    "showMore": "work.showMore",
+    "newSince": "work.newSince",
+    "askedBy": "work.askedBy",
+    "askedAt": "work.askedAt",
+    "more": "work.more",
+    "less": "work.less",
+    "noText": "work.noText",
+    "noTextYet": "work.noTextYet",
+    "noAnswer": "work.noAnswer",
+    "stale": "work.stale",
+    "staleTip": "work.staleTip",
+    "settledTitle": "work.settledTitle",
+    "settledItem": "work.settledItem",
+    "becameItem": "work.becameItem",
+    "askerClosed": "work.askerClosed",
+    "settledReply": "work.settledReply",
+    "settledTip": "work.settledTip",
+    "openChatOf": "work.openChatOf",
+    "openItemN": "work.openItemN",
+    "openItemOf": "work.openItemOf",
+    "openWorker": "work.openWorker",
+    "openedChat": "work.openedChat",
+    "askedChat": "work.askedChat",
+    "openedChatRemote": "work.openedChatRemote",
+    "openedItem": "work.openedItem",
+    "openedPr": "work.openedPr",
+    "noChat": "work.noChat",
+    "openedWorker": "work.openedWorker",
+    "openedWorkerRemote": "work.openedWorkerRemote",
+    "workerFailed": "work.workerFailed",
+    "workerItem": "work.workerItem",
+    "workerNone": "work.workerNone",
+    "workerWhy": {"closed": "work.workerWhy.closed", "gone": "work.workerWhy.gone", "window": "work.workerWhy.window", "place": "work.workerWhy.place", "unknown": "work.workerWhy.unknown", "failed": "work.workerWhy.failed"},
+    "openWorkerTip": "work.openWorkerTip",
+    "workersHead": "work.list.headings.3",
+    "timelineHead": "work.timelineHead",
+    "runChat": "work.runChat",
+    "runChat1": "work.runChat1",
+    "runChatN": "work.runChatN",
+    "runWorkers": "work.runWorkers",
+    "runWorker": "work.runWorker",
+    "runningAlso": "work.runningAlso",
+    "timelineTip": "work.timelineTip"
+  })
   const fill = (f, v) => f.replace(/\{(\w)\}/g, (_, k) => v[k] ?? '')
   // One step as a sentence: who did what (to whom). name turns a bot id into its display name.
   // bare: leave out the subject (the step before had the same one): "added scope ×4".
@@ -753,7 +866,7 @@
     if (set.one) return fill(n > 1 ? set.many : set.one, v)
     const plural = n > 1 && set.aN ? 'N' : ''
     let f = a && b && set.ab ? set.ab : a && set['a' + plural] ? set['a' + plural] : a && set.a ? set.a : b && set.b ? set.b : set['none' + plural] || set.none
-    if (bare && a && f.startsWith('{a} ')) f = f.slice(4)
+    if (L.lang === 'en' && bare && a && f.startsWith('{a} ')) f = f.slice(4)
     return fill(f, v)
   }
   // What the newest step said: its message subject, the worker's title, or the wait note.
@@ -814,7 +927,8 @@
       const check = settled.filter(r => CHECK.includes(r.status) && r.end && now - r.end < DAY)
       const resolved = ownRuns.filter(r => r.status === 'Resolved' || r.status === 'Handed on')
       const axes = new Set()
-      if (status === 'needs_you') axes.add('decision')
+      const later = laterOf(snap, i)
+      if (status === 'needs_you') axes.add(later ? 'putoff' : 'decision')
       if (check.length) axes.add('attention')
       if (running.length) axes.add('running')
       let wait = null
@@ -845,9 +959,9 @@
       const lastAt = ev.length ? ev[ev.length - 1].at : null
       tasks.push({key, item: 'i:' + bot + '#' + n, bot, number: n, title, status, state, axes: [...axes], rank: RANK[state],
         answer: status === 'needs_you' ? (snap && snap.answering && snap.answering[bot + '#' + n]) || null : null,
-        label: state === 'running' && allWait(running) ? STRINGS.held : state === 'attention' ? (check.length === 1 ? check[0].status : 'Needs check') : state === 'running' && !running.length ? STRINGS.agentRunning :
-          (state === 'decision' && STRINGS.answerLabel[(snap && snap.answering && snap.answering[bot + '#' + n]) || '']) || (state === 'open' && status !== 'in_progress' && ownName(status)) || STATE_LABEL[state], agent: agentHere,
-        needsYou: axes.has('decision'), ...(x.unsure ? {unsure: true} : {}), question: question || '', token: token || null, options: Array.isArray(x.options) ? x.options : [], chat: x.chat || null,
+        label: state === 'running' && allWait(running) ? STRINGS.held : state === 'attention' ? (check.length === 1 ? L.status(check[0].status) : STATE_LABEL.attention) : state === 'running' && !running.length ? STRINGS.agentRunning :
+          (state === 'decision' && STRINGS.answerLabel[(snap && snap.answering && snap.answering[bot + '#' + n]) || '']) || (state === 'open' && status !== 'in_progress' && L.status(ownName(status))) || STATE_LABEL[state], agent: agentHere,
+        needsYou: axes.has('decision'), ...(later ? {putOff: later} : {}), ...(status === 'needs_you' ? {asked: num(x.askedAt) || null, changed: num(x.updatedAt) || null} : {}), ...(x.unsure ? {unsure: true} : {}), ...(x.outside ? {outside:true} : {}), question: question || '', token: token || null, options: Array.isArray(x.options) ? x.options : [], chat: x.chat || null,
         context: String(x.context || ''), prs: Array.isArray(x.prs) ? x.prs : [],
         note: x.note || '', since: num(x.waitAt) || null, wakesAt: Math.max(num(x.snoozedUntil), num(x.wakesAt)) || null, request: x.request || null,
         chip: wait && state !== 'running' && state !== 'decision' && state !== 'attention' ? waitChip(x.note, Math.max(num(x.snoozedUntil), num(x.wakesAt)) || null, x.request && x.request.peer, snap && snap.meta, snap && snap.ownerName) : null,
@@ -861,7 +975,7 @@
     // A bot shows once: no row of its own when a task row already shows it running.
     const taskBots = new Set(tasks.filter(t => t.axes.includes('running')).map(t => t.bot))
     out.loose = {
-      running: out.running.filter(r => !taskBots.has(r.bot)).map(r => ({key: 'run:' + r.bot, bot: r.bot, title: r.known ? r.title : STRINGS.agentRunning, wait: r.wait})),
+      running: out.running.filter(r => !taskBots.has(r.bot)).map(r => ({key: 'run:' + r.bot, bot: r.bot, title: r.known ? r.title : STRINGS.agentRunning, own:!r.known, wait: r.wait})),
       workers: ((snap && snap.unlinked) || []).map(([id, bot, at, wait]) => ({key: 'u:' + id, id, bot, at, wait: waitSince(wait)})),
       requests: out.replies.filter(r => r.observed)
     }
@@ -871,10 +985,10 @@
     // 0.6.0: a bot working in its own chat on no listed task is not a work row ("Ops is working in
     // its own chat / No task is linked" said nothing). It is a small indicator in the header instead
     // (selfRunning). A bot running a worker whose task is not listed keeps its row: that is work.
-    out.selfRunning = out.loose.running.filter(r => r.title === STRINGS.agentRunning).map(r => r.bot)
+    out.selfRunning = out.loose.running.filter(r => r.own).map(r => r.bot)
     out.runningRows = [
-      ...out.loose.running.filter(r => r.title !== STRINGS.agentRunning).map(r => ({key: r.key, kind: 'agent', bot: r.bot, title: r.title, wait: r.wait, state: 'running', axes: ['running'], rank: RANK.running})),
-      ...out.loose.workers.map(w => ({key: w.key, kind: 'worker', bot: w.bot || null, id: w.id, title: 'Worker ' + w.id, at: w.at || null, wait: w.wait,
+      ...out.loose.running.filter(r => !r.own).map(r => ({key: r.key, kind: 'agent', bot: r.bot, title: r.title, wait: r.wait, state: 'running', axes: ['running'], rank: RANK.running})),
+      ...out.loose.workers.map(w => ({key: w.key, kind: 'worker', bot: w.bot || null, id: w.id, title: L.t('work.workerTitle',{i:w.id}), at: w.at || null, wait: w.wait,
         state: 'running', axes: ['running'], rank: RANK.running}))]
     // Who the Work tab shows running: the bots of its running rows and of the header indicator. The
     // Bots tab marks the same bots (byBot[].running); a test derives both from one state.
@@ -992,30 +1106,40 @@
     out.managers = managers
     out.projects = projects
     out.totalDecisions = out.taskCounts.decisions
+    out.putOff.sort((a, b) => a.until - b.until)
     out.totalHanded = tasks.filter(t => t.answer === 'sent').length
     return out
   }
 
   // A decision's question as asked: numbered prompts with "- option" lines under them, the
   // "(recommended)" mark kept apart. Used when Orca gave only the question text.
-  function parseOptions(text) {
+  // Every step takes time in proportion to the line's length, however many spaces it holds: no pattern here may try a run of
+  // spaces from each of its places.
+  const LINE_HEAD = /^\s*(?:(\d+)[.)]|[-•])\s/, MARKED = /\((?:recommended|추천)\)$/i
+  function headOf(line) {
+    const m = LINE_HEAD.exec(line), rest = m ? line.slice(m[0].length) : ''
+    // The words may hold no other kind of line end; of spaces alone the last one counts as the words.
+    if (!rest || /[\r\u2028\u2029]/.test(rest.trimStart() || rest.at(-1))) return null
+    return {numbered: !!m[1], body: rest.trim()}
+  }
+  function parseOptions(text, limit = 8) {
     // 0.6.0: a bullet list is options only under a question: a numbered prompt, or a line ending
     // in "?". Bullets before any question are the context ("- Boats: …"), not choices. With no
     // question line at all, the last bullet list is taken.
     const out = []
     let cur = null, loose = null
     for (const line of String(text || '').split('\n')) {
-      const p = /^\s*(\d+)[.)]\s+(.+)$/.exec(line), o = /^\s*[-•]\s+(.+)$/.exec(line), q = !p && !o && /\?\s*$/.test(line)
-      if (p || q) { cur = {prompt: (p ? p[2] : line).trim(), options: [], recommended: null}; out.push(cur); loose = null }
+      const h = headOf(line), p = h?.numbered, o = h && !p, q = !h && line.trimEnd().endsWith('?')
+      if (p || q) { cur = {prompt: p ? h.body : line.trim(), options: [], recommended: null}; out.push(cur); loose = null }
       else if (o) {
         const into = cur || (loose ||= {prompt: '', options: [], recommended: null})
-        const rec = /\s*\((?:recommended|추천)\)\s*$/i.test(o[1])
+        const rec = MARKED.test(h.body)
         if (rec) into.recommended = into.options.length
-        into.options.push(o[1].replace(/\s*\((?:recommended|추천)\)\s*$/i, '').trim())
+        into.options.push(h.body.replace(MARKED, '').trimEnd())
       } else if (line.trim()) { if (cur && cur.options.length) cur = null; if (!cur) loose = null }
     }
     if (!out.some(x => x.options.length) && loose) out.push(loose)
-    return out.filter(q => q.options.length).slice(0, 8).map(q => ({...q, options: q.options.slice(0, 8)}))
+    return out.filter(q => q.options.length).slice(0, limit).map(q => ({...q, options: q.options.slice(0, limit)}))
   }
 
   // What a waiting row waits on, and until when, as one short chip ("Tugboat · 12-18 10:30"), read from
@@ -1064,6 +1188,7 @@
   // What a decision asks, for its row: the question as written (its first prompt when it lists
   // several), that prompt's options with the recommended one marked, and how many more prompts.
   function ask(t) {
+    if (t?.outside) return {outside:true, text:STRINGS.askOutside, context:'', options:[], more:0, empty:false}
     const text = String((t && t.question) || '').trim(), opts = (t && Array.isArray(t.options) ? t.options : []).filter(q => q && Array.isArray(q.options))
     const first = opts[0] || null
     const plain = text.split('\n').map(l => l.trim()).filter(l => l && !/^[-•]\s+/.test(l)).map(l => l.replace(/^\d+[.)]\s+/, ''))
@@ -1083,7 +1208,7 @@
       (a.more ? ' · ' + fill(STRINGS.askMore, {n: a.more}) : '')
   }
 
-  // Usage by agent, one row per bot. When `meta` (schema 2 bot.id registry) is provided, rows are
+  // Usage by bot, one row per bot. When `meta` (schema 2 bot.id registry) is provided, rows are
   // keyed by bot.id (so two bots with like names never merge); a name, or an older name (aliases), finds its bot.
   function resolveUsageBot(raw, meta) {
     if (!raw) return null
@@ -1102,17 +1227,26 @@
   }
   function usageAgents(agents, meta) {
     const add4 = (a, b) => (a || [0, 0, 0, 0]).map((v, i) => v + ((b && b[i]) || 0))
+    const cloneMap = obj => {
+      const res = {}
+      for (const [k, u] of Object.entries(obj || {})) res[k] = { today: add4(null, u && u.today), week: add4(null, u && u.week) }
+      return res
+    }
     const out = new Map()
     for (const a of Array.isArray(agents) ? agents : []) {
       if (!a || typeof a !== 'object') continue
       const bot = a.bot ? resolveUsageBot(a.bot, meta) : null, k = bot || ''
       const had = out.get(k)
-      if (!had) { out.set(k, {...a, bot, models: {...(a.models || {})}}); continue }
+      if (!had) { out.set(k, { ...a, bot, models: cloneMap(a.models), byAgent: cloneMap(a.byAgent) }); continue }
       had.today = add4(had.today, a.today); had.week = add4(had.week, a.week)
       had.chat = (had.chat || 0) + (a.chat || 0); had.worker = (had.worker || 0) + (a.worker || 0)
       for (const [m, u] of Object.entries(a.models || {})) {
         const h = had.models[m]
-        had.models[m] = h ? {today: add4(h.today, u && u.today), week: add4(h.week, u && u.week)} : u
+        had.models[m] = h ? { today: add4(h.today, u && u.today), week: add4(h.week, u && u.week) } : { today: add4(null, u && u.today), week: add4(null, u && u.week) }
+      }
+      for (const [ag, u] of Object.entries(a.byAgent || {})) {
+        const h = had.byAgent[ag]
+        had.byAgent[ag] = h ? { today: add4(h.today, u && u.today), week: add4(h.week, u && u.week) } : { today: add4(null, u && u.today), week: add4(null, u && u.week) }
       }
     }
     return [...out.values()]
@@ -1246,7 +1380,7 @@
   }
   // What is saved: no chat tokens, no live state, plus where it came from and when.
   function forSaving(s, now = Date.now()) {
-    const {source, live, lastError, busy, busyChats, inbox, ...rest} = s
+    const {source, live, lastError, busy, busyChats, inbox, lastSaid, ...rest} = s
     return fitSaved({...rest, home: {}, chats: Object.fromEntries(Object.entries(rest.chats || {}).map(([b, l]) => [b, l.map(c => [null, c[1], c[2], c[3] || 0])])),
       items: (rest.items || []).map(i => [...i.slice(0, 5), null, ...i.slice(6)]), savedSource: source?.name || null, savedAt: now, v: 6}, now)
   }
@@ -1255,21 +1389,21 @@
   // c: the worker's credit ({used, limit, start, resetsAt, calls}, src/usage.mjs) or null (no OpenCode:
   // no bar). Filled by what is used; Low and Out by what is left, as the rate limits (20 % and 5 %).
   // Dollars are OpenCode's list-price estimate, so the amount says "est." and the hover says why.
-  const money = v => '$' + (v >= 100 ? Math.round(v).toLocaleString('en-US') : (Math.round(v * 100) / 100).toFixed(2))
+  const money = v => L.number(v, {style:'currency',currency:'USD',minimumFractionDigits:v>=100?0:2,maximumFractionDigits:v>=100?0:2})
   function creditView(c, tz = timeZone()) {
     if (!c || typeof c !== 'object' || !Number.isFinite(c.used) || !(c.limit > 0)) return null
     const used = Math.max(0, c.used), fill = Math.max(0, Math.min(100, used / c.limit * 100))
     const left = Math.max(0, Math.min(100, Math.round(100 - used / c.limit * 100)))
     const cls = left <= 5 ? 'out' : left <= 20 ? 'low' : ''
-    const reset = Number.isFinite(c.resetsAt) ? 'expires ' + formatMonthDayTime(c.resetsAt, tz) : ''
-    const since = Number.isFinite(c.start) ? formatMonthDayTime(c.start, tz) + ' ' + tzLabel(c.start, tz) : 'the period started'
+    const at = Number.isFinite(c.resetsAt) ? formatMonthDayTime(c.resetsAt, tz) : ''
+    const reset = at ? L.t('credit.reset',{at}) : ''
+    const since = Number.isFinite(c.start) ? formatMonthDayTime(c.start, tz) + ' ' + tzLabel(c.start, tz) : L.t('credit.start')
+    const amounts = {used:money(used), limit:money(c.limit)}
+    const renew = at ? L.t('credit.expires',{at:at+' '+tzLabel(c.resetsAt,tz),limit:amounts.limit}) : L.t('credit.refill',{limit:amounts.limit})
     return {
-      name: 'API credit · Monthly', amount: money(used) + ' / ' + money(c.limit) + ' est.', fill, left, cls,
-      word: cls === 'out' ? 'Out' : cls === 'low' ? 'Low' : '', reset, since,
-      tip: 'API credit: ' + money(used) + ' of ' + money(c.limit) + ' used since ' + since + ' (' + left + '% left). An estimate at list price: ' +
-        'what OpenCode logged for its anthropic provider, not the amount billed. ' +
-        (reset ? 'Expires ' + formatMonthDayTime(c.resetsAt, tz) + ' ' + tzLabel(c.resetsAt, tz) + ', then a new ' + money(c.limit) + ' starts for the next month' : 'Refills to ' + money(c.limit) + ' monthly') +
-        '; unused credit does not carry over.'
+      name:L.t('credit.name'), amount:L.t('credit.amount',amounts), fill, left, cls,
+      word:cls ? L.t('credit.'+cls) : '', reset, since,
+      tip:L.t('credit.tip',{...amounts,since,left:L.number(left/100,{style:'percent'}),renew})
     }
   }
 
@@ -1324,5 +1458,5 @@
     return {bots, steps, edges}
   }
 
-  root.BotState = {SCHEMA, OWNER_NAME_MAX, normalizeOwnerName, setOwnerName, getOwnerName, ownerText, safePlaceName, isOwnerMention, timeZone, setTimeZone, setClock, systemTimeZone, tzLabel, tzParts, zonedTimeMs, dayStart, addMonthsInTz, formatTz, formatTime, formatDateTime, formatMonthDay, formatMonthDayTime, formatMd, formatMdShort, formatHm, formatHour, formatMdHm, formatDayLabel, formatChipTime, PROJECTS, PROJECT_META, PROJECT_GROUPS, useLayout, projectOf, resolveWorker, resolvedSummary, workerWords, countLive, creditView, activeWorkTasks, workTrace, SAVE_MAX, byteLength, fitSaved, forSaving, mapEdges, TRACE_TAU, TRACE_MIN, traceDecay, setTraces, traceWidth, cometStyle, COMET_HEAD, usageAgents, groupOf, workSentence, deriveState, ask, askLine, waitChip, groups, GROUPS, variant, classifyWait, workerTime, parseOptions, story, phrase, gist, fill, CLOSED, STRINGS, PRIORITY, BLOCKED, DAY, LONG, RANK, STATE_LABEL, EVENT_LABEL}
+  root.BotState = {i18n:L, maskWords, unclearDecision, SCHEMA, OWNER_NAME_MAX, normalizeOwnerName, setOwnerName, getOwnerName, ownerText, safePlaceName, isOwnerMention, timeZone, setTimeZone, setClock, systemTimeZone, tzLabel, tzParts, zonedTimeMs, dayStart, addMonthsInTz, formatTz, formatTime, formatDateTime, formatMonthDay, formatMonthDayTime, formatMd, formatMdShort, formatHm, formatHour, formatMdHm, formatDayLabel, formatChipTime, PROJECTS, PROJECT_META, PROJECT_GROUPS, useLayout, projectOf, resolveWorker, resolvedSummary, workerWords, countLive, creditView, activeWorkTasks, workTrace, SAVE_MAX, byteLength, fitSaved, forSaving, mapEdges, TRACE_TAU, TRACE_MIN, traceDecay, setTraces, traceWidth, cometStyle, COMET_HEAD, usageAgents, groupOf, workSentence, deriveState, stillPutOff, ask, askLine, waitChip, groups, GROUPS, variant, classifyWait, workerTime, parseOptions, story, phrase, gist, fill, CLOSED, STRINGS, PRIORITY, BLOCKED, DAY, LONG, RANK, STATE_LABEL, EVENT_LABEL}
 })(typeof globalThis !== 'undefined' ? globalThis : this)

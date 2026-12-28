@@ -12,17 +12,22 @@ import { createBotNames, createMarks, createQuick, ALL_FILES } from './quick.mjs
 import { buildRemainingUsage, createUsage, dropUsageCache, formatUsageCacheAge, loadUsageCache, REMAINING_USAGE_FILE, saveUsageCache, writeRemainingUsage } from './usage.mjs'
 import { readAgyQuotas } from './usage-agy.mjs'
 import { createAccounts } from './usage-accounts.mjs'
+import { normalizeAgentKey } from './usage-agents.mjs'
 import { createAgyPlan } from './usage-agy-plan.mjs'
 import { createPromptGate, createPrompts } from './prompts.mjs'
 import { createChanges } from './changes.mjs'
 import { DAY, SHORT, text, timestamp, utc, lately } from './words.mjs'
-import { addRemoteOwners, ASK_DAYS, BODY, conversations, itemCard, mergeMessage, mergeMessages, openAsks, ownerOf, payload, threads, withoutHost, withRequests } from './mail.mjs'
+import { addRemoteOwners, ASK_DAYS, BODY, conversations, itemCard, mergeMessage, mergeMessages, openAsks, ownerOf, payload, senderOf, threads, withoutHost, withRequests } from './mail.mjs'
 import { fitAnswer } from './fit.mjs'
 import { fromFile, fromSaved, itemExtra, itemRow, shown, statusName, unknownStatus, waitAlert } from './items.mjs'
 import { chainEdges, CHECK, DB_STATE, LINK_STATE, RESULT, siblingsOf, TERMINAL } from './worker-rows.mjs'
 import { createPeers } from './peers.mjs'
 import { createReads, pages } from './reads.mjs'
 import { createSaver, warnOnce } from './saver.mjs'
+import { createOutside, needsLimits } from './outside.mjs'
+import { createPutOff } from './put-off.mjs'
+import { installGuide } from './guide.mjs'
+import { layoutPreferences } from './layout-prefs.mjs'
 import { createPrefs } from './prefs.mjs'
 import './layout.js'
 import { createLayoutFile, LAYOUT_NAME } from './layout-file.mjs'
@@ -31,6 +36,7 @@ import { createWebSide, sharedHomeRank, webDeps, WEB_ADDRESS_MS, WEB_KEEP_MS } f
 export { webDeps, WEB_ADDRESS_MS, WEB_KEEP_MS }
 import { chatSession, createTabReader, createWorkerOpener, validSession } from './worker-open.mjs'
 import './state.js'
+import {reasonKey} from './usage-agents.mjs'
 const { classifyBots, EMPTY, view: viewOf } = globalThis.BotLayout, NO_LAYOUT = { read: () => ({ layout: EMPTY, view: viewOf(EMPTY), art: {}, problem: '' }) }
 const { resolveWorker, ownerText, normalizeOwnerName, safePlaceName, formatMonthDayTime, tzLabel } = globalThis.BotState
 const { hasPrompts, withoutPrompts } = globalThis.BotPrefs
@@ -99,7 +105,8 @@ export const validEnvironment = v => typeof v === 'string' && /^[A-Za-z0-9][\w .
 export const environmentArgs = env => env ? ['--environment', env] : []
 
 // A failed CLI call, with what is safe to log and show: the command name (first words only,
-// never ids), exit code, Orca's error code and the first 300 characters of its message.
+// never ids), exit code, Orca's error code and the first 300 characters of its message. An answer that is no JSON may hold
+// anybody's words, and Node's own "Command failed: …" repeats the whole command, an answer's text too: neither is ever quoted.
 export class CliError extends Error {
   constructor(detail) { super('Orca command failed'); this.name = 'CliError'; this.detail = detail }
 }
@@ -107,7 +114,7 @@ const words = args => args.filter(a => /^[a-z][a-z-]*$/.test(a)).slice(0, 3).joi
 export function failure(args, err) {
   let reply = null
   try { reply = JSON.parse(String(err?.stdout || '')) } catch {}
-  const raw = reply?.error?.message || String(err?.stderr || '') || err?.message || ''
+  const own = String(err?.message || ''), raw = reply?.error?.message || String(err?.stderr || '') || (/^Command failed/.test(own) ? '' : own)
   return {
     command: words(args),
     exit: typeof err?.code === 'number' ? err.code : null,
@@ -143,7 +150,7 @@ async function cli(args, signal, environment = '') {
     throw new CliError({ ...failure(args, err), ...(missing ? { missing } : {}) })
   }
   let reply
-  try { reply = JSON.parse(stdout) } catch (err) { throw new CliError(failure(args, {stderr: 'Not JSON: ' + stdout.slice(0, 200)})) }
+  try { reply = JSON.parse(stdout) } catch { throw new CliError(failure(args, {stderr: `Not JSON (${stdout.length} characters)`})) }
   if (!reply.ok) throw new CliError(failure(args, {stdout}))
   return reply.result
 }
@@ -222,6 +229,28 @@ export function workerActivity(w, activity, sessionActivity) {
   return (ws && activity?.get(ws)) || 0
 }
 
+// Only the bounded list travels. Keep the Home chat, known activity and direct chats
+// ahead of idle automation runs. Report any omission, without sending extra routes.
+function chatRows(list, panes, items, busyChats) {
+  const working = new Set([...panes.filter(p => p[2]).map(p => p[4]), ...Object.values(busyChats || {}).flat()])
+  const linked = new Set(items.filter(i => i[2] === 'in_progress' || i[2] === 'needs_you').map(i => i[5]))
+  const rank = c => c[2] ? 0 : working.has(c[0]) ? 1 : linked.has(c[0]) ? 2 : c[4] ? 4 : 3
+  const chatSummary = {}
+  const chats = Object.fromEntries(Object.entries(list).map(([bot, rows]) => {
+    const shown = rows.sort((a,b) => rank(a) - rank(b) || b[3] - a[3]).slice(0,16)
+    const automated = shown.flatMap((row, i) => row[4] ? [i] : [])
+    if (automated.length || rows.length > shown.length) chatSummary[bot] = { total: rows.length, automated }
+    return [bot, shown.map(row => row.slice(0,4))]
+  }))
+  return { chats, chatSummary }
+}
+function chatRow(token, c) {
+  const home = !!c.home && (!c.homeOf || c.homeOf === 'owner')
+  const automatic = !home && ['source','origin','kind','trigger'].some(k => /automation|cron|schedul/i.test(c[k] || ''))
+  const title = text(c.title || '').trim()
+  return [token, home ? 'Home' : title.slice(0,80) || 'Untitled chat', home, Number(c.lastActivityAt) || 0, automatic]
+}
+
 // 0.15.5: a pane row is [bot, pane, working, title, chat]. chat: the panel's token of the chat that runs in it, by the
 // session Orca names. Orca gives no pane titles any more, so without it the panel took every working pane for Home's.
 // Rows come with the session's id in that place; it never stays: a session with no listed chat has no fifth value.
@@ -244,7 +273,7 @@ export const SHOW_MAX = 30
 // The panel asks every 12 s while things move. A read used to take longer than half of that, so every second question read again; now
 // that a read is short, this keeps it so instead of doubling the reads.
 // What a quick read can change for the panel.
-const QUICK_KEYS = ['unread', 'items', 'workers', 'unlinked', 'flows', 'home', 'chats', 'warnings']
+const QUICK_KEYS = ['unread', 'items', 'workers', 'unlinked', 'flows', 'home', 'chats', 'chatSummary', 'warnings']
 const READ_GAP_MS = 15000, PEER_LATER_MS = 15000
 // 0.6.2 / 0.9.9: ONE resolver for a worker's outcome lives in src/state.js (BotState.resolveWorker)
 // and is re-exported here so full reads, live changes, Work rows, cards, group chips and timelines
@@ -276,28 +305,45 @@ export const defaultOpener = {
 export function readDispatchStarters(dir = ORCA_DIR, open = null) {
   const byBotId = new Map(), byCreator = new Map(), byRun = new Map()
   if (!open || !dir) return { byBotId, byCreator, byRun }
-  let w, o
+  const conflicts = new Set()
+  let w, o, workFailed = false, creatorFailed = false
+  function record(map, id, owner) {
+    if (map.has(id) && map.get(id) !== owner) conflicts.add(id)
+    map.set(id, owner)
+  }
   try {
     const wp = join(dir, 'bot-work.sqlite')
     if (existsSync(wp)) {
       w = open(wp)
-      for (const r of w.prepare('SELECT bot_id, dispatch_id FROM bot_work WHERE dispatch_id IS NOT NULL').all() || [])
-        byBotId.set(String(r.dispatch_id), String(r.bot_id))
-    }
-  } catch {} finally { try { w?.close() } catch {} }
+      // Keep history only until an open record for this dispatch is known.
+      // A handoff must be independent of SQLite row order.
+      const current = new Set()
+      for (const r of w.prepare('SELECT bot_id, dispatch_id, closed_at IS NULL AS is_open FROM bot_work WHERE dispatch_id IS NOT NULL').all() || []) {
+        const id = String(r.dispatch_id)
+        if (current.has(id)) {
+          if (!r.is_open) continue
+        } else if (r.is_open) {
+          current.add(id)
+          byBotId.delete(id)
+          conflicts.delete(id)
+        }
+        record(byBotId, id, String(r.bot_id))
+      }
+    } else workFailed = true
+  } catch { workFailed = true } finally { try { w?.close() } catch {} }
   try {
     const op = join(dir, 'orchestration.db')
     if (existsSync(op)) {
       o = open(op)
       for (const r of o.prepare('SELECT id, creator_orca_session_id FROM dispatch_contexts WHERE creator_orca_session_id IS NOT NULL').all() || [])
-        byCreator.set(String(r.id), String(r.creator_orca_session_id))
+        if (!byBotId.has(String(r.id))) record(byCreator, String(r.id), String(r.creator_orca_session_id))
       try {
         for (const r of o.prepare('SELECT id, coordinator_orca_session_id FROM runs WHERE coordinator_orca_session_id IS NOT NULL').all() || [])
           byRun.set(String(r.id), String(r.coordinator_orca_session_id))
       } catch {}
-    }
-  } catch {} finally { try { o?.close() } catch {} }
-  return { byBotId, byCreator, byRun }
+    } else creatorFailed = true
+  } catch { creatorFailed = true } finally { try { o?.close() } catch {} }
+  return { byBotId, byCreator, byRun, conflicts, workFailed, creatorFailed }
 }
 // cache: {load() -> {id: info} | null, save({id: info})}, where the worker-show answers are kept
 // between worker runs (the plugin's own storage); none in tests unless given.
@@ -330,7 +376,13 @@ export function createChatTokens(make = randomUUID) {
     get size() { return known.size }
   }
 }
-export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {opener=defaultOpener, cache=null, runInEnv=null, prompts=null, dispatchStarters=null, botHomes=null, ownerName=()=>'', watched=()=>true, workerTab=null, openLog=()=>{}, openWait=undefined, changes=()=>null, botNames=()=>null, heard=()=>{}, readDone=()=>{}, others=()=>true, notes=()=>[], savedMap=async()=>null, log=()=>{}, leaveMs=5000}={}) {
+// A preview stays with a chat target in memory. Shared snapshots, live posts and storage never carry it.
+function preview(value) {
+  return typeof value === 'string' ? Array.from(text(value.split(/[\r\n\u2028\u2029]/,1)[0])).slice(0,160).join('') : ''
+}
+export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {opener=defaultOpener, cache=null, runInEnv=null, prompts=null, dispatchStarters=null, botHomes=null, ownerName=()=>'', watched=()=>true, workerTab=null, openLog=()=>{}, openWait=undefined, changes=()=>null, botNames=()=>null, heard=()=>{}, readDone=()=>{}, others=()=>true, notes=()=>[], savedMap=async()=>null, log=()=>{}, leaveMs=5000,quietMinutes=()=>30,structured=false}={}) {
+  // Standalone service consumers before 1.2 expect English lines. Frames always receive parameters.
+  const warning=(key,values={})=>structured?{key,...values}:globalThis.BotState.i18n.t('warning.'+key,values)
   let homeWorkspaces = new Map(), localKeysNow = new Set()
   // 0.16.0: the bots of another Orca answer in their own time; their answer brings a new snapshot, if it says something new.
   const peers = runInEnv && createPeers({ run: runInEnv, environments: signal => savedEnvironments(runInEnv, signal), ok: { bot: validBotName, chat: validChat, arg: b => botArg(b.id, b.name) }, isSelf: b => localKeysNow.has(botKeyOf(b)), windowMs: INBOX_WINDOW, at: rowAt, clock,
@@ -430,8 +482,10 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
   const orcaName=bot=>orcaNames.get(bot)||botMeta.get(bot)?.name||bot
   const cliBotOf=bot=>botArg(orcaBotIds.get(bot),orcaName(bot))
   let botIds=new Map(), chatBots=new Map(), routesByChat=new Map(), chatInfo=new Map(), itemsByUid=new Map(), waitingByUid=new Map(), busy=null
-  let dispatchLinks=new Map(),chainNext=new Map(),knownStatus=new Map(),itemStatusByKey=new Map(),itemLinksByKey=new Map(),dispatchInfoMap=new Map()
+  let uncertainActivity = new Set()
+  let dispatchLinks=new Map(),chainNext=new Map(),knownStatus=new Map(),itemStatusByKey=new Map(),itemLinksByKey=new Map(),dispatchInfoMap=new Map(),runningAgents={}
   const workChats=new Map()
+  let disputedChats = new Set(), busyConflict = false
 
   const buildBotLookup = (metaObj, extraNames = null) => {
     const nameToKey = new Map()
@@ -473,7 +527,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     for (const m of list) {
       const p = payload(m), at = timestamp(m.created_at)
       if (!at) continue
-      const from = resolveBot(p.botRequest?.from) || resolveBot(p.botAnswer?.from) || ownerOf(map, m.from_handle)
+      const from = senderOf(m, resolveBot(p.botRequest?.from) ? p.botRequest.from : p.botAnswer?.from, map, resolveBot)
       const to = ownerOf(map, m.to_handle)
       if (from === rk || to === rk) if (at > best) best = at
     }
@@ -497,9 +551,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
         seenRemoteKey.add(k)
         seenRemoteName.add(cb.name.toLowerCase())
         const srv = (validBotId(cb.id) && serverById.get(cb.id)) || serverByName.get(cb.name.toLowerCase()) || null
-        const where = typeof client?.name === 'string' && client.name.trim()
-          ? safePlaceName(client.name, 'the other Orca')
-          : 'the other Orca'
+        const where = safePlaceName(client?.name, '')
         remoteSpecs.push({ id: k, name: cb.name, realId: validBotId(cb.id) ? cb.id : (validBotId(srv?.id) ? srv.id : null), where, remote: true })
       }
     }
@@ -511,7 +563,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       if (seenRemoteKey.has(k)) continue
       seenRemoteKey.add(k)
       seenRemoteName.add(low)
-      remoteSpecs.push({ id: k, name, realId, where: 'the other Orca', remote: true })
+      remoteSpecs.push({ id: k, name, realId, where: '', remote: true })
     }
     return remoteSpecs
   }
@@ -549,9 +601,10 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
         chatOwners.set('orca_session_id:' + c.id, spec.id)
         if (c.closed) continue
         const target = { bot: spec.id, id: c.id, env }, token = tokens.of(target)
-        nextTargets.set(token, target); tokenOf.set(c.id, token)
-        if (c.home) home[spec.id] = token
-        ;(chatList[spec.id] ||= []).push([token, c.home ? 'Home' : text(c.title || '').slice(0, 80) || 'Untitled chat', !!c.home, Number(c.lastActivityAt) || 0])
+        nextTargets.set(token, { ...target, preview: preview(c.lastSaid) }); tokenOf.set(c.id, token)
+        const row = chatRow(token, c)
+        if (row[2]) home[spec.id] = token
+        ;(chatList[spec.id] ||= []).push(row)
       }
       panes.push(...linkPanes(heard.agents.filter(a => typeof a.paneKey === 'string' && a.paneKey.length < 300)
         .map(a => [spec.id, a.paneKey, a.state === 'working', text(a.title || '').slice(0, 80), a.orcaSessionId]), tokenOf))
@@ -565,14 +618,14 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       if (remoteOnline.has(spec.id)) continue
       let seenAt = remoteLastSeen(spec.id, allMessages, owners, resolveBot)
       for (const f of flowsOut) if ((f.a === spec.id || f.b === spec.id) && f.time > (seenAt || 0)) seenAt = f.time
-      ;(remoteBots ||= {})[spec.id] = { where: safePlaceName(spec.where, 'the other Orca'), lastSeen: seenAt, ...(others() ? {} : { unasked: true }) }
+      ;(remoteBots ||= {})[spec.id] = { where: safePlaceName(spec.where, structured ? '' : 'the other Orca'), lastSeen: seenAt, ...(others() ? {} : { unasked: true }) }
     }
     return remoteBots
   }
   // 2) Items: map local chats, item rows, dispatch links (with starter attribution), waiting notes and alerts.
   // The lines of notes() in the last answer, as they are now. Gives all lines when that changed something, else null.
   function renote() {
-    const lines=notes();if(!last||!noted||lines.join('\n')===noted.lines.join('\n'))return null
+    const lines=notes();if(!last||!noted||JSON.stringify(lines)===JSON.stringify(noted.lines))return null
     const warnings=[...last.warnings];warnings.splice(noted.at,noted.lines.length,...lines);noted={at:noted.at,lines};last={...last,warnings};return warnings
   }
   function collectItemLinks({ tokens, byBot, index0, chatOwners, nextBotIds, metaObj, now, nextChatBots, nextRoutes, nextChatInfo, nextTargets, home, chatList, nextItemStatus, nextItemLinks, nextItems, nextWaiting, cards, links, waiting, warnings, items }) {
@@ -593,9 +646,10 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
         const token = tokens.of({ bot, id })
         routes.set(id, token)
         nextRoutes.set(id, token)
-        nextTargets.set(token, { bot, id })
-        if (c.home) home[bot] = token
-        ;(chatList[bot] ||= []).push([token, c.home ? 'Home' : text(c.title || '').slice(0, 80) || 'Untitled chat', !!c.home, Number(c.lastActivityAt) || 0])
+        nextTargets.set(token, { bot, id, preview:c.preview })
+        const row = chatRow(token, c)
+        if (row[2]) home[bot] = token
+        ;(chatList[bot] ||= []).push(row)
       }
       for (const i of records) {
         cards.push(itemCard(bot, i))
@@ -617,17 +671,20 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
         if (!shown(status, timestamp(i.closedAt), now)) continue
         const uid = typeof i.uid === 'string' ? i.uid : bot + '#' + i.number
         const extra = itemExtra(i, status, ids.get(i.chat?.id), index0, bot)
+        // Only Orca's file says when a question was asked. It still holds while nothing about the item changed since.
+        const was = itemsByUid.get(uid)
+        if (status === 'needs_you' && !extra.askedAt && was?.[2] === status && was[6]?.askedAt && was[6].updatedAt === extra.updatedAt && was[4] === (extra.outside ? '' : text(i.question?.text))) extra.askedAt = was[6].askedAt
         if (status === 'waiting') { waiting.push({ bot, note: extra.note }); nextWaiting.set(uid, { bot, note: extra.note }) }
-        if (waitAlert(i, now)) warnings.push((metaObj[bot]?.name || bot) + ' #' + i.number + ' · Waiting 24h+')
+        if (waitAlert(i, now)) warnings.push(warning('waiting',{bot:metaObj[bot]?.name||bot,id:i.number}))
         const row = itemRow(bot, i, status, routes.get(i.chat?.id), extra)
         items.push(row)
         nextItems.set(uid, row)
       }
     }
-    return { starters }
+    return { starters, starterOf }
   }
   // 3) Workers: resolve dispatch owners, chain edges, worker-show cache, siblings, status rows, unlinked and targets.
-  async function collectWorkers({ dispatches, links, chatOwners, starters, allMessages, nextItemLinks, activity, sessionActivity, metaObj, now, read, signal, warnings, workers, nextDispatchInfo, homeOfWorkspace }) {
+  async function collectWorkers({ dispatches, links, chatOwners, starters, starterOf, allMessages, nextItemLinks, activity, sessionActivity, metaObj, now, read, signal, warnings, workers, nextDispatchInfo, homeOfWorkspace }) {
     const linked = dispatches.filter(w => links.has(w.dispatchId))
     const owners = new Map(chatOwners), runBots = new Map()
     for (const w of linked) {
@@ -710,21 +767,30 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       // A wait for a command that lasts warns like any quiet worker, and says what it waits for: it may hang.
       const wait = status === 'In progress' ? commandWait(w, now) : null
       const lastSeen = Math.max(start, wait || 0, workerActivity(w, activity, sessionActivity))
-      const quiet = status === 'In progress' && !!lastSeen && now - lastSeen >= 1800000
-      if (quiet) warnings.push((metaObj[bot]?.name || bot) + ' #' + number + ' · ' + QUIET_WARNING + (wait ? ' (waiting on a command)' : ''))
-      if (unread && (!(ended || start) || (ended || start) >= now - DAY)) warnings.push((metaObj[bot]?.name || bot) + ' #' + number + ' · A worker’s details could not be read')
+      const quiet = status === 'In progress' && !!lastSeen && now - lastSeen >= quietMinutes()*60000
+      if (quiet) warnings.push(warning(wait?'held':'quiet',{bot:metaObj[bot]?.name||bot,id:number,n:quietMinutes()}))
+      if (unread && (!(ended || start) || (ended || start) >= now - DAY)) warnings.push(warning('details',{bot:metaObj[bot]?.name||bot,id:number}))
       const named = workerTitle(title, link.latest && link.latest !== w.dispatchId ? '' : link.title)
       const reportSubject = text(link.report?.subject).slice(0, SHORT) || workerDoneReport.get(w.dispatchId) || ''
       const subject = reportSubject || named.subject
       nextDispatchInfo.set(w.dispatchId, { ownAt, report: reportSubject })
       const row = [bot, number, named.title, status, start, subject, ended || null, source, w.dispatchId]
       if (status === 'Resolved' || status === 'Handed on') row.push({ raw: own, itemStatus, ...(reportSubject ? { report: reportSubject } : {}) })
-      else if (wait || quiet) row.push({ ...(wait ? { wait } : {}), ...(quiet ? { quiet: 1 } : {}) })
+      else if (wait || quiet) row.push({ ...(wait ? { wait } : {}), ...(quiet ? { quiet: 1, ...(quietMinutes()!==30?{quietMinutes:quietMinutes()}:{}) } : {}) })
+      else if (!unread && ended && !reportSubject && ['Completed','Stopped','Abandoned','Failed'].includes(status) &&
+          link.settledAt && Object.hasOwn(link,'report') && link.report===null) row.push({noReport:true})
       return row
     })
     workers.push(...jobs.filter(j => j[3] === 'In progress' || (j[6] || j[4]) >= now - DAY).sort((a, b) => (b[6] || b[4]) - (a[6] || a[4])))
     const unlinked = dispatches.filter(w => !links.has(w.dispatchId) && statusOf(w) === 'In progress').slice(0, 20)
-      .map(w => { const b = w.runId && runBots.get(w.runId); return [w.dispatchId, b && b.size === 1 ? [...b][0] : null, timestamp(w.projection?.liveness?.observedAt) || null, ...(commandWait(w, now) ? [commandWait(w, now)] : [])] })
+      .map(w => {
+        // A dispatch can have a known starter even without an item. Use the
+        // same starter as linked rows, then the unique owner of its run.
+        const id = w.dispatchId, bots = w.runId && runBots.get(w.runId)
+        const bot = starters?.conflicts?.has(id) ? null : starterOf(id) || (bots?.size === 1 ? [...bots][0] : null)
+        const wait = commandWait(w, now)
+        return [id, bot, timestamp(w.projection?.liveness?.observedAt) || null, ...(wait ? [wait] : [])]
+      })
     const nextWorkerTargets = new Map()
     for (const w of dispatches) {
       if (typeof w.dispatchId !== 'string' || !w.dispatchId) continue
@@ -800,7 +866,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     const chatIds=(bot,fresh)=>reads.botChats(bot,placeOf.get(bot),()=>loadChats(bot),fresh||chatsMoved.has(placeOf.get(bot)))
     const loadChats=async bot=>{
       const rows=(await read(['bot','chats','--bot',cliBotOf(bot),'--all'])).chats.filter(c=>validChat(c.id))
-      return new Map(rows.map(c=>[c.id,{home:c.home,homeOf:c.homeOf??null,closed:c.closed,title:typeof c.title==='string'?c.title.slice(0,120):'',lastActivityAt:Number(c.lastActivityAt)||0,
+      return new Map(rows.map(c=>[c.id,{preview:preview(c.lastSaid),home:c.home,homeOf:c.homeOf??null,closed:c.closed,title:typeof c.title==='string'?c.title.slice(0,120):'',lastActivityAt:Number(c.lastActivityAt)||0,
         ...(typeof c.source==='string'?{source:c.source}:{}),...(typeof c.origin==='string'?{origin:c.origin}:{}),...(typeof c.trigger==='string'?{trigger:c.trigger}:{}),...(typeof c.connector==='string'?{connector:c.connector}:{}),...(typeof c.kind==='string'?{kind:c.kind}:{}) }]))
     }
     const localKeys = localEntries.map(e => e.id)
@@ -819,12 +885,12 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     })
     reads.keep(localKeySet)
     for (const bot of localKeys) for (const what of ['items','chats']) if (reads.fails(bot,what))
-      warnings.push((localMeta[bot]?.name||bot)+' · Its '+what+' could not be read'+(!unread[bot]?.includes(what)||what==='items'&&byBot.find(b=>b.bot===bot)?.records.some(i=>i.unsure)?'; the last ones are shown':''))
-    if(layoutProblem)warnings.push(...layoutProblem.split('\n'))
+      warnings.push(warning(what+(!unread[bot]?.includes(what)||what==='items'&&byBot.find(b=>b.bot===bot)?.records.some(i=>i.unsure)?'Saved':''),{bot:localMeta[bot]?.name||bot}))
+    if(layoutProblem)warnings.push(...(structured?layoutFile.read().issues||[warning('layout')]:layoutProblem.split('\n')))
     const said={at:warnings.length,lines:notes()};warnings.push(...said.lines)
-    if(trees.truncated)warnings.push('Workspace list incomplete')
+    if(trees.truncated)warnings.push(warning('workspace'))
     inboxNext=inbox.next;mailKeep=Math.max(1500,Math.ceil(inbox.messages.length*1.25))
-    if(inboxWarning(inbox))warnings.push(inboxWarning(inbox))
+    if(inbox.cut&&inbox.oldest)warnings.push(structured?warning('inbox',{at:inbox.oldest}):inboxWarning(inbox))
 
     // Cross-supplement ~/.orca/bots/*/bot.json home folder mapping with worktree ps paths.
     const nextHomeBySlug = new Map()
@@ -887,7 +953,12 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     const peerMessagesFlat = mergeMessages(...peerMessagesList)
     // Messages the live files brought: all of them for a quick read, which asks for none, else those that came during this read.
     const allMessages = mergeMessages([...mail.values()].filter(m => want || !mailHad.has(m.id)), inbox.messages, peerMessagesFlat)
-    for (const {bot,ids} of byBot) for (const id of ids.keys()) chatOwners.set('orca_session_id:' + id, bot)
+    const duplicateChats = new Set()
+    for (const {bot,ids} of byBot) for (const id of ids.keys()) {
+      const key = 'orca_session_id:' + id
+      if (chatOwners.has(key) && chatOwners.get(key) !== bot) duplicateChats.add(id)
+      chatOwners.set(key, bot)
+    }
     for (const [realId, k] of nextBotIds) chatOwners.set('bot:' + realId, k)
     for (const k of allKeys) {
       chatOwners.set('bot:' + k, k)
@@ -897,16 +968,34 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
 
     // Requests and replies, for the waiting items' notes. Dispatch and run owners join below.
     const index0 = threads(allMessages, allKeys, chatOwners, resolveBot)
-    const { starters } = collectItemLinks({
+    const { starters, starterOf } = collectItemLinks({
       byBot, index0, chatOwners, nextBotIds, metaObj, now,
       nextChatBots, nextRoutes, nextChatInfo, nextTargets, home, chatList, tokens,
       nextItemStatus, nextItemLinks, nextItems, nextWaiting, cards, links, waiting, warnings, items
     })
     panes.push(...linkPanes(localPanes, nextRoutes))
     const { owners, statusOf, next, unlinked, nextWorkerTargets } = await collectWorkers({
-      dispatches, links, chatOwners, starters, allMessages, nextItemLinks,
+      dispatches, links, chatOwners, starters, starterOf, allMessages, nextItemLinks,
       activity, sessionActivity, metaObj, now, read, signal, warnings, workers, nextDispatchInfo, homeOfWorkspace
     })
+    // Count running chats and workers per agent provider for Usage's "Running now" column.
+    const nextRunningAgents = {}, workerSessions = new Set()
+    const bumpAgent = (raw, kind) => { const k = normalizeAgentKey(raw); if (!k) return; const e = nextRunningAgents[k] ||= { chats: 0, workers: 0 }; e[kind]++ }
+    for (const w of dispatches) {
+      if (statusOf(w) !== 'In progress') continue
+      const sid = workerSession(w); if (sid) workerSessions.add(sid)
+      bumpAgent(w.agent || w.agentType || '', 'workers')
+    }
+    for (const t of trees.worktrees || []) {
+      if (t.isArchived) continue
+      const k = resolveBot(t.bot)
+      if (!k || !localKeySet.has(k)) continue
+      for (const a of Array.isArray(t.agents) ? t.agents : []) {
+        if (a?.state !== 'working') continue
+        if (a.orcaSessionId && workerSessions.has(a.orcaSessionId)) continue
+        bumpAgent(a.agentType || metaObj[k]?.agent || '', 'chats')
+      }
+    }
 
     const ids = [...allKeys]
     addRemoteOwners(owners, allMessages, remoteKeys, resolveBot)
@@ -923,6 +1012,10 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     const flowsOut = [...conversations(allMessages, allKeys, owners, waiting, now, { resolveBot, botNamesMap: namesMap, remoteKeys }), ...pr.flows].sort((a, b) => b.time - a.time)
     const remoteBots = buildOfflineRemoteBots({ remoteSpecs, remoteOnline, allMessages, owners, flowsOut, resolveBot })
 
+    // A full read must not erase the live session identities when busy did
+    // not change. A newly listed chat might now have its first open token.
+    const busyChats = busy && last?.busyChats ? Object.fromEntries(busy.filter(b => ids.includes(b)).map(b =>
+      [b, [...new Set((last.busyChats[b] || []).map(k => nextChatBots.get(k) === b ? nextRoutes.get(k) || k : k))]])) : null
     const iconsOut = Object.fromEntries(ids.map(id => [id, metaObj[id]?.icon || 'bot']))
     const output = {
       schema: globalThis.BotState.SCHEMA,
@@ -938,7 +1031,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       workers,
       unlinked,
       home,
-      chats: Object.fromEntries(Object.entries(chatList).map(([b, l]) => [b, l.sort((x, y) => Number(y[2]) - Number(x[2])).slice(0, 16)])),
+      ...chatRows(chatList, panes, items, busyChats),
       warnings,
       panes,
       flows: flowsOut,
@@ -947,6 +1040,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       inbox: { rows: inbox.messages.length, limit: inbox.limit, reads: inbox.reads, ms: inbox.ms, oldest: inbox.oldest, from: inbox.from, cut: inbox.cut }
     }
     if (busy) output.busy = busy
+    if (busyChats) output.busyChats = busyChats
 
     context = { entries: allBotEntries, keys: allKeys, meta: metaObj, namesMap, resolveBot, owners, waiting, cards, remoteSpecs, remoteKeys, remoteOnline, peerEnvs, ownerChats, botOfHomeFn, promptsAvailable: pr.available }
     botIds = nextBotIds; orcaBotIds = nextOrcaBotIds; orcaNames = nextOrcaNames
@@ -955,8 +1049,23 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     chatBots = nextChatBots; routesByChat = nextRoutes; chatInfo = nextChatInfo; waitingByUid = nextWaiting
     itemsByUid = new Map([...nextItems.keys()].map((uid, n) => [uid, output.items[n]]))
     dispatchLinks = links
+    disputedChats = duplicateChats
+    uncertainActivity = new Set(starters?.conflicts)
+    const unreadChats = Object.values(unread).some(parts => parts.includes('chats'))
+    // A missing starter read also matters when the item supplies a fallback
+    // owner. The creator lookup is unnecessary for an explicit dispatch owner.
+    const checkStarter = (id, bot) => {
+      if (starters?.workFailed || (dispatchStarters && !starters)) uncertainActivity.add(id)
+      else if (!starters?.byBotId?.has(id)) {
+        const creator = starters?.byCreator?.get(id)
+        if (starters?.creatorFailed || disputedChats.has(creator) || (!bot && unreadChats && creator)) uncertainActivity.add(id)
+      }
+    }
+    for (const [id, bot] of unlinked) checkStarter(id, bot)
+    for (const row of workers) if (row[3] === 'In progress') checkStarter(row[8], row[0])
     chainNext = next; knownStatus = new Map(dispatches.map(w => [w.dispatchId, statusOf(w)]))
     itemStatusByKey = nextItemStatus; itemLinksByKey = nextItemLinks; dispatchInfoMap = nextDispatchInfo
+    runningAgents = nextRunningAgents
     mailKeep = Math.max(mailKeep, allMessages.length + 200)
     keepMail(allMessages)
     recent = inbox.messages.slice(0, 50).map(m => m.id).join()
@@ -1083,6 +1192,21 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       ready: botIds.size > 0 && (owners.size > 0 || knownKeys.size > 0),
       chatBot: s => owners.get('orca_session_id:' + s) || null,
       botOfId: b => idMap.get(b) || (knownKeys.has(b) ? b : null),
+      hasBot: b => knownKeys.has(b) || idMap.has(b) || botMeta.has(b) || !!(lookup && lookup(b)),
+      resolveBot: lookup,
+      runningByAgent: () => runningAgents,
+      chatMeta: id => {
+        const c = chatInfo.get(id)
+        if (!c) return null
+        return { home: !!c.home, closed: !!c.closed, title: c.title || '', token: routesByChat.get(id) || null, lastActivityAt: Number(c.lastActivityAt) || 0 }
+      },
+      workerMeta: did => {
+        const row = last?.workers?.find(r => r[8] === did)
+        const dl = dispatchLinks.get(did)
+        if (!row && !dl) return null
+        const title = row?.[2] || (dl ? workerTitle(dl.title, dl.link?.latest && dl.link.latest !== did ? '' : dl.link?.title).title : '')
+        return { title, status: row?.[3] || knownStatus.get(did) || '', bot: row?.[0] || dl?.bot || null, number: row?.[1] || dl?.number || 0 }
+      },
       botOfHome: slug => {
         if (typeof slug !== 'string' || !slug) return null
         const low = slug.toLowerCase()
@@ -1105,14 +1229,22 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     resolve(raw){
       const out={}
       if(raw?.messages?.length)out.messages=raw.messages
-      for(const [chat,id] of raw?.chats||[])if(botIds.has(id))workChats.set(chat,botIds.get(id))
+      if (raw?.chats) {
+        workChats.clear()
+        for (const [chat,id] of raw.chats) if (botIds.has(id)) {
+          const bot = botIds.get(id)
+          workChats.set(chat, workChats.has(chat) && workChats.get(chat) !== bot ? null : bot)
+        }
+      }
       if(raw?.items?.length)out.items=raw.items.map(({botId,...i})=>({...i,bot:botIds.get(botId)||null})).filter(i=>i.bot)
       if(raw?.workers?.length)out.workers=raw.workers
       if(raw?.busy){
         const set=new Set(), byBot=new Map()
+        let conflict = !!raw.busy.conflict
         for(const id of raw.busy.botIds||[])if(botIds.has(id))set.add(botIds.get(id))
         for(const s of raw.busy.sessions||[]){
-          const b=chatBots.get(s)||workChats.get(s)
+          const b=disputedChats.has(s) ? null : chatBots.get(s)||workChats.get(s)
+          if (b === null) conflict = true
           if(b){
             set.add(b)
             const tok=routesByChat.get(s)||s
@@ -1120,6 +1252,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
             byBot.get(b).add(tok)
           }
         }
+        if (conflict !== busyConflict) out.busyConflict = conflict
         out.busy=[...set].sort()
         out.busyChats=Object.fromEntries([...byBot].map(([k,v])=>[k,[...v]]))
       }
@@ -1176,7 +1309,8 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       }
       if(Array.isArray(change.busy)){
         const next=[...new Set(change.busy.map(b=>context.keys.has(b)?b:context.resolveBot(b)).filter(b=>b&&context.keys.has(b)))].sort()
-        if(JSON.stringify(next)!==JSON.stringify(busy)){busy=next;last={...last,busy};out.busy=busy}
+        if ('busyConflict' in change) busyConflict = change.busyConflict
+        if('busyConflict' in change||JSON.stringify(next)!==JSON.stringify(busy)){busy=next;last={...last,busy};out.busy=busy}
       }
       if(change.busyChats&&typeof change.busyChats==='object'){
         if(JSON.stringify(change.busyChats)!==JSON.stringify(last.busyChats||null)){last={...last,busyChats:change.busyChats};out.busyChats=change.busyChats}
@@ -1193,7 +1327,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       }
       return Object.keys(out).length?out:null
     },
-    clearBusy(){busy=null;if(last){const {busy:_,busyChats:__,...rest}=last;last=rest}},
+    clearBusy(){busyConflict=false;busy=null;if(last){const {busy:_,busyChats:__,...rest}=last;last=rest}},
     get busy(){return busy},
     hasUnknownThread(list){
       if(!context?.remoteKeys?.size)return false
@@ -1277,9 +1411,27 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     },
     renote, relayout,
     entries: () => context?.entries || null,
+    // Read-only hints from the latest local panel read. These never start a read.
+    activitySnapshot: () => last,
+    activityOwners: {
+      complete: () => !!last && !Object.keys(last.unread || {}).length,
+      uncertain: id => uncertainActivity.has(id),
+      busyConflict: () => busyConflict,
+      chat: id => disputedChats.has(id) ? null : chatBots.get(id),
+      worker: id => dispatchLinks.get(id)?.bot || last?.unlinked?.find(row=>row[0]===id)?.[1]
+    },
     async snapshot(signal,force=false){
       if(!force && last && lastOthers===others() && !(inFlight && !waiting.n) && (lately(clock(),last.at,9000) || lately(clock(),startedAt,READ_GAP_MS)))return last
       return start(signal,force)
+    },
+    lastSaid(chats){
+      const lines=[]
+      for(const [bot,rows] of Object.entries(chats||{})){
+        const latest=rows.reduce((a,c)=>!a||c[3]>a[3]?c:a,null)
+        const target=targets.get(latest?.[0])
+        if(target?.bot===bot&&target.preview)lines.push([bot,target.preview])
+      }
+      return Object.fromEntries(lines)
     },
     async open(token,signal){
       const target=targets.get(token)
@@ -1335,13 +1487,16 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     // A board row as the answer book reads it: whether it waits for the owner, whether that is only what the saved map says, and its question's words.
     askRow(bot,number){
       const row = last?.items?.find(i => i[0] === bot && i[1] === number)
-      return row ? { open: row[2] === 'needs_you', unsure: !!row[6]?.unsure, q: questionSig(row), labels: (row[6]?.options || []).flatMap(q => Array.isArray(q?.options) ? q.options : []) } : null
+      if (!row || !inlineDecision(row)) return null
+      const choice = globalThis.BotState.ask({ question: row[4], options: row[6]?.options })
+      return { task: 't:' + (row[6]?.uid || bot + '#' + number), prompt: choice.text,
+        open: row[2] === 'needs_you', unsure: !!row[6]?.unsure, q: questionSig(row), labels: choice.options.map(o => o.label) }
     },
     // Sends one answer now. The panel's answers come through createAnswerBook, which sends each question's once.
     async answer(input,signal){
       const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number), label = typeof input?.label === 'string' ? input.label : ''
       const row = last?.items?.find(i => i[0] === bot && i[1] === number)
-      if (!bot || !row || row[2] !== 'needs_you' || !label) return { ok: false, reason: 'not_open' }
+      if (!bot || !row || row[2] !== 'needs_you' || !label || !inlineDecision(row)) return { ok: false, reason: 'not_open' }
       if (row[6]?.unsure) return { ok: false, reason: 'unread' }
       const asks = (row[6]?.options || []).filter(q => Array.isArray(q?.options))
       const q = asks.find(q => q.options.includes(label))
@@ -1357,6 +1512,10 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     }
   }
   return self
+}
+function inlineDecision(row) {
+  const x = row[6]
+  return !x?.outside && !globalThis.BotState.unclearDecision(row[4], x?.options, x?.context)
 }
 // The question's own words. Orca's text holds every prompt and choice, the same from the CLI and from its files;
 // the item's updatedAt is no part of it (a note on the item is not a new question).
@@ -1397,16 +1556,21 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
     for (const [k, e] of [...book]) if (e.phase !== 'sending' && over(e)) { stopTimer(k); book.delete(k); gone = true }
     if (gone) changed()
   }
-  async function go(k, e) {
+  async function go(k, e, original) {
     timers.delete(k)
     if (book.get(k) !== e || e.phase !== 'undo') return
     const fail = (reason, detail = '') => Object.assign(e, { phase: 'failed', at: clock(), reason, detail })
-    const r = service().askRow(e.bot, e.number)
-    if (!r || !r.open || r.q !== e.q) { fail('not_open'); await changed(); return }
+    const valid = () => {
+      const r = service().askRow(e.bot, e.number)
+      return r?.open && !r.unsure && r.task === original.task && r.prompt === original.prompt &&
+        r.q === e.q && r.labels.includes(e.label)
+    }
+    if (!valid()) { fail('not_open'); await changed(); return }
     Object.assign(e, { phase: 'sending', at: clock() })
     // On disk before it goes, so a restart in between never reads as "not sent".
     await Promise.race([changed(), new Promise(res => setTimeout(res, 1000).unref?.())])
     try {
+      if (!valid()) { fail('not_open'); await changed(); return }
       const s = await service().answer({ bot: e.bot, number: e.number, label: e.label })
       if (s?.ok) Object.assign(e, { phase: 'sent', at: clock(), messageId: s.messageId || null })
       else fail(s?.reason || 'send_failed')
@@ -1430,6 +1594,7 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
       if (!id || undone.has(id)) return no('undone')
       settle()
       const row = service().askRow(bot, number), k = keyOf(bot, number), had = book.get(k)
+      if (row?.task && input.task !== undefined && (input.task !== row.task || input.prompt !== row.prompt)) return no('not_open')
       if (!row?.open || typeof input.q === 'string' && input.q !== row.q) return no('not_open')
       if (had && had.phase !== 'failed' && !(had.phase === 'sent' && input.again === had.id && clock() - had.at >= ANSWER_LATE)) return { ok: true, id: had.id, answers: view() }
       if (row.unsure) return no('unread') // it may be over, or answered: nothing is sent before Orca has said so
@@ -1437,7 +1602,7 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
       if (!row.labels.includes(label)) return no('no_option')
       const e = { id, bot, number, q: row.q, label, phase: 'undo', at: clock() }
       book.set(k, e)
-      timers.set(k, later(() => go(k, e), ANSWER_UNDO))
+      timers.set(k, later(() => go(k, e, row), ANSWER_UNDO))
       changed()
       return { ok: true, id, answers: view() }
     },
@@ -1493,13 +1658,15 @@ export function livePayload(change, limit = LIVE_LIMIT) {
 }
 
 export const RENEW_MS = 10000, NEWS_MS = 30
-export function createLive({service, post, log = () => {}, deps: given = defaultDeps}) {
+export function createLive({service, post, log = () => {}, deps: given = defaultDeps, structured = false}) {
   const deps = {...defaultDeps, ...given}
   const watched = () => (deps.watched || deps.looking)(), skipped = new Set() // skipped: the files that changed while nobody watched
   let mode = 'polling', reason = '', started = false, reader = null, watcher = null
   let newsAt = -Infinity, newsLater = null, failedAt = 0, failedTurn = 0, renewedAt = -Infinity, starting = null, promptTimer = null, peerTimer = null
-  const label = () => MODE_LABEL[mode]
-  const announce = () => post({mode, label: label(), reason})
+  // Preserve the diagnostic in the local log. Only send mode/reason keys to current panels.
+  // The unstructured form remains available for standalone readers of the pre-1.2 interface.
+  const info = () => structured ? {mode,reason:reason ? (mode==='polling'?'slow':'partial') : ''} : {mode,label:MODE_LABEL[mode],reason}
+  const announce = () => post(info())
   // Live all the same, only slower: said in the tooltip of 'Live', and once in the log.
   function noteMissing() {
     if (mode !== 'files') return false
@@ -1508,7 +1675,7 @@ export function createLive({service, post, log = () => {}, deps: given = default
     reason = why; if (why) log('Live: ' + why)
     return true
   }
-  const send = change => { if (change) post(livePayload({...change, mode, label: label(), reason})) }
+  const send = change => { if (change) post(livePayload({...change,...info()})) }
   // News that needs a read of its own (quick.mjs).
   let quick = null
   function stop() {
@@ -1629,7 +1796,7 @@ export function createLive({service, post, log = () => {}, deps: given = default
     // A full read is done: what moved while it ran.
     readDone() { quick?.check(new Set(ALL_FILES), true) },
     get mode() { return mode },
-    info: () => ({mode, label: label(), reason})
+    info
   }
 }
 
@@ -1708,10 +1875,15 @@ export function createUsageRunner({
     writeOut(u)
     onUpdate(u)
   }
-  // Not waited for: agy takes about two seconds, and the name is drawn when it comes.
+  // Not waited for on background scans; on force=true scan() awaits accounts.refresh(true) directly
+  // so account switches or sign-outs immediately replace limits, pace, summary and status bar.
   function readAccounts(force) {
     const mine = turn
-    accounts.refresh(force).then(() => mine === turn && asksPlan() && agyPlan.refresh(accounts.agyKey, force)).then(changed => { if (changed && mine === turn) refreshPlans() }).catch(() => {})
+    return accounts.refresh(force).then(ok => {
+      if (mine !== turn) return false
+      const planP = asksPlan() ? agyPlan.refresh(accounts.agyKey, force) : Promise.resolve(false)
+      return planP.then(changed => { if ((changed || ok) && mine === turn && usageSvc?.last && !usageRun) refreshPlans() })
+    }).catch(() => {})
   }
   async function save() {
     if (how !== 'full' || !usageUnsaved || !usageSvc || !storage?.set) return
@@ -1732,12 +1904,14 @@ export function createUsageRunner({
     if (how !== 'full' && how !== 'limits') return null
     const mine = turn, svc = await ensureSvc()
     if (mine !== turn) return null
-    readAccounts(force)
+    const accP = readAccounts(force)
+    if (force) await accP
+    if (mine !== turn) return null
     if (!usageRun) {
       const run = usageRun = (async () => {
         try {
           if (how === 'limits') {
-            const u = await svc.limitsOnly()
+            const u = await svc.limitsOnly(usageCtx())
             if (mine !== turn || !u) return null
             writeOut(u)
             onUpdate(u)
@@ -1773,6 +1947,27 @@ export function createUsageRunner({
     await scan()
     return true
   }
+  // Read just the account limits for an explicitly enabled background field.
+  // Do not initialize the transcript cache or touch the remaining file.
+  let quota=null, quotaRun=null, quotaAt=-Infinity
+  function backgroundLimits(wanted) {
+    if (!wanted || how==='off') {
+      quota=null; quotaAt=-Infinity
+      return
+    }
+    if (inUse() || usageRun || lately(clock(),usageSvc?.last?.at??-Infinity,60000) || lately(clock(),quotaAt,60000)) return
+    if (quotaRun) return quotaRun
+    const mine=turn,at=quotaAt=clock()
+    quotaRun=(async()=>{
+      await accounts.refresh()
+      if (mine!==turn || at!==quotaAt) return
+      const view=await createUsageImpl({accounts,mayAskAgy:()=>false,geminiPlan:()=>'',credit:()=>null})
+      try {
+        if (mine===turn && at===quotaAt) quota={at,limits:view.limits(at)}
+      } finally { view.stop?.() }
+    })().catch(()=>{if(mine===turn)quota=null}).finally(()=>{quotaRun=null})
+    return quotaRun
+  }
   async function local(wait = 4000, force = false) {
     const mine = turn, full = how === 'full'
     const ctx = usageCtx()
@@ -1805,15 +2000,19 @@ export function createUsageRunner({
   }
   function refreshPlans() {
     if (!usageSvc?.last) return
-    if (how === 'limits') { const mine = turn; usageSvc.limitsOnly().then(u => { if (u && mine === turn) onUpdate(u) }).catch(() => {}); return }
+    if (how === 'limits') { const mine = turn; usageSvc.limitsOnly(usageCtx()).then(u => { if (u && mine === turn) onUpdate(u) }).catch(() => {}); return }
     const u = usageSvc.aggregate(usageCtx())
     onUpdate(u)
+  }
+  function botDetail(botKey, range = '24h', opts = {}) {
+    if (how !== 'full' || !usageSvc?.botDetail) return null
+    return usageSvc.botDetail(botKey, { range: range === '7d' ? '7d' : '24h', ctx: usageCtx(), includeTitles: opts.includeTitles !== false })
   }
   // The person chose. A running scan ends between two files, what it had is dropped, and what was stored of the
   // transcripts goes (with 'off' the Gemini plan too), after a save on its way has ended.
   function choose(next) {
     if (chosen && next === how) return clearing
-    chosen = true; how = next
+    chosen = true; how = next; quota=null; quotaAt=-Infinity
     const mine = ++turn, late = saving
     usageSvc?.stop?.(); if (next === 'off') accounts.stop?.()
     usageSvc = usageInit = usageRun = null; usageAggReady = usageUnsaved = false; usageSavedAt = 0; triedAt = writtenAt = -Infinity
@@ -1826,7 +2025,11 @@ export function createUsageRunner({
     })
   }
   return {
-    scan, local, choose,
+    scan, local, choose, botDetail, backgroundLimits,
+    get outsideLimits() {
+      const latest=usageSvc?.last
+      return (quota && (!latest || quota.at>latest.at) ? quota : latest)?.limits || []
+    },
     // What may be read changed: a scan that began before does not count.
     async again() { await usageRun?.catch(() => {}); return scan() },
     // The worker stops: what the interval still held back.
@@ -1888,15 +2091,17 @@ export default function activate(orca){
   const botHomes=()=>readBotHomes(),botNames=createBotNames(BOTS_DIR)
   const workerTab=createTabReader({open:async()=>dbOpen||=await defaultOpen()}),openLog=m=>console.warn('Open worker: '+m)
   // Every live post goes to Orca's panels and, when the browser view serves, to its pages.
+  const guide=installGuide(layoutDeps.dir,VERSION)
   const layoutFile=createLayoutFile({dir:layoutDeps.dir,storage:orca.storage,rest:2000})
   // What the file says of reading. One that could not be read, now or ever, says no to everything it could have forbidden.
   const fileRules=()=>{const r=layoutFile.read();return r.unread&&r.layout===EMPTY?NO_RULES:r.layout}
   // With prompts turned off none leaves the worker, also not from a read that began before.
   const allowed=v=>promptsOn?v:withoutPrompts(v)
   // The browser view: it turns itself on and off by what the layout file says (web-side.mjs).
-  const webSide=createWebSide({orca,layoutFile,run:args=>cli(args),handlers:()=>handlers,changed:()=>tellPrefs(),live:()=>live.info(),chatIds:()=>service().chatIds?.()||{},version:VERSION,shared:sharedHomeRank(readBotHomes,BOTS_DIR,layoutFile),describe})
-  const postLive=given=>{const payload=allowed(given);try{orca.panels.post('live',payload)}catch{};webSide.broadcast('live',payload)}
-  const current=createService((args,signal)=>cli(args,signal),Date.now,layoutFile,{cache,runInEnv,prompts:promptsProxy,dispatchStarters,botHomes,ownerName:()=>ownerName,watched,workerTab,openLog,changes,botNames,heard:()=>postLive({reload:true}),readDone:()=>live.readDone(),others:()=>fileRules().otherComputers,notes:()=>remainingNotes(),savedMap:async()=>await orca.storage?.get?.('lastSnapshot'),log:m=>console.warn(m)})
+  let usageFullNow=false
+  const webSide=createWebSide({orca,layoutFile,run:args=>cli(args),handlers:()=>handlers,changed:()=>tellPrefs(),live:()=>live.info(),chatIds:()=>service().chatIds?.()||{},version:VERSION,shared:sharedHomeRank(readBotHomes,BOTS_DIR,layoutFile),describe,usageAllowed:()=>usageFullNow})
+  const postLive=given=>{const payload=allowed(given);outside?.live(payload);try{orca.panels.post('live',payload)}catch{};webSide.broadcast('live',payload)}
+  const current=createService((args,signal)=>cli(args,signal),Date.now,layoutFile,{cache,runInEnv,prompts:promptsProxy,dispatchStarters,botHomes,ownerName:()=>ownerName,structured:true,quietMinutes:()=>prefs.view().prefs.quietMinutes||30,watched,workerTab,openLog,changes,botNames,heard:()=>postLive({reload:true}),readDone:()=>live.readDone(),others:()=>fileRules().otherComputers,notes:()=>remainingNotes(),savedMap:async()=>await orca.storage?.get?.('lastSnapshot'),log:m=>console.warn(m)})
   // 0.9.10: usage, read on the Orca that runs the bots (src/usage.mjs). The first
   // read of the transcripts (several GB) runs in the background in slices; its packed+compressed
   // state is saved in storage:own, so a new worker reads only what was appended since.
@@ -1905,7 +2110,7 @@ export default function activate(orca){
   // { file: where it is written, '' for nowhere; problem }. true and "auto": the usual place; a text: the place it names.
   const remainingAt=()=>{
     const w=remainingRules().remainingFile
-    if(typeof w==='string'&&w!=='auto')return remainingFileAt(w)
+    if(typeof w==='string'&&w!=='auto')return remainingFileAt(w,undefined,{structured:true})
     return {file:w===true||w==='auto'&&usageDeps.exists(REMAINING_USAGE_FILE)?REMAINING_USAGE_FILE:'',problem:''}
   }
   const remainingInUse=()=>!!remainingAt().file
@@ -1913,12 +2118,12 @@ export default function activate(orca){
   let unwritten=null, usageOff=false // { file, why }; with Usage off nothing is written, so nothing is said either
   const remainingNotes=()=>{
     const {file,problem}=remainingAt(),named=remainingRules().remainingFile
-    if(problem)return [LAYOUT_NAME+': usage.remainingFile '+problem]
-    return unwritten&&!usageOff&&file===unwritten.file?[(typeof named==='string'&&named!=='auto'?LAYOUT_NAME+': usage.remainingFile':'remaining-usage.json')+' could not be written: '+unwritten.why]:[]
+    if(problem)return [{key:'remaining',code:problem}]
+    return unwritten&&!usageOff&&file===unwritten.file?[{key:'write',file:typeof named==='string'&&named!=='auto'?'usage.remainingFile':'remaining-usage.json',code:unwritten.why}]:[]
   }
   const tellNotes=()=>{const warnings=current.renote();if(warnings)postLive({warnings})} // at once: the next read may be a minute away
   const remainingWritten=(file,err)=>{
-    const was=unwritten,why=err&&({EACCES:'its folder does not allow it',EPERM:'its folder does not allow it',EROFS:'its folder does not allow it',ENOSPC:'the disk is full',EDQUOT:'the disk is full'}[err.code]||'the disk gave an error')
+    const was=unwritten,why=err&&({EACCES:'denied',EPERM:'denied',EROFS:'denied',ENOSPC:'full',EDQUOT:'full'}[err.code]||'disk')
     unwritten=why?{file,why}:null
     if(was?.why!==unwritten?.why||was?.file!==unwritten?.file)tellNotes()
   }
@@ -1931,37 +2136,56 @@ export default function activate(orca){
     remainingPlace:()=>remainingAt().file,
     onWrite:remainingWritten,
     usageCtx:()=>service().usageContext?.()||{},
-    onUpdate:()=>postLive({usage:true}),
+    onUpdate:()=>{postLive({usage:true});outside?.render()},
     ...usageDeps
   })
   // The settings menu's choices (prefs.mjs). What may be read follows them at once.
-  const prefs=createPrefs({storage:orca.storage||{},changed:(now,was)=>{
+  const layoutOptions=layoutPreferences({file:layoutFile, writer:()=>layoutWriter})
+  const prefs=createPrefs({storage:orca.storage||{},layout:layoutOptions,changed:(now,was)=>{
+    usageFullNow=now.usage==='full'
     if(usageOff!==(now.usage==='off')){usageOff=!usageOff;unwritten=null;tellNotes()} // between the other two choices the next write decides
     usageRunner.choose(now.usage).catch(()=>{})
+    if(!was||was.usage!==now.usage)webSide.check()
     if(was&&was.usage!==now.usage)postLive({usage:'chosen'})
     if(!was||was.prompts!==now.prompts)choosePrompts(now.prompts,!!was)
   },news:()=>tellPrefs()})
-  const prefsView=()=>({...prefs.view(),remaining:remainingInUse(),web:webSide.on})
-  const tellPrefs=()=>{try{orca.panels.post('live',{prefs:prefsView()})}catch{}}
+  let outside=null
+  // Decisions put off, for every window and the status bar. Not through postLive: the browser view is not told.
+  const putOff=createPutOff({storage:{get:async k=>orca.storage.get(k),set:async(k,v)=>orca.storage.set(k,v)},
+    changed:list=>{try{orca.panels.post('live',{putOff:list})}catch{};outside?.render()}})
+  const refreshOutsideLimits=()=>{
+    if(!outside||deactivated)return
+    const read=usageRunner.backgroundLimits(needsLimits(prefs.view().prefs))
+    read?.then(()=>outside?.render()).catch(()=>{})
+  }
+  const updateOutside=()=>{
+    const v=prefs.view()
+    if(!deactivated&&outside&&v.known&&v.prefs.statusBar)outside.configure(v.prefs).then(refreshOutsideLimits).catch(()=>{})
+  }
+  const prefsView=()=>({...prefs.view(),remaining:remainingInUse(),web:webSide.on,webUsageDetails:webSide.usageDetails})
+  const tellPrefs=()=>{syncName();updateOutside();try{orca.panels.post('live',{prefs:prefsView()})}catch{}}
   const refreshUsageAttribution=()=>usageRunner.refreshAttribution()
   const usageScan=()=>usageRunner.scan()
   const localUsage=(wait=4000,force=false)=>usageRunner.local(wait,force)
   // The answers pressed in any window: kept here, apart from what is read.
   const answers=createAnswerBook({service,load:()=>orca.storage?.get?.('answers'),save:v=>orca.storage?.set?.('answers',v),
     post:v=>postLive({answers:v})})
-  const live=createLive({service,post:payload=>{if(payload?.items||payload?.reload)answers.settle();postLive(payload)},log:m=>console.info(m),deps:{looking,watched,botNames,files:dbFiles,missing:()=>changes()?.missing()??[]}})
+  const live=createLive({service,structured:true,post:payload=>{if(payload?.items||payload?.reload)answers.settle();postLive(payload)},log:m=>console.info(m),deps:{looking,watched,botNames,files:dbFiles,missing:()=>changes()?.missing()??[]}})
   let deactivated=false
-  const usageLook=setInterval(()=>{ready.then(webSide.check).catch(()=>{});prefs.ready().then(()=>usageRunner.keepFresh()).catch(()=>{})},REMAINING_LOOK_MS);usageLook.unref?.()
-  stopLive=()=>{deactivated=true;clearInterval(usageLook);answers.stop();live.stop()
+  const usageLook=setInterval(()=>{ready.then(webSide.check).catch(()=>{});prefs.ready().then(()=>{refreshOutsideLimits();return usageRunner.keepFresh()}).catch(()=>{})},REMAINING_LOOK_MS);usageLook.unref?.()
+  stopLive=()=>{deactivated=true;outside?.stop();usageRunner.backgroundLimits(false);clearInterval(usageLook);answers.stop();live.stop()
     return Promise.all([webSide.stop(),promptsTurn.then(()=>{if(prefs.view().prefs.prompts==='off')return cleanSaved()}),prefs.ready(),mapSaver.flush(),promptSaver.flush(),usageRunner.flush(),service().flush?.()]).then(()=>{service().close?.();changesSvc?.close()})}
+  let originalName=''
+  const syncName=()=>{const next=normalizeOwnerName(prefs.view().prefs.displayName||originalName);if(next!==ownerName){ownerName=next;postLive({ownerName})}}
   const readOwnerName=async()=>{
-    try{ownerName=normalizeOwnerName((await orca.settings.get('ownerName'))??'')}catch{}
+    try{originalName=normalizeOwnerName((await orca.settings.get('ownerName'))??'');syncName()}catch{}
   }
-  const ready=Promise.all([readOwnerName(),layoutFile.start(),prefs.ready()])
+  const ready=Promise.all([readOwnerName(),layoutFile.start()]).then(()=>prefs.ready()).then(syncName)
   // Orca started this worker for an event, maybe with no panel open: the usage is read once, for other programs that read
   // remaining-usage.json. Everything else waits for a panel or a browser page.
   let warmed=false
   orca.events?.on?.('agent.status.changed',payload=>{
+    outside?.agent(payload)
     if(!warmed&&!deactivated&&remainingInUse()){warmed=true;prefs.ready().then(()=>{if(!deactivated&&!usageRunner.last)return usageScan()}).catch(()=>{})}
     ready.then(webSide.check).catch(()=>{})
     webSide.broadcast('orca',{event:'agent.status.changed',payload:payload??null})
@@ -1969,7 +2193,7 @@ export default function activate(orca){
   const ownerNamed=()=>readOwnerName().then(()=>{postLive({ownerName});return ownerName})
   orca.settings.onDidChange?.(change=>{if(!change?.key||change.key==='ownerName')ownerNamed()})
   // source: panels since 0.6 show it; one Orca is read now, this one.
-  const info=()=>({source:{name:'this Orca',origin:'local',note:''},lastError,live:live.info(),version:VERSION,ownerName})
+  const info=()=>({source:{name:'this Orca',origin:'local',note:''},lastError:lastError===NO_ORCA?'missingCommand':lastError,live:live.info(),version:VERSION,ownerName})
   // 0.8.3: the saved map the panel opens on is stored here. A panel's message to Orca has a 64 KiB
   // budget, and a real map is larger than that, so the panel's own save never reached Orca's storage:
   // it could still hold a small map from the day before. The worker's write has only
@@ -2007,8 +2231,8 @@ export default function activate(orca){
   }
   // The panel's requests, by name; the browser view answers the read ones from the same table.
   const handlers={}
-  const handle=(name,given)=>{const fn=(...a)=>{if(name==='status'||name==='snapshot'||name==='usage'||name==='messages'){const was=looking();askedAt=Date.now();if(!was)live.wake()};return given(...a)};handlers[name]=fn;return orca.panels.handle(name,fn)}
-  handle('snapshot',async(input,{signal})=>{
+  const handle=(name,given)=>{const fn=(...a)=>{if(name==='status'||name==='snapshot'||name==='usage'||name==='usageBot'||name==='messages'){const was=looking();askedAt=Date.now();if(!was)live.wake()};return given(...a)};handlers[name]=fn;return orca.panels.handle(name,fn)}
+  handle('snapshot',async(input,{signal,panel})=>{
     await ready;await prefs.ready()
     try{
       try{await ensurePrompts()}catch{}
@@ -2018,11 +2242,18 @@ export default function activate(orca){
       // Start (or keep) the live source once there is a full read to apply changes to.
       live.ensure().catch(err=>console.warn('Live start failed:',text(err?.message||err).slice(0,200)))
       const out=fitAnswer(allowed({...result,...info()}))
+      // Use the existing worker list before transport limits drop rows.
+      outside?.snapshot(out.workers === result.workers ? out : {...out, workers:result.workers, part:undefined})
       if(layoutFile.fits(out))saveMap(out)
       layoutFile.keep().catch(()=>{})
       webSide.check()
-      return {...out,answers:await answers.list()}
+      const book=await answers.list()
+      // Previews stay in the local panel. Check the current look after the last await.
+      const detailed=panel?.id!=='web'&&input?.listLook==='detailed'&&prefs.view().prefs.listLook==='detailed'
+      const reply=detailed&&promptsOn?fitAnswer({...out,lastSaid:service().lastSaid(out.chats)}):out
+      return {...reply,answers:book,...(outside&&panel?.id!=='web'?{panelCommands:true}:{}),...(panel?.id==='web'?{}:{putOff:await putOff.list()})}
     }catch(err){
+      outside?.snapshot(null)
       lastError=describe(err)
       console.warn(`Snapshot failed: ${lastError}`)
       return {error:true,...info()}
@@ -2039,9 +2270,11 @@ export default function activate(orca){
     try{const r=await service().messages(signal);if(r?.changed)answers.settle();return fitAnswer(allowed(r))}
     catch(err){lastError=describe(err);console.warn(`Messages failed: ${lastError}`);return {error:true}}
   })
+  // Hook for checking whether Orca keeps the plugin panel visible after a chat opens.
+  function afterChatOpen(result){return result}
   handle('openChat',async(input,{signal})=>{
     await ready
-    try{return await service().open(input?.token,signal)}catch{return {ok:false}}
+    try{return afterChatOpen(await service().open(input?.token,signal))}catch{return {ok:false}}
   })
   handle('openItem',async(input)=>{
     await ready
@@ -2058,15 +2291,54 @@ export default function activate(orca){
     const known=await prefs.ready(),now=prefs.view().prefs.usage
     if(!known||now===null)return {missing:'unsure'}
     if(now==='off')return {missing:'off'}
-    try{const u=await localUsage(4000,input?.force===true);return u?{...u,via:'local'}:{missing:'unavailable'}}
-    catch(err){console.warn('Usage failed:',text(err?.message||err).slice(0,200));return {missing:'failed'}}
+    try{const u=await localUsage(4000,input?.force===true);return u?{...u,...(Array.isArray(u.providers)?{providers:u.providers.map(p=>p.reason?{...p,reason:reasonKey(p.reason)}:p)}:{}),via:'local'}:{missing:'unavailable'}}
+    catch(err){console.warn('Usage failed:',err?.code||err?.name||'error');return {missing:'failed'}}
+  })
+  handle('usageBot',async(input,{panel,signal}={})=>{
+    await ready
+    const isWeb=panel?.id==='web'
+    let startGen=0
+    if(isWeb){
+      webSide.check()
+      if(!webSide.usageDetails||signal?.aborted)return {missing:'disabled'}
+      startGen=webSide.usageDetailsGen
+    }
+    const known=await prefs.ready(),now=prefs.view().prefs.usage
+    if(!known||now===null)return {missing:'unsure'}
+    if(now!=='full')return {missing:now==='off'?'off':'limits'}
+    const hasBotArg=!!input&&typeof input==='object'&&'bot' in input
+    let bot=null
+    if(hasBotArg&&input.bot!==null&&input.bot!==undefined){
+      if(typeof input.bot!=='string'||!input.bot.length||input.bot.length>128||/[\p{Cc}]/u.test(input.bot))return {missing:'invalid'}
+      bot=input.bot
+    }
+    const range=input?.range==='7d'?'7d':'24h'
+    try{
+      if(!usageRunner.last)await localUsage(4000,false)
+      if(signal?.aborted)return {missing:'disabled'}
+      const d=usageRunner.botDetail(bot,range,{includeTitles:!isWeb})
+      const after=prefs.view()
+      if(!after.known||after.prefs.usage!=='full')return {missing:after.prefs.usage==='off'?'off':after.prefs.usage==='limits'?'limits':'unsure'}
+      if(isWeb){
+        webSide.check()
+        if(!webSide.usageDetails||webSide.usageDetailsGen!==startGen||signal?.aborted)return {missing:'disabled'}
+      }
+      return d||{missing:'unavailable'}
+    }catch(err){console.warn('Usage bot detail failed:',err?.code||err?.name||'error');return {missing:'failed'}}
   })
   // The settings menu. Not in READ_REQUESTS: the browser view keeps its own look and cannot change what is read.
-  handle('prefs',async()=>{await ready;await prefs.ready();webSide.check();return prefsView()})
-  handle('setPrefs',async input=>{const r=await prefs.set(input);tellPrefs();return {...r,...prefsView()}})
+  handle('copyGuide',async()=>{if(!await guide)return {ok:false};try{return {ok:!!await defaultOpener.copy('Read ~/.config/bot-control/for-ai.md. Ask me what I want to change in Bot Control, then update only those settings and validate the result.')}}catch{return {ok:false}}})
+  handle('prefs',async input=>{
+    await ready;await prefs.ready()
+    if(typeof input?.locale==='string')outside?.locale?.(input.locale)
+    webSide.check();return prefsView()
+  })
+  handle('setPrefs',async input=>{const r=await prefs.set(input);if(r.ok)postLive({reload:true});else if(r.why==='changed')await prefs.ready();tellPrefs();return {...r,...prefsView()}})
   // 0.8.0: a decision option, sent to the item's bot. 0.10.4: through the answer book (createAnswerBook).
   handle('answer',async input=>{await ready;return answers.pick(input)})
   handle('answerUndo',async input=>{await ready;return answers.undo(input)})
+  // Decisions put off (put-off.mjs): the list, or one change of it. Not in READ_REQUESTS. Nothing goes to Orca's items or to a bot.
+  handle('putOff',async(input,{panel}={})=>{await ready;if(panel?.id==='web')return {ok:false};return input?.put||input?.drop?putOff.change(input):{ok:true,list:await putOff.list()}})
   handle('answers',async()=>{await ready;return answers.list()})
   // Which bot stands where on the open map (plans.mjs). The browser view may read them, not write them.
   // The choices first: on a new install they are the other key that proves the storage was read.
@@ -2075,8 +2347,33 @@ export default function activate(orca){
   handle('keepPlan',async input=>{await prefs.ready();return plans.keep(input)})
   // The browser view: the worker's saved map for a page's first paint (what the panel gets from storage).
   handlers.saved=async()=>{try{await prefs.ready();return allowed((await orca.storage?.get?.('lastSnapshot'))??null)}catch{return null}}
-  createLayoutSide({orca,handle,named:ownerNamed,dir:layoutDeps.dir,file:layoutFile,ready,service,changed:asked=>{postLive({reload:true});if(fileRules().usage.askGemini!==asked)usageRunner.again().catch(()=>{});layoutFile.keep().catch(()=>{})}})
+  const layoutWriter=createLayoutSide({orca,handle,named:ownerNamed,saveName:async(name,revision)=>{
+    const r=await prefs.set({displayName:name,revision});tellPrefs();if(r.ok)postLive({reload:true});return {...r,ownerName}
+  },dir:layoutDeps.dir,file:layoutFile,ready,service,changed:asked=>{prefs.ready().then(tellPrefs);postLive({reload:true});if(fileRules().usage.askGemini!==asked)usageRunner.again().catch(()=>{});layoutFile.keep().catch(()=>{})}})
   handle('webState',async()=>{await ready;webSide.check();return webSide.opener.state()})
   handle('webOpen',async()=>{await ready;webSide.check();return webSide.opener.open()})
+  if(orca.host?.call&&orca.commands?.register){
+    outside=createOutside({orca,known:current.activityOwners,latest:current.activitySnapshot,panelMs:LOOKING_MS,
+      openPanel:async signal=>{
+        const env={...process.env};delete env.ORCA_ENVIRONMENT;delete env.ORCA_PAIRING_CODE
+        await execute(binary,['plugin','open',ANSWER_FROM.slice('plugin:'.length),'--panel','bot-control'],{timeout:8000,signal,shell:false,env})
+      },
+      meta:ids=>{
+        const known=new Map((service().entries()||[]).map(b=>[b.id,b]))
+        const entries=ids.map(id=>known.get(id)||{id,name:id})
+        const meta=classifyBots(entries,fileRules())
+        for(const id of ids)if(!known.has(id)&&meta[id]?.name===id){
+          meta[id].name=''
+          if(meta[id].display===id)meta[id].display=''
+          if(!fileRules().bots.some(b=>b.key===id))meta[id].project=''
+        }
+        return meta
+      },
+      limits:()=>usageRunner.outsideLimits,
+      putOff
+    })
+    handle('panelCommand',async()=>outside.take())
+    ready.then(updateOutside).catch(()=>{})
+  }
   ready.then(webSide.check).catch(()=>{})
 }

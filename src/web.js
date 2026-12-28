@@ -6,15 +6,17 @@
 // own Orca, by a link; nothing is sent for it. A bar at the bottom says when the page is not live and why.
 (() => {
   'use strict'
+  const I18 = window.BotState.i18n
+  I18.choose('auto',navigator.language)
   const root = document.documentElement
   root.classList.add('bc-web')
   try { if (localStorage.getItem('bc-web.chats')) root.classList.add('bc-chats') } catch {}
   // Read-only is "only these": any other request stays on the page (the server refuses it too).
-  const READS = new Set(['status', 'snapshot', 'messages', 'usage', 'saved', 'art', 'plans'])
+  const READS = new Set(['status', 'snapshot', 'messages', 'usage', 'usageBot', 'saved', 'art', 'plans'])
   // The server beats every 15 s; this long without one (or anything else) and the line is dead.
   const QUIET_MS = 35000, OPEN_MS = 15000, ASK_MS = 10000, BUSY_MS = 10000
-  const READ_ONLY = 'View only on the web. Open it in Orca on the host.'
-  const HOME_ONLY = 'Only a bot’s Home chat opens from the web. Open this one in Orca.'
+  const READ_ONLY = () => I18.t('ui.viewOnlyOnTheWebOpenIt')
+  const HOME_ONLY = () => I18.t('ui.onlyABotSHomeChatOpens')
   // 0.15.4: on a Mac a bot's Home chat opens in that Mac's own Orca, by a link the system hands to it. The server
   // sends the bots' ids to a Mac only (web.mjs) and opens nothing itself. The chat's name on the page -> the bot's id,
   // from the last two reads (a button may be a moment older than the read).
@@ -42,7 +44,18 @@
   const liveFns = new Set(), events = new Map()
   let csrf = '', boot = '', session = null, es = null, state = 'connecting', why = '', retryT = 0, attempt = 0
   let hiddenAt = 0, dataAt = 0, actionAt = 0, shownState = '', flashT = 0, connectedOnce = false
-  let heardAt = 0, helloed = false, turn = 0, pressAt = 0
+  let heardAt = 0, helloed = false, turn = 0, pressAt = 0, usageDetails = false, usageDetailsGen = 0
+  const usageBotInFlight = new Set()
+  function applyUsageDetails(nextOn, nextGen) {
+    const on = !!nextOn, hasGen = Number.isFinite(nextGen)
+    const changed = on !== usageDetails || (hasGen && nextGen !== usageDetailsGen)
+    if (!changed) return
+    usageDetails = on
+    usageDetailsGen = hasGen ? nextGen : usageDetailsGen + 1
+    for (const ac of [...usageBotInFlight]) { try { ac.abort() } catch {} }
+    usageBotInFlight.clear()
+    emitLive({ usageDetails, usageDetailsGen })
+  }
   // Paused: a newer page of this device took the place. Only a press on Retry now or coming back to this page
   // ends it (connect); no late or failed request does, or the two would push each other out.
   let paused = false
@@ -82,6 +95,7 @@
     if (!r.ok) { await failed(r); throw Error('http ' + r.status) }
     const j = await r.json()
     csrf = String(j.csrf || '')
+    applyUsageDetails(j.usageDetails === true, j.usageDetailsGen)
     return j
   }
   const ensureSession = () => (session ??= getSession().catch(e => { session = null; throw e }))
@@ -93,6 +107,8 @@
     try { body = await r.clone().json() } catch {}
     const reason = body && typeof body.error === 'string' ? body.error : ''
     if (r.status === 401 || reason === 'session' || reason === 'csrf') { session = null; return 'session' }
+    if (reason === 'usage_details_off') { applyUsageDetails(false); return 'usage_details_off' }
+    if (r.status === 429 && reason === 'rate_limited') return 'other'
     if (r.status === 403 || r.status === 421 || reason === 'no_identity') { down('refused', reason || 'http ' + r.status); return 'refused' }
     if (r.status >= 500) { down('stopped', reason); return 'stopped' }
     return 'other'
@@ -124,15 +140,19 @@
   async function request(name, input, opts = {}) {
     if (name === 'openChat' && chatId(input?.token)) return openHere(input.token)
     if (name === 'keepPlan') return keepHere(input).catch(() => ({ ok: false, refused: true })) // a browser that keeps nothing: the map is drawn all the same
+    if (name === 'usageBot' && !usageDetails) return { missing: 'disabled' }
     // A note only right after a press: the panel may ask for something by itself.
     if (!READS.has(name)) { if (Date.now() - pressAt < 1500) { actionAt = Date.now(); readOnlyToast() } return { ok: false, reason: 'read_only' } }
     for (let i = 0; i < 2; i++) {
       await ensureSession()
+      if (name === 'usageBot' && !usageDetails) return { missing: 'disabled' }
+      const myUsageGen = usageDetailsGen
       const ac = new AbortController()
       let late = false
       const t = setTimeout(() => { late = true; ac.abort() }, opts.timeoutMs || 30000)
       const stop = () => ac.abort()
       opts.signal?.addEventListener?.('abort', stop)
+      if (name === 'usageBot') usageBotInFlight.add(ac)
       let r, j
       try {
         r = await fetch('/api/request', {
@@ -143,17 +163,23 @@
         // The answer's body can stop halfway too: it is read inside the time limit.
         if (r.ok) j = await r.json()
       } catch (e) {
+        // Usage details turned off or toggled mid-flight: discard silently without marking the connection lost.
+        if (name === 'usageBot' && (!usageDetails || usageDetailsGen !== myUsageGen)) return { missing: 'disabled' }
         // No answer, or none in time, counts as cut off: say so and connect again. A request the panel itself gave up does not.
         if (late || !ac.signal.aborted) lost()
         throw e
-      } finally { clearTimeout(t); opts.signal?.removeEventListener?.('abort', stop) }
+      } finally { clearTimeout(t); opts.signal?.removeEventListener?.('abort', stop); if (name === 'usageBot') usageBotInFlight.delete(ac) }
       if (r.ok) {
+        if (name === 'usageBot' && (!usageDetails || usageDetailsGen !== myUsageGen)) return { missing: 'disabled' }
         if (name === 'snapshot' && j && !j.error) { dataAt = Date.now(); learnChats(j) }
         // Requests still work without a live line: the header must not call this Live.
-        if (state === 'busy' && j && j.live && j.live.mode) { j.live = { mode: 'polling', label: 'Offline', reason: OFF_WHY.busy }; setTimeout(offlineWord) }
+        if (state === 'busy' && j && j.live && j.live.mode) { j.live = { mode: 'polling', label: I18.t('ui.offline'), reason: OFF_WHY().busy }; setTimeout(offlineWord) }
         return name === 'plans' ? plansHere(j) : keepNames(j)
       }
-      if (await failed(r) === 'session' && i === 0) continue
+      if (name === 'usageBot' && (!usageDetails || usageDetailsGen !== myUsageGen)) return { missing: 'disabled' }
+      const kind = await failed(r)
+      if (kind === 'usage_details_off') return { missing: 'disabled' }
+      if (kind === 'session' && i === 0) continue
       throw Error('http ' + r.status)
     }
   }
@@ -163,8 +189,8 @@
     clearTimeout(retryT); retryT = 0; paused = false
     if (es) { es.close(); es = null }
     const mine = ++turn
-    // Whether there is room now, not what a request in between was told.
-    if (state === 'busy') session = null
+    // Always refresh session state on reconnect so toggled settings (like web.usageDetails) apply at once.
+    if (connectedOnce || state !== 'connecting') session = null
     ensureSession().then(s => {
       if (mine !== turn) return
       // Every place for a live line is taken by other devices: no use in knocking, look again in a while.
@@ -172,19 +198,25 @@
       const src = new EventSource('/api/events')
       es = src; heardAt = Date.now(); helloed = false
       const heard = () => { if (es === src) heardAt = Date.now() }
-      for (const n of ['hello', 'live', 'orca', 'ping']) src.addEventListener(n, heard)
+      for (const n of ['hello', 'live', 'orca', 'ping', 'usageDetails']) src.addEventListener(n, heard)
+      src.addEventListener('usageDetails', e => {
+        if (es !== src) return
+        let d = {}; try { d = JSON.parse(e.data) } catch { return }
+        if (typeof d.on === 'boolean') applyUsageDetails(d.on, d.gen)
+      })
       src.addEventListener('hello', e => {
         let d = {}; try { d = JSON.parse(e.data) } catch {}
         if (es !== src) return
         helloed = true
         const restarted = !!boot && d.boot && d.boot !== boot
         boot = d.boot || boot
+        if (typeof d.usageDetails === 'boolean') applyUsageDetails(d.usageDetails, d.usageDetailsGen)
         attempt = 0
         const was = state
         up()
         if (d.live && d.live.mode) emitLive({ mode: d.live.mode, label: d.live.label, reason: d.live.reason || '' })
         // Back after a drop or a restart: read everything again (what came meanwhile was missed).
-        if (restarted || was === 'busy' || (connectedOnce && was !== 'live')) { emitLive({ reload: true }); flash(restarted ? 'Bot Control restarted on the host. Data reloaded.' : 'Reconnected. Data reloaded.') }
+        if (restarted || was === 'busy' || (connectedOnce && was !== 'live')) { emitLive({ reload: true }); flash(restarted ? I18.t('ui.botControlRestartedOnTheHostData') : I18.t('ui.reconnectedDataReloaded')) }
         connectedOnce = true
       })
       src.addEventListener('live', e => { let d; try { d = JSON.parse(e.data) } catch { return } if (d && typeof d === 'object' && (d.items || d.flows || d.workers || d.busy)) dataAt = Date.now(); emitLive(keepNames(d)) })
@@ -226,7 +258,9 @@
       if (mine !== turn) return
       if (r.ok) {
         session = null
-        if ((await r.json().catch(() => ({}))).busy) { if (mine === turn) busy(); return }
+        const j = await r.json().catch(() => ({}))
+        if (typeof j.usageDetails === 'boolean') applyUsageDetails(j.usageDetails, j.usageDetailsGen)
+        if (j.busy) { if (mine === turn) busy(); return }
         // The line never opened though the server answers: not at once again and again.
         if (mine === turn) retry(opened ? 300 : undefined)
         return
@@ -242,8 +276,8 @@
     retryT = setTimeout(connect, wait)
   }
   function up() { state = 'live'; why = ''; paint() }
-  const OFF_WHY = { stopped: 'Bot Control is not running on the host', refused: 'access refused', busy: 'too many pages are open', unreachable: 'the host is not reachable' }
-  function offlineWord() { const lv = document.querySelector('#live .lv'); if (lv && state !== 'live') lv.textContent = 'Offline' }
+  const OFF_WHY = () => ({ stopped: I18.t('ui.botControlIsNotRunningOnThe'), refused: I18.t('ui.accessRefused'), busy: I18.t('ui.tooManyPagesAreOpen'), unreachable: I18.t('ui.theHostIsNotReachable') })
+  function offlineWord() { const lv = document.querySelector('#live .lv'); if (lv && state !== 'live') lv.textContent = I18.t('ui.offline') }
   function down(next, reason = '') {
     if (paused && next !== 'refused') return
     if (state === 'refused' && next !== 'refused' && next !== 'busy') return
@@ -251,7 +285,7 @@
     state = next; why = reason
     if (changed) {
       // The header goes from Live to Polling (with the reason in its tooltip) and its word to Offline.
-      emitLive({ mode: 'polling', label: 'Offline', reason: OFF_WHY[next] })
+      emitLive({ mode: 'polling', label: I18.t('ui.offline'), reason: OFF_WHY()[next] })
       requestAnimationFrame(offlineWord)
     }
     paint()
@@ -263,20 +297,20 @@
     if (bar || !document.body) return bar
     bar = document.createElement('div')
     bar.id = 'web-conn'; bar.className = 'web-conn'; bar.setAttribute('role', 'status'); bar.setAttribute('aria-live', 'polite'); bar.hidden = true
-    bar.innerHTML = '<i class="wc-dot" aria-hidden="true"></i><span class="wc-t"></span><button type="button" class="wc-retry">Retry now</button>'
+    bar.innerHTML = '<i class="wc-dot" aria-hidden="true"></i><span class="wc-t"></span><button type="button" class="wc-retry"></button>'
     bar.querySelector('.wc-retry').onclick = () => { attempt = 0; session = null; if (state !== 'refused') state = 'connecting'; paint(); connect() }
     document.body.appendChild(bar)
     return bar
   }
   function text() {
-    const since = dataAt ? ' Showing data from ' + hm(dataAt) + ' ' + tz(dataAt) + '.' : ''
-    if (state === 'connecting') return 'Connecting to the host…'
-    if (state === 'unreachable') return (navigator.onLine === false ? 'This device is offline.' : 'Can’t reach the host. Check Tailscale on this device; the host may be asleep.') + since + ' Retrying…'
-    if (state === 'stopped') return 'Bot Control isn’t running on the host: Orca is closed or the plugin is restarting.' + since + ' Retrying…'
-    if (state === 'busy' && why === 'replaced') return 'Paused: Bot Control was opened in another window on this device and there is no room for both.' + since + ' Press Retry now to go on here.'
-    if (state === 'busy') return 'Too many Bot Control pages are open. Close one on another device.' + since + ' Trying again every 10 seconds.'
-    if (state === 'refused' && why === 'no_devices') return 'No device is allowed yet. Add this one to “web.devices” in layout.json on the host.'
-    if (state === 'refused') return 'Access refused' + (why ? ' (' + why + ')' : '') + '. This page opens only on the devices listed under “web.devices” in layout.json on the host.'
+    const since = dataAt ? ' '+I18.t('web.last',{t:hm(dataAt)+' '+tz(dataAt)}) : ''
+    if (state === 'connecting') return I18.t('ui.connectingToTheHost')
+    if (state === 'unreachable') return (navigator.onLine === false ? I18.t('ui.thisDeviceIsOffline') : I18.t('ui.canTReachTheHostCheckTailscale')) + since + I18.t('ui.retrying')
+    if (state === 'stopped') return I18.t('ui.botControlIsnTRunningOnThe') + since + I18.t('ui.retrying')
+    if (state === 'busy' && why === 'replaced') return I18.t('ui.pausedBotControlWasOpenedInAnother') + since + I18.t('ui.pressRetryNowToGoOnHere')
+    if (state === 'busy') return I18.t('ui.tooManyBotControlPagesAreOpen') + since + I18.t('ui.tryingAgainEvery10Seconds')
+    if (state === 'refused' && why === 'no_devices') return I18.t('ui.noDeviceIsAllowedYetAddThis')
+    if (state === 'refused') return I18.t('web.refused',{why:why?' ('+why+')':''})
     return ''
   }
   function paint() {
@@ -286,6 +320,7 @@
     clearTimeout(flashT); flashT = 0
     b.className = 'web-conn wc-' + (state === 'busy' ? 'stopped' : state)
     b.querySelector('.wc-t').textContent = text()
+    b.querySelector('.wc-retry').textContent = I18.t('ui.retryNow')
     b.querySelector('.wc-retry').hidden = state === 'connecting'
     // "Connecting" shows only if it takes a while (no flash on every load).
     if (state === 'connecting' && shownState !== 'connecting') { shownState = state; setTimeout(() => { if (state === 'connecting') b.hidden = false }, 1500); return }
@@ -303,8 +338,8 @@
 
   // ---- Read-only: presses on actions say so instead of doing anything ----
   let toastT = 0
-  let note = READ_ONLY
-  function readOnlyToast(text = READ_ONLY) {
+  let note = READ_ONLY()
+  function readOnlyToast(text = READ_ONLY()) {
     note = text
     const el = document.getElementById('toast'); if (!el) return
     el.textContent = note; el.hidden = false
@@ -319,7 +354,7 @@
     const chat = el.matches(CHAT_SEL), token = !chat ? '' : (el.matches('.d-open') ? document.querySelector('#detail .d-head .chat') : el)?.dataset.token
     if (chat && chatId(token)) return // the panel asks for it, and request() above makes the link
     e.preventDefault(); e.stopImmediatePropagation()
-    actionAt = Date.now(); readOnlyToast(chat && chats && token ? HOME_ONLY : READ_ONLY)
+    actionAt = Date.now(); readOnlyToast(chat && chats && token ? HOME_ONLY() : READ_ONLY())
   }, true)
   // A path not caught above (an attention mark that opens an item, a key): the panel's own "could not
   // open" toast right after an action request becomes the read-only note.
@@ -331,13 +366,13 @@
 
   // ---- Touch: a tap opens details (no hover cards, they would stay open over the page); a sideways
   // swipe on the Work list, the bot list or the project bar switches projects, as a trackpad swipe does in Orca
-  // (same 12 % of the width, or a quick flick). On the map in space a sideways drag turns it, as in Orca; the list of cards swipes too.
+  // (same 12 % of the width, or a quick flick). On the map in space a sideways drag turns it, as in Orca; the grouped list swipes too.
   addEventListener('pointerdown', e => root.classList.toggle('bc-touch', e.pointerType === 'touch' || e.pointerType === 'pen'), true)
   let sw = null
   addEventListener('touchstart', e => {
     sw = null
     if (e.touches.length !== 1) return
-    const zone = e.target?.closest?.('#now:not([hidden]), .proj-bar, .proj-map.flat')
+    const zone = e.target?.closest?.('#now:not([hidden]), .proj-bar, #bot-list:not([hidden])')
     if (!zone || e.target.closest('input, textarea, [contenteditable], .nt-list')) return
     for (let el = e.target; el && el !== zone; el = el.parentElement)
       if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return
@@ -383,8 +418,8 @@
   }
   window.orca = {
     api: { major: 1, minor: 10 },
-    locale: navigator.language || 'en-US',
-    web: { readOnly: true, opensChat: token => !!chatId(token), get state() { return state } },
+    get locale() { return navigator.language || 'en-US' },
+    web: { labels:paint, readOnly: true, opensChat: token => !!chatId(token), get usageDetails() { return usageDetails }, get state() { return state } },
     on(name, fn) {
       if (!events.has(name)) events.set(name, new Set())
       events.get(name).add(fn)

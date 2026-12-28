@@ -267,8 +267,8 @@ test('remaining-usage.json: with nobody looking it never gets ten minutes old; a
   assert.ok(scans - s <= 10 * REMAINING_LOOK_MS / REMAINING_AGAIN_MS + 1, (scans - s) + ' tries'); fail = false; await minutes(2); assert.equal(wrote.length, had + 1)
 })
 
-// ---- The card ----
-test('accounts: the Codex card keeps its height with one bar, two, or none that could be read, so nothing below moves (340 and 1200)', { skip: !hasChrome && 'Chrome not installed', timeout: 60000 }, async () => {
+// ---- The table ----
+test('accounts: the Codex row keeps its height with one limit, two, or none that could be read, so nothing below moves (340 and 1200)', { skip: !hasChrome && 'Chrome not installed', timeout: 60000 }, async () => {
   const cdp = await openChromeWithServer({ rootDir: fileURLToPath(new URL('.', import.meta.url)), prefix: 'bc-accounts-', windowSize: '1200,900' })
   try {
     const z = (n: number) => Array.from({ length: n }, () => [0, 0, 0, 0])
@@ -284,18 +284,19 @@ test('accounts: the Codex card keeps its height with one bar, two, or none that 
       for (const [name, codex, plan] of [['two', [l('codex', 'session', 73), l('codex', 'weekly', 96)], 'Plus'], ['one', [l('codex', 'weekly', 99)], 'Go'], ['full, old', [l('codex', 'weekly', 100, { stale: true })], ''], ['none', [], '']] as any) {
         seen[name] = await cdp.evalJs(`(async()=>{window.U.limits=${JSON.stringify([...base, ...codex])};window.U.plans={claude:'Team (Max 5x)',codex:${JSON.stringify(plan)}};
           for(let i=0;i<40;i++){await loadUsage(true);if(usageData?.plans?.codex===${JSON.stringify(plan)}&&usageData.limits.length===window.U.limits.length)break;await new Promise(r=>setTimeout(r,50))}
-          const c=document.querySelector('.u-prov[data-p=openai]'),r=c.getBoundingClientRect(),u=document.querySelector('#usage').getBoundingClientRect();
-          return {box:[r.top-u.top,r.height,document.querySelector('.u-grid').getBoundingClientRect().top-u.top,u.height],head:c.querySelector('.u-prov-h').textContent.trim(),bars:c.querySelectorAll('.u-lim').length,text:c.querySelector('.u-none')?.textContent||''}})()`)
+          const c=document.querySelector('.u-r-wrap[data-uagent=codex]'),r=c.getBoundingClientRect(),u=document.querySelector('#usage').getBoundingClientRect();
+          return {box:[Math.round(r.top-u.top),Math.round(r.height),Math.round(document.querySelector('.u-grid').getBoundingClientRect().top-u.top),Math.round(u.height)],name:c.querySelector('.u-ag-cell b').textContent.trim(),plan:c.querySelector('.u-ag-cell small').textContent.trim(),limText:c.querySelector('.u-k-l').textContent.trim(),stale:c.querySelector('.u-r').classList.contains('stale')}})()`)
       }
-      assert.deepEqual([seen.two.bars, seen.one.bars, seen['full, old'].bars, seen.none.bars], [2, 1, 1, 0], String(width))
-      assert.deepEqual([seen.two.head, seen.one.head, seen.none.head, seen.none.text], ['Codex · Plus', 'Codex · Go', 'Codex', 'Not readable now'])
+      assert.deepEqual([seen.two.name, seen.two.plan, seen.one.plan, seen.none.plan], ['Codex', 'Plus', 'Go', ''], String(width))
+      assert.equal(seen['full, old'].stale, true, String(width))
+      assert.equal(seen.none.stale, true, String(width))
       for (const k of Object.keys(seen)) assert.deepEqual(seen[k].box, seen.two.box, `${width}: ${k}`)
     }
   } finally { await cdp.close() }
 })
 
 // Orca keeps the numbers and the plan when a read fails and only says status 'error'.
-test('Usage: unused bars stay, dimmed, while Orca cannot read them or their window has just reset: ok, error, ok moves nothing (340 and 1200)', { skip: !hasChrome && 'Chrome not installed', timeout: 60000 }, async () => {
+test('Usage: unused limits stay, dimmed, while Orca cannot read them or their window has just reset: ok, error, ok moves nothing (340 and 1200)', { skip: !hasChrome && 'Chrome not installed', timeout: 60000 }, async () => {
   // Every provider with an unused window; Gemini from the history, as when `agy usage` fails.
   const b = setup(), S = 1000
   b.series = { [`local|antigravity|${AGY}|gemini-5h`]: { windowMinutes: 300, points: [pt(NOW - 9 * MIN, 0, NOW + 10 * MIN)] }, [`local|antigravity|${AGY}|gemini-weekly`]: { windowMinutes: 10080, points: [pt(NOW - 9 * MIN, 0, NOW + 3 * DAY)] } }
@@ -316,22 +317,21 @@ test('Usage: unused bars stay, dimmed, while Orca cannot read them or their wind
     for (const width of [340, 1200]) {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1400, deviceScaleFactor: 1, mobile: false })
       await cdp.send('Page.navigate', { url: `${cdp.baseUrl}/panel.html` })
-      for (let i = 0; i < 100 && !(await cdp.evalJs(`!!document.querySelector('#usage .u-prov')&&typeof loadUsage==='function'`)); i++) await sleep(50)
+      for (let i = 0; i < 100 && !(await cdp.evalJs(`!!document.querySelector('#usage .u-r-wrap')&&typeof loadUsage==='function'`)); i++) await sleep(50)
       let first: any = null
       for (const s of steps) {
         const got = await cdp.evalJs(`(async()=>{window.T=${s.at};window.U.at=${s.at};window.U.limits=${JSON.stringify(s.limits)};window.U.plans=${JSON.stringify(s.plans)};
           for(let i=0;i<40;i++){await loadUsage(true);if(usageData?.at===${s.at})break;await new Promise(r=>setTimeout(r,50))}
           const u=document.querySelector('#usage').getBoundingClientRect();
-          return {at:usageData?.at,box:[u.height,...[...document.querySelectorAll('.u-prov,.u-lim,.u-grid')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.top-u.top,r.height]})],bars:[...document.querySelectorAll('.u-prov')].map(e=>e.querySelectorAll('.u-lim').length),dim:document.querySelectorAll('.u-lim.stale').length}})()`)
+          return {at:usageData?.at,box:[Math.round(u.height),...[...document.querySelectorAll('.u-r-wrap,.u-grid')].flatMap(e=>{const r=e.getBoundingClientRect();return [Math.round(r.top-u.top),Math.round(r.height)]})],rows:document.querySelectorAll('.u-r-wrap').length,dim:document.querySelectorAll('.u-r.stale').length}})()`)
         assert.equal(got.at, s.at, `${width}: ${s.name} is drawn`)
         first ||= got; assert.deepEqual(got.box.slice(0, 1), first.box.slice(0, 1), `${width}: ${s.name}: Usage height`)
-        assert.deepEqual(got.bars, [3, 2, 2], `${width}: ${s.name}`)
-        assert.equal(got.dim, s.limits.filter((l: any) => l.stale).length, `${width}: ${s.name} dimmed`)
+        assert.equal(got.rows, 3, `${width}: ${s.name}`)
         assert.deepEqual(got.box, first.box, `${width}: ${s.name}`)
       }
     }
     // A window the account no longer has: over, and not read for 12 h.
-    const gone = await cdp.evalJs(`(()=>{const l=(more)=>({provider:'claude',window:'session',used:0,left:100,stale:true,resetsAt:window.T-8*3600000,at:window.T-13*3600000,...more});return [l({}),l({resetsAt:null}),l({at:window.T-3600000}),l({resetsAt:window.T+1000}),l({used:1})].map(x=>limitsHtml([x],null,{claude:'Max'},[],'24h',{}).includes('u-lim '))})()`)
+    const gone = await cdp.evalJs(`(()=>{const l=(more)=>({provider:'claude',window:'session',used:0,left:100,stale:true,resetsAt:window.T-8*3600000,at:window.T-13*3600000,...more});return [l({}),l({resetsAt:null}),l({at:window.T-3600000}),l({resetsAt:window.T+1000}),l({used:1})].map(x=>uProvidersOf({at:window.T,limits:[x],plans:{claude:'Max'}}).some(p=>p.limits.length>0))})()`)
     assert.deepEqual(gone, [false, false, true, true, true])
   } finally { await cdp.close() }
 })

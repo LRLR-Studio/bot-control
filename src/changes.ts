@@ -30,7 +30,7 @@ export function page(s: State) {
   const list: string[] = a.pages.map((p: any) => p.id), project = list.includes(s.project) ? s.project : list[0], of = (id: string) => { const side = a.bots.get(id)?.side; return side ? a.pages.find((p: any) => p.side === side)?.id || '' : '' }
   return { list, project, of, seen: s.bots.map(b => b.id).filter(id => project === 'all' || list.length < 2 || !of(id) && !a.bots.get(id)?.side || of(id) === project) }
 }
-export const listed = (s: State) => s.width < 640, covered = (s: State) => (!!s.open || !!s.setup) && s.width < 760 // the bots as a list; the details or the settings instead of the map
+export const listed = (s: State) => s.width < 640 || s.prefs.botView === 'list', covered = (s: State) => (!!s.open || !!s.setup) && s.width < 760 // the bots as a list; the details or the settings instead of the map
 export const mapUp = (s: State) => s.tab === 'map' && !listed(s) && !covered(s)
 
 // ---- The table ----
@@ -39,7 +39,7 @@ export type Change = { name: string, then: (s: State) => State, does: (p: Panel,
 const CHANGES: Change[] = []
 const row = (name: string, then: Change['then'], does: Change['does'], when: Change['when'] = () => true, moves: Change['moves'] = '') => { CHANGES.push({ name, then, does, when, moves }) }
 const news: Change['does'] = (p, s) => p.news(s), with_ = (more: Partial<State>) => (s: State): State => ({ ...s, ...more }), copy = <T>(v: T): T => structuredClone(v)
-// The window. 640 and 680: the list, and out of it; 2098: the details stand beside the content from there on.
+// The window. 640: the map becomes available; 2098: the details stand beside the content from there on.
 for (const width of [340, 630, 700, 1000, 1200, 1600, 2090, 2110, 2128, 2560]) row(`${width} px wide`, with_({ width }), (p, s) => p.size(s.width, s.height), s => s.width !== width)
 for (const height of [720, 800, 900]) row(`${height} px high`, with_({ height }), (p, s) => p.size(s.width, s.height), s => s.height !== height)
 row('a tall window', with_({ width: 1000, height: 1700 }), (p, s) => p.size(s.width, s.height))
@@ -81,8 +81,14 @@ row('the Work list', s => ({ ...s, tab: 'now', at: null }), p => p.tab('now'), s
 row('back to the bots', with_({ tab: 'map' }), p => p.tab('map'), s => s.tab === 'now' && !covered(s))
 // The menu.
 const choice = (key: string, a: string, b: string, name: string, moves: Change['moves'] = '', when: Change['when'] = () => true) => row(name, s => ({ ...s, prefs: { ...s.prefs, [key]: s.prefs[key] === b ? a : b } }), (p, s) => p.pref(key, s.prefs[key]), when, moves)
+choice('language', 'auto', 'ko', 'Language')
+choice('listLook', 'compact', 'detailed', 'Detailed list')
+choice('listLook', 'compact', 'first', 'Now first list')
+choice('botView', 'map', 'list', 'Bot view')
 choice('layout', 'scatter', 'orbit', 'Map layout'); choice('groupCircles', 'on', 'off', 'Group circles', 'none'); choice('projectAreas', 'off', 'on', 'Project areas', 'none')
 choice('allTab', 'on', 'off', 'All projects tab'); choice('traces', '10h', 'day', 'Lines stay', 'none'); choice('places', 'file', 'auto', 'Places', '', s => !!s.seats); choice('motion', 'on', 'off', 'Motion', 'none'); choice('theme', 'dark', 'light', 'Theme', 'none'); choice('clock', '24h', '12h', 'Clock', 'none')
+choice('botDetails', 'chats', 'tasks', 'Bot details', 'none')
+choice('timeline', 'off', 'on', 'Work timeline', 'none'); choice('putOff', 'off', 'on', 'Put off decisions', 'none'); choice('answerTimes', 'off', 'on', 'Waiting times', 'none')
 choice('open', 'last', 'bots', 'Open on', 'none') // not 'work': what is opened anew here is then taken to its tab by hand
 row('Worker cards', s => ({ ...s, cards: !s.cards }), p => p.cards(), mapUp, 'none')
 // Out of sight and back. What the panel is told meanwhile is taken in, and drawn when it shows.
@@ -107,7 +113,7 @@ for (const c of CHANGES.slice(-2)) c.reads = true
 export { CHANGES }
 
 // ---- What it begins with ----
-const start = (more: Partial<State>): State => ({ bots: [], raw: null, seats: null, busy: {}, asks: [], says: [], width: 1600, height: 900, tab: 'map', project: 'all', open: null, at: null, prefs: { layout: 'scatter', groupCircles: 'on', projectAreas: 'off', allTab: 'on', traces: '10h', places: 'file', motion: 'on', theme: 'dark', clock: '24h', open: 'last' }, cards: false, fails: false, old: false, hand: false, put: [], ...more })
+const start = (more: Partial<State>): State => ({ bots: [], raw: null, seats: null, busy: {}, asks: [], says: [], width: 1600, height: 900, tab: 'map', project: 'all', open: null, at: null, prefs: { layout: 'scatter', groupCircles: 'on', projectAreas: 'off', allTab: 'on', traces: '10h', places: 'file', motion: 'on', theme: 'dark', clock: '24h', open: 'last', botDetails: 'chats' }, cards: false, fails: false, old: false, hand: false, put: [], ...more })
 const madeStart = (n: number, projects: number, groups: boolean, more: Partial<State> = {}) => start({ bots: madeBots(n), raw: madeLayout(n, projects, groups), busy: { [madeId(1)]: 2 }, ...more })
 export const STARTS: Record<string, State> = {
   'nobody': start({}), '14 bots without projects': madeStart(14, 0, false), 'one project in groups': madeStart(9, 1, true),
@@ -127,7 +133,7 @@ export type Panel = {
   name(id: string): Promise<number | null> // how high that bot's name is written, px; null where its card is one line or an icon
   kept(): Promise<any>, end(): any // kept: the places the worker keeps
 }
-export type Layer = { open(s: State, kept: any): Promise<Panel>, near: number } // near: px two pictures may differ, for what is rounded
+export type Layer = { open(s: State, kept: any): Promise<Panel>, partNotice(part: NonNullable<State["part"]>): string, near: number } // near: px two pictures may differ, for what is rounded
 
 // ---- The comparison ----
 // Where the screen is meant to be another than one opened now. Each with its reason; nothing else is let through.
@@ -207,17 +213,21 @@ const TURNED_MIN = 7.8 // px: how high a name pointed at on a turned map is at l
 // Plays the steps and looks after every rest. mind: the known faults are left out (KNOWN).
 export async function play(layer: Layer, from: State, steps: Step[], known: Known = () => false): Promise<{ fault: Fault | null, state: State, looks: number, played: number }> {
   let s = settle(from), looks = 0, played = 0, rested = true; const p = await layer.open(s, {}); let was: Picture | null = await rest(p), says = new Set((was as Picture).says)
+  // A partial read can be superseded before the next rest. Only the exact
+  // notice of an intermediate snapshot is allowed, and only until that rest.
+  const partial = new Set<string>()
   async function rest(p: Panel) { await p.rest(); return p.picture() }
   try {
     for (const [at, [name, wait]] of steps.entries()) {
       const c = BY.get(name); if (!c) throw Error('no such change: ' + name); if (!c.when(s)) continue
       const before = s, turned = s.hand; s = settle(c.then(s))
+      if (s.part) partial.add(layer.partNotice(s.part))
       played++; for (const t of s.says) says.add(t); if (s.fails || c.reads) says.add(FAILED); if (s.old) says.add(OLD); await c.does(p, s, before)
       const found = (what: string[]): Fault | null => { const left = what.filter(w => !known(w, name, { ...s, hand: s.hand || turned })); return left.length ? { at, change: name, what: left } : null }
       if (wait !== REST && at < steps.length - 1) { await p.wait(wait); rested = false; continue }
       looks++; let now = await rest(p); const what = await p.wrong()
       // Notices of neither the state before nor this one, however short they stood there.
-      const due = new Set([...says, ...now.says]), odd = (await p.passing()).filter(t => ![...due].some(d => t.endsWith(d.slice(-20)))); if (odd.length) what.push(`a notice that was never true: ${[...new Set(odd)].join(' / ')}`)
+      const due = new Set([...says, ...now.says]), odd = (await p.passing()).filter(t => !partial.has(t) && ![...due].some(d => t.endsWith(d.slice(-20)))); if (odd.length) what.push(`a notice that was never true: ${[...new Set(odd)].join(' / ')}`)
       const loose = unlike(s); for (const id of unlike(before)) loose.add(id)
       if (rested && was && c.moves && !(c.moves === 'one' && seated(s)) && mapUp(before) && mapUp(s) && !before.hand && !s.hand && was.whole && now.whole) {
         const owes = (s.at || s.open) && /decisions/.test(name) // a decision ties the owner to that bot, or no longer: the owner's card gets larger or smaller where it stands
@@ -230,6 +240,7 @@ export async function play(layer: Layer, from: State, steps: Step[], known: Know
       const q = await layer.open(s, await p.kept())
       try { let then = await rest(q); if (mapUp(s) && ON_PURPOSE[1].when(s, now, then)) { await p.fit(); await q.fit(); s = { ...s, at: null }; now = await rest(p); then = await rest(q) } what.push(...differences(but(now, loose, s.old), but(then, loose, s.old), layer.near), ...(await p.wrong())) } finally { await q.end() }
       const f = found(what); if (f) return { fault: f, state: s, looks, played }
+      partial.clear()
       was = now; rested = true; if (!s.fails) s = { ...s, stale: false }; says = new Set(now.says)
     }
     return { fault: null, state: s, looks, played }

@@ -36,18 +36,18 @@ function drawProjectTabs(){
   const p=pid==='all'?st?.projects&&allCounts():st?.projects?.[pid];
   if(!p){meta.innerHTML='';continue}
   const parts=[];
-  if(p.workingCount>0)parts.push('<span class="pt-work"><i class="dot" aria-hidden="true"></i>'+p.workingCount+'<span class="pt-word"> working</span></span>');
+  if(p.workingCount>0)parts.push('<span class="pt-work"><i class="dot" aria-hidden="true"></i>'+p.workingCount+'<span class="pt-word"> '+I18.t('ui.working')+'</span></span>');
   // 0.10.4: ◆ counts what still waits for the owner; an answer on its way to its bot shows as ◌.
   const sentN=p.handedCount||0,decN=p.decisionCount-sentN;
   if(decN>0)parts.push('<span class="pt-dec">◆ '+decN+'</span>');
   else if(sentN)parts.push('<span class="pt-sent">◌ '+sentN+'</span>');
-  if(!parts.length&&p.bots.length)parts.push('<span class="pt-word">Idle</span>');
+  if(!parts.length&&p.bots.length)parts.push('<span class="pt-word">'+I18.t('ui.idle')+'</span>');
   const html=parts.join('');
   if(meta.innerHTML!==html)meta.innerHTML=html;
   const titleParts=[pageTitle(pid)];
-  if(p.workingCount)titleParts.push(p.workingCount+' working');
-  if(decN>0)titleParts.push(decN+' '+(decN===1?'decision':'decisions'));
-  if(sentN)titleParts.push(sentN+' '+(sentN===1?'answer':'answers')+' sent');
+  if(p.workingCount)titleParts.push(fill(T.list.working,{n:p.workingCount}));
+  if(decN>0)titleParts.push(I18.count('decision',decN));
+  if(sentN)titleParts.push(I18.count('sent',sentN));
   tab.title=titleParts.join(' · ')+' (Shift+←/→)';
  }
  syncProjectIndicator();
@@ -90,12 +90,12 @@ const pageBeside=d=>PROJECT_LIST[PROJECT_LIST.indexOf(ui.project)+d];
 // axisRatio tell it from a vertical scroll that wobbles. (Over the map: map3d.js wheel.)
 const SWIPE={commit:0.12,quiet:200,axisMin:6,axisRatio:1.4};
 let swipe=null;
-$('#now').addEventListener('wheel',e=>{
+for(const surface of [$('#now'),$('#day'),$('#bot-list')])surface.addEventListener('wheel',e=>{
  if(!data||e.ctrlKey)return;
  const k=e.deltaMode===1?16:e.deltaMode===2?innerWidth:1,now=performance.now();let dx=e.deltaX*k,dy=e.deltaY*k;
  if(e.shiftKey&&!dx){dx=dy;dy=0}
  if(!swipe||now-swipe.last>SWIPE.quiet){
-  let inner=false;for(let el=e.target;el&&el.id!=='now';el=el.parentElement)if(el.scrollWidth>el.clientWidth+1&&/auto|scroll/.test(getComputedStyle(el).overflowX))inner=true;
+  let inner=false;for(let el=e.target;el&&el!==surface;el=el.parentElement)if(el.scrollWidth>el.clientWidth+1&&/auto|scroll/.test(getComputedStyle(el).overflowX))inner=true;
   swipe={inner,axis:null,ax:0,ay:0,acc:0,done:false};
  }
  const g=swipe;g.last=now;if(g.inner)return;
@@ -103,7 +103,7 @@ $('#now').addEventListener('wheel',e=>{
  if(g.axis!=='x')return;
  e.preventDefault();if(g.done)return;
  g.acc+=dx;
- if(Math.abs(g.acc)/($('#now').clientWidth||1)>=SWIPE.commit){g.done=true;const to=pageBeside(g.acc>0?1:-1);if(to)projectTo(to)}
+ if(Math.abs(g.acc)/(surface.clientWidth||1)>=SWIPE.commit){g.done=true;const to=pageBeside(g.acc>0?1:-1);if(to)projectTo(to)}
 },{passive:false});
 // Capture phase, unless typing in an input: Shift+Left/Right go to the page beside, Shift+Up/Down to the project above or
 // below the owner (from there, the other way leads back to where all are together).
@@ -124,9 +124,9 @@ document.addEventListener('keydown',e=>{
 const shownTab=()=>$('#mapview').hidden?'now':'map';
 const tabsAgree=tab=>shownTab()===tab&&$('.tabs').dataset.on===tab&&[...document.querySelectorAll('.tabs [role=tab]')].every(b=>(b.getAttribute('aria-selected')==='true')===(b.dataset.tab===tab));
 function tabTo(tab,focus=false){
- if(tab!=='map'&&tab!=='now')tab='map';
+ if(tab!=='map'&&tab!=='now'||tab==='now'&&prefsNow.hideWork==='on')tab='map';
  if(ui.tab===tab&&!focus&&tabsAgree(tab))return;
- if(tab!=='map'){hidePeek();setHover({bot:null,work:null,edge:null},true)}
+ if(tab!=='map'){ui.findList=false;hidePeek();setHover({bot:null,work:null,edge:null},true)}
  const changed=shownTab()!==tab;
  ui.tab=tab;if(data)layoutMode();
  for(const b of document.querySelectorAll('.tabs [role=tab]')){const on=b.dataset.tab===tab;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1}
@@ -141,8 +141,8 @@ function tabTo(tab,focus=false){
   linesGone();
   const wantKey=ui.project+':'+(ui.scopeAllDecisions?'all':'one')+':'+ui.workFilter;
   if(data&&st&&nowDrawnKey!==wantKey)drawNow();
-  fitChains();clampContexts();clampBodies();
- }
+  dayView.sync();fitChains();clampContexts();clampBodies();
+ }else dayView.sync();
  if(focus)document.querySelector('.tabs [role=tab][data-tab="'+tab+'"]').focus();
 }
 // 0.8.0: the knob's place is CSS (two equal columns, data-on on the tablist), so it follows the
@@ -159,9 +159,9 @@ function drawTabs(){
  if(!st){m.textContent='';w.textContent='';return}
  const sc=projectScope(st,ui.project);
  const on=(data?.meta&&st.projects?.[ui.project])?(st.projects[ui.project].workingCount||0):(sc.activeBots||[]).length;
- const mh='<i class="dot'+(on?' on':'')+'" aria-hidden="true"></i>'+(on?'<b class="n-ok">'+on+'</b> working':'None working');
+ const mh='<i class="dot'+(on?' on':'')+'" aria-hidden="true"></i>'+(on?I18.t('tab.active',{n:'<b class="n-ok">'+I18.number(on)+'</b>'}):I18.t('ui.noneWorking'));
  const open=sc.taskCounts?.open||0,need=groups(workList(sc,'open')).find(g=>g.id==='needs')?.rows.filter(r=>r.answer!=='sent').length||0;
- const wh='<b>'+open+'</b> open'+(need?' · <b class="n-att">'+need+'</b> '+(need===1?'needs':'need')+' you':'');
+ const wh=I18.t('tab.open',{n:'<b>'+I18.number(open)+'</b>'})+(need?' · '+I18.t('tab.need',{n:'<b class="n-att">'+I18.number(need)+'</b>'},need):'');
  if(m.innerHTML!==mh)m.innerHTML=mh;if(w.innerHTML!==wh)w.innerHTML=wh;
  $('#tab-map').title=on?fill(T.tabBotsTip,{n:on}):T.tabBotsNone;$('#tab-now').title=fill(T.tabWorkTip,{n:open,d:need});
  drawProjectTabs();

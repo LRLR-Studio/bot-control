@@ -146,7 +146,7 @@ async function serve(opts: any = {}) {
   const handlers: any = { status: async () => ({ source: snap.source, lastError: snap.lastError, live: snap.live, version: '0.11.0', extra: 'SECRET EXTRA' }), snapshot: async () => snap, saved: async () => ({ ...snap, savedAt: 5, v: 6 }), messages: async () => ({ changed: true, flows: snap.flows, items: snap.items, asks: [{ body: 'SECRET EXTRA' }] }),
     usage: async () => ({ v: 1, at: 1, from24h: 1, hour0: 1, from7d: 1, models: [{ id: 'm', provider: 'claude', hours: [], days: [], path: '/Users/x' }], agents: [{ bot: 'b1', today: [], week: [], chat: 1, worker: 1, models: {}, session: 'sess-123' }], totals: {}, plans: {}, limits: [{ provider: 'claude', window: 'weekly', used: 1, left: 99, at: 1, stale: false, account: 'SECRET EXTRA' }], credit: { used: 1, limit: 2, dbs: 'SECRET EXTRA' }, sources: { claude: 1, files: 'SECRET EXTRA' } }) }
   handlers.art = async () => ({ rev: 'r1', art: { shared: { type: 'image/png', data: 'AAAA', file: '/Users/x/all.png', extra: 'SECRET EXTRA' } }, dir: '/Users/x' })
-  for (const n of ['answer', 'answerUndo', 'answers', 'openChat', 'openItem', 'openWorker', 'settings', 'anythingNew']) handlers[n] = async () => { calls.push(n); return { ok: true } }
+  for (const n of ['answer', 'answerUndo', 'answers', 'openChat', 'openItem', 'openWorker', 'settings', 'setPrefs', 'setLayout', 'copyGuide', 'panelCommand', 'notifications.show', 'statusBar.update', 'anythingNew']) handlers[n] = async () => { calls.push(n); return { ok: true } }
   const srv = createWebServer({ port: 0, handlers, identity: async () => ID, peer: async () => 'other', devices: () => ['phone7'], info: () => ({ version: '0.11.0', live: snap.live }), log: (m: string) => logs.push(m), ...opts })
   const { port } = await srv.listen()
   return { srv, port, calls, snap, logs }
@@ -207,10 +207,10 @@ test('read-only: every request that is not on the read list is 403 and never rea
   const t = await serve()
   try {
     const s = await session(t.port)
-    for (const n of ['answer', 'answerUndo', 'answers', 'openChat', 'openItem', 'openWorker', 'settings', 'anythingNew', 'Snapshot', 'snapshot ', 'constructor', '__proto__', 'toString', '', 5, null, ['snapshot'], { a: 1 }])
+    for (const n of ['answer', 'answerUndo', 'answers', 'openChat', 'openItem', 'openWorker', 'settings', 'setPrefs', 'setLayout', 'copyGuide', 'panelCommand', 'notifications.show', 'statusBar.update', 'anythingNew', 'Snapshot', 'snapshot ', 'constructor', '__proto__', 'toString', '', 5, null, ['snapshot'], { a: 1 }])
       { const r = await post(t.port, s, n); assert.equal(r.c, 403, JSON.stringify(n)); assert.equal(JSON.parse(r.b).error, 'read_only') }
     assert.deepEqual(t.calls, [])
-    assert.deepEqual(web.READ_REQUESTS, ['status', 'snapshot', 'messages', 'usage', 'saved', 'art', 'plans'], 'a new one is a decision: see AGENTS.md')
+    assert.deepEqual(web.READ_REQUESTS, ['status', 'snapshot', 'messages', 'usage', 'usageBot', 'saved', 'art', 'plans'], 'a new one is a decision: see AGENTS.md')
     const page = readFileSync(new URL('./web.js', import.meta.url), 'utf8').match(/READS = new Set\((\[[^\]]+\])\)/)![1]
     assert.deepEqual(JSON.parse(page.replace(/'/g, '"')), web.READ_REQUESTS, 'the page asks for just these')
   } finally { await t.srv.close() }
@@ -362,4 +362,137 @@ test('prompts turned off: the browser view gets none, also not out of a map save
       assert.equal((await post(w.port, s, 'setPrefs')).c, 403)
     } finally { await w.stop() }
   }
+})
+
+const postInput = (port: number, s: any, name: any, input: any = {}, ip = IP.phone7): Promise<any> => new Promise((r, j) => { const q = http.request({ host: '127.0.0.1', port, path: '/api/request', method: 'POST', agent: false, headers: H(ip, { origin: 'https://' + DNS, cookie: s.cookie, [CSRF_HEADER]: s.csrf, 'content-type': 'application/json' }) }, a => { let b = ''; a.on('data', c => b += c); a.on('end', () => r({ c: a.statusCode, b })) }); q.on('error', j); q.end(JSON.stringify({ name, input })) })
+
+test('web usageBot: off by default (403 before handler), opt-in minimizes to anonymous labels and rate-limits', async () => {
+  let called = 0
+  const rawDetail = {
+    bot: 'b1', range: '24h', at: 1, from24h: 0, hour0: 0, from7d: 0,
+    total: 300, grandTotal: 600, share: 0.5,
+    split: { chat: 150, worker: 100, unmatched: 50 },
+    totals: [200, 100, 0, 0], hours: [], days: [], byAgent: [], models: [],
+    chats: [
+      { title: 'Home', home: true, deleted: false, token: 'raw-home-tok', agents: ['claude'], models: [{ id: 'claude-opus-5-6', tokens: 100 }], tokens: 100, u: [70, 30, 0, 0], lastAt: 10 },
+      { title: 'Secret past chat title', home: false, deleted: true, token: 'raw-side-tok', agents: ['claude'], models: [{ id: 'claude-opus-5-6', tokens: 50 }], tokens: 50, u: [30, 20, 0, 0], lastAt: 9 }
+    ],
+    workers: [
+      { dispatchId: 'ctx_secret_999', bot: 'b1', number: 7, title: 'Private task title', status: 'Completed', startedByChat: 'Secret side chat', estimated: false, agents: ['codex'], models: [{ id: 'gpt-6', tokens: 100 }], tokens: 100, u: [60, 40, 0, 0], lastAt: 8 }
+    ],
+    unmatched: { tokens: 50, u: [40, 10, 0, 0], sessions: 1, agents: ['claude'], models: [], lastAt: 7 }
+  }
+  let enabled = false
+  const t = await serve({
+    allowUsageBot: () => enabled,
+    usageBotLimit: 3,
+    usageBotWindowMs: 10000,
+    handlers: { usageBot: async () => { called++; return structuredClone(rawDetail) } }
+  })
+  try {
+    const s = await session(t.port)
+    // Default off: refused at server before worker handler runs!
+    const offR = await postInput(t.port, s, 'usageBot', { bot: 'b1', range: '24h' })
+    assert.equal(offR.c, 403)
+    assert.equal(JSON.parse(offR.b).error, 'usage_details_off')
+    assert.equal(called, 0, 'handler never invoked when web.usageDetails is off')
+
+    // Explicitly enabled: minimized to anonymous labels + numbers, no titles, no raw dispatchId, Home alias only
+    enabled = true
+    const onR = await postInput(t.port, s, 'usageBot', { bot: 'b1', range: '24h' })
+    assert.equal(onR.c, 200)
+    assert.equal(called, 1)
+    for (const leak of ['Secret past chat title', 'Private task title', 'Secret side chat', 'ctx_secret_999', 'raw-home-tok', 'raw-side-tok']) {
+      assert.ok(!onR.b.includes(leak), 'web usageBot must not leak ' + leak)
+    }
+    const j = JSON.parse(onR.b)
+    assert.equal(j.chats[0].title, 'Home')
+    assert.ok(String(j.chats[0].token).startsWith('w'), 'Home chat keeps aliased token')
+    assert.equal(j.chats[1].title, 'Chat 1')
+    assert.equal(j.chats[1].token, null, 'side/deleted chat has no token')
+    assert.equal(j.workers[0].title, 'Worker 1')
+    assert.equal(j.workers[0].dispatchId, null)
+    assert.equal(j.workers[0].startedByChat, '')
+    assert.equal(j.split.chat + j.split.worker + j.split.unmatched, j.total)
+
+    // Rate limit enforced (#23): limit=3 -> 2nd and 3rd pass, 4th returns 429 rate_limited
+    assert.equal((await postInput(t.port, s, 'usageBot', { bot: 'b1', range: '24h' })).c, 200)
+    assert.equal((await postInput(t.port, s, 'usageBot', { bot: 'b1', range: '24h' })).c, 200)
+    const limR = await postInput(t.port, s, 'usageBot', { bot: 'b1', range: '24h' })
+    assert.equal(limR.c, 429)
+    assert.equal(JSON.parse(limR.b).error, 'rate_limited')
+    assert.equal(called, 3)
+  } finally { await t.srv.close() }
+})
+
+test('web usageBot mid-flight off, on->off->on generation discard, multi-tab SSE push, and usage read reduction', async () => {
+  let enabled = true, gen = 1, delayMs = 200, abortedCount = 0
+  const rawDetail = {
+    bot: 'b1', range: '7d', at: 1, from24h: 0, hour0: 0, from7d: 0,
+    total: 500, grandTotal: 1000, share: 0.5,
+    split: { chat: 300, worker: 200, unmatched: 0 },
+    totals: [300, 200, 0, 0], hours: [], days: [], byAgent: [], models: [],
+    chats: [{ title: 'Home', home: true, deleted: false, token: 'raw-home', agents: ['claude'], models: [], tokens: 300, u: [200, 100, 0, 0], lastAt: 10 }],
+    workers: [{ dispatchId: 'ctx_1', bot: 'b1', number: 1, title: 'Secret Task', status: 'Completed', startedByChat: 'Home', estimated: false, agents: ['codex'], models: [], tokens: 200, u: [100, 100, 0, 0], lastAt: 9 }],
+    unmatched: { tokens: 0, u: [0, 0, 0, 0], sessions: 0, agents: [], models: [], lastAt: 0 }
+  }
+  const t = await serve({
+    devices: () => ['phone7', 'den-desktop'],
+    allowUsageBot: () => enabled,
+    usageDetailsGen: () => gen,
+    usageBotLimit: 50,
+    handlers: {
+      usageBot: async (_input: any, { signal }: any) => {
+        if (signal) signal.addEventListener('abort', () => { abortedCount++ }, { once: true })
+        if (delayMs) await wait(delayMs)
+        return structuredClone(rawDetail)
+      }
+    }
+  })
+  try {
+    const s = await session(t.port)
+    // Two open SSE tabs receive immediate usageDetails push when toggled
+    const tab1 = await events(t.port, s)
+    const tab2 = await events(t.port, s, IP['den-desktop'])
+    assert.equal(await until(() => tab1.got.includes('event: hello') && tab2.got.includes('event: hello')), true)
+
+    // 1. Mid-flight ON -> OFF: response MUST be refused with 403 usage_details_off (0 detail bytes sent)
+    const req1 = postInput(t.port, s, 'usageBot', { bot: 'b1', range: '7d' })
+    await wait(50)
+    enabled = false; gen++; t.srv.syncUsageDetails(false)
+    const r1 = await req1
+    assert.equal(r1.c, 403)
+    assert.equal(JSON.parse(r1.b).error, 'usage_details_off')
+    assert.ok(!/"total":\d/.test(r1.b), 'mid-flight off must not leak detail body')
+    assert.equal(abortedCount, 1, 'in-flight AbortSignal fired immediately')
+    assert.equal(await until(() => tab1.got.includes('event: usageDetails') && tab2.got.includes('event: usageDetails')), true, 'both tabs receive immediate SSE invalidation')
+    assert.match(tab1.got, /event: usageDetails\ndata: \{"on":false,"gen":\d+\}/)
+    assert.match(tab2.got, /event: usageDetails\ndata: \{"on":false,"gen":\d+\}/)
+
+    // 2. Mid-flight ON -> OFF -> ON: first response MUST be discarded even though usageDetails is ON again when it finishes
+    enabled = true; gen++; t.srv.syncUsageDetails(true)
+    const req2 = postInput(t.port, s, 'usageBot', { bot: 'b1', range: '7d' })
+    await wait(50)
+    enabled = false; gen++; t.srv.syncUsageDetails(false)
+    enabled = true; gen++; t.srv.syncUsageDetails(true)
+    const r2 = await req2
+    assert.equal(r2.c, 403, 'first response across on->off->on must be discarded')
+    assert.equal(JSON.parse(r2.b).error, 'usage_details_off')
+    assert.ok(!/"total":\d/.test(r2.b))
+
+    // 3. New request in the fresh ON generation succeeds with minimized payload
+    delayMs = 0
+    const r3 = await postInput(t.port, s, 'usageBot', { bot: 'b1', range: '7d' })
+    assert.equal(r3.c, 200)
+    assert.equal(JSON.parse(r3.b).total, 500)
+    assert.ok(!r3.b.includes('Secret Task'))
+
+    // 4. Re-fetching /api/session reflects latest usageDetails and usageDetailsGen (for reconnect)
+    enabled = false; gen++; t.srv.syncUsageDetails(false)
+    const sesAfter = await get(t.port, '/api/session', H(IP.phone7))
+    assert.equal(sesAfter.c, 200)
+    const sj = JSON.parse(sesAfter.b)
+    assert.equal(sj.usageDetails, false)
+    assert.ok(Number.isFinite(sj.usageDetailsGen) && sj.usageDetailsGen > 0)
+  } finally { await t.srv.close() }
 })

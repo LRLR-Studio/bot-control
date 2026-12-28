@@ -1,3 +1,4 @@
+// 640 is the narrowest view that has map cards and their hover controls.
 import { VIEW } from './two-projects.ts'
 import { assert, test } from 'orca/testing'
 import { fileURLToPath } from 'node:url'
@@ -205,24 +206,24 @@ test('owner card: Sam, empty, HTML tag, 40-char (no spaces & spaced), Korean, cr
         assert.deepEqual(sameAndFocused, { sameNode: true, sameFace: true, focused: true }, `${c.raw}: node and focus preserved`)
       }
 
-      // Check resize to 340px with 40-char name and the owner
+      // Check resize to 640px with 40-char name and the owner
       await cdp.evalJs(`window.__emitLive({ ownerName: 'Sam' }); setHover({ edge: null, work: null }); 0`)
-      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 900, deviceScaleFactor: 1, mobile: false })
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 900, deviceScaleFactor: 1, mobile: false })
       await sleep(250)
-      const r340 = await cdp.evalJs(readOwnerState)
-      assert.equal(r340.text, 'Sam')
-      assert.ok(r340.boxW > 0 && r340.boxW < 340)
-      assert.equal(r340.bTitle, null)
-      assert.equal(r340.bH, 20)
+      const r640 = await cdp.evalJs(readOwnerState)
+      assert.equal(r640.text, 'Sam')
+      assert.ok(r640.boxW > 0 && r640.boxW < 340)
+      assert.equal(r640.bTitle, null)
+      assert.equal(r640.bH, 20)
 
       await cdp.evalJs(`window.__emitLive({ ownerName: ${JSON.stringify('A'.repeat(40))} }); 0`)
       await sleep(100)
-      const r340Long = await cdp.evalJs(readOwnerState)
-      assert.equal(r340Long.boxW, r340.boxW, '340px boxW unchanged for 40-char name')
-      assert.equal(r340Long.boxH, r340.boxH, '340px boxH unchanged for 40-char name')
-      assert.equal(r340Long.bH, 20, '340px single line height')
-      assert.ok(r340Long.scrollW > r340Long.clientW)
-      assert.equal(r340Long.bTitle, 'A'.repeat(40))
+      const r640Long = await cdp.evalJs(readOwnerState)
+      assert.equal(r640Long.boxW, r640.boxW, '640px boxW unchanged for 40-char name')
+      assert.equal(r640Long.boxH, r640.boxH, '640px boxH unchanged for 40-char name')
+      assert.equal(r640Long.bH, 20, '640px single line height')
+      assert.ok(r640Long.scrollW > r640Long.clientW)
+      assert.equal(r640Long.bTitle, 'A'.repeat(40))
 
       // Pointerdown press must survive live ownerName update
       await cdp.evalJs(`

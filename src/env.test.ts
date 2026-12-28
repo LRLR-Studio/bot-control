@@ -183,10 +183,10 @@ test('env host names & web privacy: neutral fallbacks, no hostname leaked, owner
   assert.equal(st.byBot.b1.remote.where, 'the other Orca')
   assert.ok(!/Desktop|Laptop|Mac ?(Book|mini|Pro)|Studio/i.test(MODE_LABEL.files + ' ' + MODE_LABEL.polling))
 
-  // Manifest settings stay minimal and neutral
+  // Manifest settings stay minimal and neutral (four 1.1.1 capabilities + approved notifications:show)
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
-  assert.deepEqual(manifest.capabilities.map((c: any) => c.kind), ['workspace:read', 'agent:read', 'settings:own', 'storage:own'])
+  assert.deepEqual(manifest.capabilities.map((c: any) => c.kind), ['workspace:read', 'agent:read', 'settings:own', 'storage:own', 'notifications:show'])
   const ownerSetting = manifest.contributes.settings.find((s: any) => s.key === 'ownerName')
   assert.deepEqual(ownerSetting && { type: ownerSetting.type, default: ownerSetting.default, maxLength: ownerSetting.maxLength }, { type: 'string', default: '', maxLength: 40 })
   for (const s of manifest.contributes.settings) {
@@ -383,7 +383,8 @@ test('env: isOwnerMention is case-sensitive with strict boundaries, allowing sen
 test('env: namesSig refreshes Usage immediately, Waits on you, and neutral host labels', { skip: skipChrome }, async () => {
   assert.equal(MODE_LABEL.files, 'Live (this Orca’s files)')
   const webJs = readFileSync(join(SRC_DIR, 'web.js'), 'utf8')
-  assert.ok(webJs.includes('Open it in Orca on the host.'))
+  assert.ok(webJs.includes("const READ_ONLY = () => I18.t('ui.viewOnlyOnTheWebOpenIt')"))
+  assert.equal(S.i18n.create().t('ui.viewOnlyOnTheWebOpenIt'), 'View only on the web. Open it in Orca on the host.')
   assert.ok(!webJs.includes('Open it in Orca on this host.'))
   assert.equal(S.ownerText('waitsOn', ''), 'Waits on you')
   assert.equal(S.ownerText('waitsOn', 'Sam'), 'Waits on Sam')

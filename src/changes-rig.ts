@@ -28,7 +28,7 @@ async function open(s: State, kept: any, more: { saved?: boolean, cold?: boolean
     p = panel({ bots: [], width: now.width, height: now.height, prefs: now.prefs, plans: kept, project: now.project, wait: true }); at = p.at; at.still = now.prefs.motion === 'off'; p.ui.workerCards = now.cards; const ui = p.ui, body = G.document.body
     const drop = (id: any) => T.drop(id)
     vars = {
-      ui, booted: true, wasHidden: false, hiddenAt: 0, AWAY_MS: 60000, liveInfo: null, loading: false, lateRender: false, syncFailed: false, noticeList: [], data: null, lastStart: 0, detailAnim: null, detailClosing: false, panes: new Map(), Date: Clock, console: console_, setTimeout: T.later, clearTimeout: drop, setInterval() {}, clearInterval() {},
+      I18: G.BotState.i18n, ui, booted: true, wasHidden: false, hiddenAt: 0, AWAY_MS: 60000, liveInfo: null, loading: false, lateRender: false, syncFailed: false, noticeList: [], data: null, lastStart: 0, detailAnim: null, detailClosing: false, panes: new Map(), Date: Clock, console: console_, setTimeout: T.later, clearTimeout: drop, setInterval() {}, clearInterval() {},
       get botMap() { return p.ev('botMap') }, paneHidden: () => at.shut, still: () => at.still, orca: { plugin: { request: (n: string) => new Promise((ok, no) => T.later(() => n !== 'snapshot' ? ok({}) : now.fails ? no(Error('no answer')) : ok(snapshot(now, wall())), 250)) } },
       setOwnerName() {}, drawSettings() {}, sourceLine() {}, pendingUiRestore: null, cachedRows: null, rowSigs: () => null, reloadSoon: false, forSaving: () => null, eventTimer: 0, mailTimer: 0, mailSoon: 0, interval: 0, usageTimer: 0,
       takeLayout: (v: any) => { p.know({ ids: vars.data.bots, meta: vars.data.meta, names: new Map(vars.data.bots.map((id: string) => [id, vars.data.meta[id]?.display || id])) }); p.ev('v=>{data=v}')(vars.data); p.ev('takeLayout')(v) }, setupShown: (on: boolean) => { ui.setup = on }, syncPages: () => p.ev('syncPages')(),
@@ -50,7 +50,7 @@ async function open(s: State, kept: any, more: { saved?: boolean, cold?: boolean
   function trace() { if (p.ui.tab === 'map') vars.botMap?.focus(now.at || p.ui.selected || null, p.ui.selected || null) } // emphasis() and trace() of panel.js
   // The page has another form (one column or two): panel.js draws all of it again, when it is shown.
   let form: boolean | null = null; const wider = () => { if (at.shut) return; const w = p.ev('wide')(), other = form !== null && form !== w; form = w; if (other) render() }
-  const map = () => p.ui.tab === 'map' && p.map.clientWidth > 0
+  const map = () => p.ui.tab === 'map' && !p.map.hidden && p.map.clientWidth > 0
   // Every frame: each card at a place, and none that gets much larger or smaller at once.
   let sizes: Record<string, number> | null = null, turnedAs = 1 // sizes: while the arrow keys turn it, how wide each card was a frame ago (its scale also changes as it unfolds); turnedAs: the largest step of one
   const look = () => { const m = vars.botMap; if (!m || !map() || m.list) return; for (const c of m.state.cards) if (c.shown > .5 && c.x !== undefined && ![c.x, c.y, c.w, c.h, c.k].every(Number.isFinite)) fault(`${c.id} is at no place`); if (sizes) { const l = m.state.cards.filter((c: any) => c.shown > .5 && !c.step), was = sizes; for (const c of l) if (was[c.id]) turnedAs = Math.max(turnedAs, c.w / was[c.id], was[c.id] / c.w); sizes = Object.fromEntries(l.map((c: any) => [c.id, c.w])) } }
@@ -73,7 +73,7 @@ async function open(s: State, kept: any, more: { saved?: boolean, cold?: boolean
     close: async () => { if (!p.ui.selected) return; vars.detailClosing = true; p.ev('mapReturn')(); await slide(1, 0); p.ui.selected = null; vars.detailClosing = false; vars.layoutMode(); trace(); render() },
     settings: on => { now = { ...now, at: null }; return settings(on) },
     project: id => { now = { ...now, at: null, project: id }; vars.projectTo(id); trace() }, tab: t => { p.tab(t); vars.botMap?.wake(); trace() },
-    pref: (k, v) => { now = { ...now, prefs: { ...now.prefs, [k]: v } }; if (k === 'motion') { at.still = v === 'off'; if (at.still) vars.botMap?.still() } else if (k === 'theme') vars.botMap?.theme(); else p.ev('useMapPrefs')({ [k]: v }) },
+    pref: (k, v) => { now = { ...now, prefs: { ...now.prefs, [k]: v } }; if (k === 'motion') { at.still = v === 'off'; if (at.still) vars.botMap?.still() } else if (k === 'theme') vars.botMap?.theme(); else if (k === 'botView' || k === 'listLook') { p.ev('prefsNow')[k] = v; render() } else p.ev('useMapPrefs')({ [k]: v }) },
     cards: () => p.map.kids[3].onclick({ target: { closest: () => ({ dataset: { z: 'cards' }, setAttribute() {} }) } }),
     message: (a, b) => { vars.botMap?.pulse(a, b) },
     hide: () => { at.shut = true; p.tell(); vars.visibility() }, show: () => { at.shut = false; vars.visibility(); p.tell(); wider() },
@@ -85,11 +85,21 @@ async function open(s: State, kept: any, more: { saved?: boolean, cold?: boolean
     wait: async ms => { await run(ms) },
     rest: async () => { for (let i = 0; i < 12; i++) { await run(1000); if (!vars.botMap?.state.moving && !vars.botMap?.state.waiting && p.waits() === 0) break } const m = vars.botMap; if (m && map()) { if (m.state.moving || p.waits()) fault('it goes on drawing, or waits for something, after 12 s'); if (m.state.waiting) fault('the map still waits for its places') } },
     picture: async () => {
+      if(p.map.hidden && p.ui.tab==='map' && p.map.clientWidth) return {list:true,high:0,tab:p.ui.tab,project:p.ui.project,open:p.ui.selected,says:notices(),cards:Object.fromEntries(vars.data.bots.filter(vars.onPage).map((id:string)=>[id,[0,0,0,0]])),circles:{},of:{},whole:true}
       const m = vars.botMap, up = m && map(), st = m?.state, seen = !up ? [] : m.list ? st.cards.filter((c: any) => !cardOf(c.id)?.off).map((c: any) => ({ id: c.id, x: 0, y: 0, w: 0, h: 0 })) : st.cards.filter((c: any) => c.shown > .5 && cardOf(c.id)?.el.style.visibility !== 'hidden')
       return { list: !!up && m.list, high: up && !m.list ? st.H : 0, tab: p.ui.tab, project: p.ui.project, open: p.ui.selected, says: notices(), cards: Object.fromEntries(seen.map((c: any) => [c.id, [c.x, c.y, c.w, c.h]])), circles: Object.fromEntries(!up || m.list ? [] : st.groups.map((g: any) => [g.key, g.s])), of: Object.fromEntries(seen.filter((c: any) => st.groups.some((g: any) => g.key === c.zone)).map((c: any) => [c.id, c.zone])), whole: !up || m.list || m.orbit } as Picture
     },
     wrong: async () => { const l = faults; faults = []; return l }, passing: async () => { const l = said; said = []; return l },
-    out: async id => -Math.min(0, p.inside(id)), name: async id => { const c = vars.botMap.state.cards.find((c: any) => c.id === id); return c && !c.step ? 14 * c.k : null }, kept: async () => structuredClone(p.store), end() {}
+    out: async id => -Math.min(0, p.inside(id)),
+    name: async id => {
+      const c = vars.botMap.state.cards.find((c: any) => c.id === id)
+      if (!c || c.step) return null
+      const n = cardOf(id)
+      // The full card's CSS font, including the inline size when only its name grows.
+      const px = parseFloat(n.el.querySelector('.name').style.fontSize) || (n.hub ? 16 : 13)
+      return px * Number(c.k.toFixed(4))
+    },
+    kept: async () => structuredClone(p.store), end() {}
   }
   const cardOf = (id: string) => p.map.kids[1].kids.find((k: any) => k.bot?.id === id)?.bot
   for (const k of Object.keys(d) as (keyof Panel)[]) if (!['wrong', 'passing', 'kept', 'end'].includes(k)) (d as any)[k] = safely(d[k] as any)
@@ -97,4 +107,4 @@ async function open(s: State, kept: any, more: { saved?: boolean, cold?: boolean
   if (s.fails) await safely(() => after(s))()
   return d
 }
-export const rig: Layer = { open, near: 1 }
+export const rig: Layer = { open, near: 1, partNotice: part => 'Shown: ' + JSON.stringify(part) }

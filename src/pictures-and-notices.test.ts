@@ -131,7 +131,11 @@ async function openChrome() {
     let off = () => {}
     const loaded = new Promise<void>(res => { off = on('Page.loadEventFired', () => { off(); res() }) })
     try { await send('Page.navigate', { url: `${baseUrl}/panel.html` }); await withTimeout(loaded, 15000, 'navigate') } finally { off() }
-    for (const t = Date.now(); !await evalJs(`!!document.querySelector('#map .node.me')`); await sleep(60)) if (Date.now() - t > 30000) throw Error('the map did not come up in 30 s')
+    // The 340px tab, swipe and notice checks run in a list, with no owner card.
+    const root = opts.width < 640 ? '#bot-roster .bl-entry[data-row="id-harbor-boat"]' : '#map .node.me'
+    for (const t = Date.now(); !await evalJs(`!!document.querySelector('${root}')?.getClientRects().length`); await sleep(60)) {
+      if (Date.now() - t > 30000) throw Error(`${root} did not come up in 30 s`)
+    }
     // Every image settles (loaded or failed) before reading.
     await evalJs(`Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 3000) })))`)
     await sleep(opts.settle ?? 250)
@@ -504,8 +508,11 @@ async function runRound2() {
     const { evalJs, boot, wheel, click, mouseMove } = c
     const out: any = {}
     try {
-      // N-2: at 340 the chip row scrolls under a sideways swipe; the project stays, even past the row's end.
-      await boot('dark', true, { width: 340, dpr: 1, motion: true, settle: 1200, mutate: r2Fixture })
+      // N-2: the chip strip belongs to the map. Give the strip itself 340px
+      // at the smallest map viewport. The notice list still runs at 340 below.
+      await boot('dark', true, { width: 640, dpr: 1, motion: true, settle: 1200, mutate: r2Fixture })
+      await evalJs("document.getElementById('work-strip').style.width='340px';0")
+      await sleep(150)
       const ch = await evalJs(`(() => { const e = document.querySelector('#work-strip .ws-chips'), r = e.getBoundingClientRect(); return { x: r.left + 120, y: r.top + r.height / 2, over: e.scrollWidth - e.clientWidth } })()`)
       await wheel(ch.x, ch.y, Array.from({ length: 12 }, () => [15, 0]), 12); await sleep(300)
       const mid2 = await evalJs(`({ chips: document.querySelector('#work-strip .ws-chips').scrollLeft, project: document.querySelector('.proj-tab[aria-selected=true]').dataset.project })`)

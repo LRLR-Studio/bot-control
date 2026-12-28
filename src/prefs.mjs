@@ -7,11 +7,11 @@
 import './prefs.js'
 const { KEY, LIST, DEFAULTS, LOOK, READS, check, valid, reads } = globalThis.BotPrefs
 // Of an install that never chose: the panel's own view and the layout file's copy may be there already, so they do not count.
-const PROBE = 'prefsProbe', NEW = new Set(['uiState', 'lastLayout', PROBE])
+const PROBE = 'prefsProbe', NEW = new Set(['uiState', 'uiState:tab', 'lastLayout', PROBE])
 
 // changed(now, before): after each change, and after the first read (before: null). Both are reads() results.
 // news(): the choices became known, or stored, after they could not be: whoever shows them has to ask again.
-export function createPrefs({ storage, changed = () => {}, news = () => {}, warn = m => console.warn(m) }) {
+export function createPrefs({ storage, layout, changed = () => {}, news = () => {}, warn = m => console.warn(m) }) {
   // now: null until something is known. stored: what the storage holds is known. over: chosen while it was not.
   let now = null, stored = false, over = {}, unsaved = false, intro = false, turn = null, told = null, failed = false, version = 0, warned = ''
   const note = m => { if (m !== warned) warn(m); warned = m }, why = e => String(e?.message || e).slice(0, 120)
@@ -32,24 +32,35 @@ export function createPrefs({ storage, changed = () => {}, news = () => {}, warn
   // Whole and in order; a choice not known stays out, so it is not known next time either.
   async function save() {
     const mine = ++version; unsaved = true
-    await storage.set(KEY, { v: 1, ...Object.fromEntries(Object.entries(now).filter(([, v]) => v !== null)), ...(intro ? { intro: true } : {}) })
+    await storage.set(KEY, { v: 1, ...(layout?.imported()?{migrated:true}:{}), ...Object.fromEntries(Object.entries(now).filter(([, v]) => v !== null)), ...(intro ? { intro: true } : {}) })
     if (mine === version) unsaved = false
     stored = true; over = {}
   }
   async function settle() {
     if (!stored) try {
       const r = await load()
-      if (r) { now = { ...check(r.value), ...over }; intro = !Object.keys(over).length && (!!r.first || r.value?.intro === true); unsaved = !!Object.keys(over).length; stored = true; over = {} }
+      if (r) { layout?.migrated(r.value?.migrated,over); now = { ...check(r.value), ...over }; intro = !Object.keys(over).length && (!!r.first || r.value?.intro === true); unsaved = !!Object.keys(over).length; stored = true; over = {} }
       else note('Settings not readable: neither usage nor prompts are read')
     } catch (e) { note('Settings not readable: neither usage nor prompts are read (' + why(e) + ')') }
-    if (stored && unsaved) try { await save() } catch (e) { note('Settings not stored: ' + why(e)) }
+    if (stored && unsaved && !layout) try { await save() } catch (e) { note('Settings not stored: ' + why(e)) }
   }
   // One at a time, questions and changes alike.
   const inTurn = f => { const p = Promise.resolve(turn).then(f); turn = p.catch(() => {}); return p }
   // Resolves whether the choices are known.
   async function ready() {
-    if (stored && !unsaved) return true
-    await inTurn(async () => { if (!stored || unsaved) await settle(); told_() })
+    if (!layout && stored && !unsaved) return true
+    await inTurn(async () => {
+      if (!stored || unsaved) await settle()
+      if (stored && layout) {
+        const previous=layout.view(),first=previous.revision===undefined
+        const update=await layout.sync(now)
+        if (unsaved || update || first && layout.completed()) {
+          try { await save() } catch { note('Settings backup unavailable') }
+        }
+        if ((!first || previous.problem) && (update || previous.problem!==layout.view().problem || previous.revision!==layout.view().revision)) news()
+      }
+      told_()
+    })
     return !!now
   }
   function told_() {
@@ -63,7 +74,7 @@ export function createPrefs({ storage, changed = () => {}, news = () => {}, warn
     // Before they are known: usage 'off', prompts false.
     reads: () => reads(now),
     // For the panel. What nobody can tell is left out (look and map) or null (what is read). saved: false while the storage has another choice.
-    view: () => ({ prefs: stored ? { ...now } : { usage: now?.usage ?? null, prompts: now?.prompts ?? null }, intro, known: !!now, saved: !unsaved }),
+    view: () => ({ ...layout?.view(), prefs: stored ? { ...now } : { usage: now?.usage ?? null, prompts: now?.prompts ?? null }, intro, known: !!now, saved: !unsaved && (!layout||layout.saved()) }),
     // change: { key: value }, { reset: true } (look and map only) or { seen: true } (the line for new installs was read).
     // It holds at once, also when it could not be stored: saved says which. While the stored choices cannot be read, only what
     // may be read can be chosen: anything else would be stored over them.
@@ -77,12 +88,21 @@ export function createPrefs({ storage, changed = () => {}, news = () => {}, warn
           for (const k of Object.keys(said)) if (!read.includes(k)) delete said[k]
           over = { ...over, ...said }; now ??= { ...DEFAULTS, usage: null, prompts: null }
         }
-        if (change.reset === true && stored) for (const k of LOOK) now[k] = DEFAULTS[k]
+        if (change.reset === true && stored) for (const k of LOOK) said[k] = DEFAULTS[k]
+        let saved=true
+        if (layout && stored) {
+          const result=await layout.write(said,change.revision)
+          if (!result.ok) return result
+          saved=result.saved!==false
+        }
         if (change.seen === true || read.length) intro = false
         Object.assign(now, said); tell()
+        // A writable but unreadable store may still contain a full layout.
+        // Retry the override only after loading it, never replace it blindly.
+        if (!stored) { unsaved=true; failed=true; return {ok:true,saved:false} }
         try { await save() } catch (e) { note('Settings not stored: ' + why(e)) }
         failed = unsaved
-        return { ok: true, saved: !unsaved }
+        return { ok: true, saved: saved && !unsaved }
       })
     }
   }

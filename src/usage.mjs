@@ -26,6 +26,7 @@ import { dirname, join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { AGY_QUOTA_TTL, antigravityDbs, canonicalizeGeminiModel, GEMINI_PLAN_SUFFIX, readAgyDb } from './usage-agy.mjs'
 import { opencodeSig, readOpenCodeUsage } from './usage-opencode.mjs'
+import { buildProviderViews, sanitizeText } from './usage-agents.mjs'
 import { defaultRoots, REMAINING_USAGE_FILE } from './paths.mjs'
 import './state.js'
 
@@ -365,9 +366,25 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
     return { bytes, done }
   }
   // Orca session -> provider session (Claude transcript name, Codex thread, ACP nativeId), dispatch -> bot.
-  function links() {
-    const out = { orcaOf: new Map(), dispatchOf: new Map(), parentDispatch: new Map(), creatorOf: new Map(), botOfDispatch: new Map(), byFolder: new Map(), known: false }
+  // Cached in memory by DB file stat signature (including -wal) so repeated botDetail calls do not re-open SQLite DBs.
+  let linksCache = null
+  const dbStatSig = () => {
+    const names = ['agent-session-domain.db', 'orchestration.db', 'bot-work.sqlite']
+    const parts = []
+    for (const n of names) {
+      for (const suf of ['', '-wal']) {
+        const p = join(roots.orca, n + suf)
+        try { const st = statSync(p); parts.push(n + suf + ':' + st.ino + ':' + st.size + ':' + st.mtimeMs) }
+        catch { parts.push(n + suf + ':0') }
+      }
+    }
+    return parts.join('|')
+  }
+  function links(includeMeta = false) {
+    const out = { orcaOf: new Map(), dispatchOf: new Map(), parentDispatch: new Map(), creatorOf: new Map(), creatorByDispatch: new Map(), botOfDispatch: new Map(), byFolder: new Map(), dispatchMeta: new Map(), known: false }
     if (!open) return out
+    const sig = dbStatSig()
+    if (linksCache && linksCache.sig === sig && (!includeMeta || linksCache.includeMeta)) return linksCache.value
     const db = name => { const p = join(roots.orca, name); return existsSync(p) ? open(p) : null }
     let a, o, w
     try {
@@ -383,14 +400,28 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
       let dRows = []
       if (o) {
         try {
-          dRows = o.prepare('SELECT id, assignee_orca_session_id, follow_up_of_dispatch_id, retry_of_dispatch_id, creator_dispatch_id, creator_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
+          dRows = o.prepare('SELECT id, task_id, status, assignee_orca_session_id, follow_up_of_dispatch_id, retry_of_dispatch_id, creator_dispatch_id, creator_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
         } catch {
           try {
-            dRows = o.prepare('SELECT id, assignee_orca_session_id, follow_up_of_dispatch_id, retry_of_dispatch_id, creator_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
+            dRows = o.prepare('SELECT id, assignee_orca_session_id, follow_up_of_dispatch_id, retry_of_dispatch_id, creator_dispatch_id, creator_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
           } catch {
-            dRows = o.prepare('SELECT id, assignee_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
+            try {
+              dRows = o.prepare('SELECT id, assignee_orca_session_id, follow_up_of_dispatch_id, retry_of_dispatch_id, creator_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
+            } catch {
+              dRows = o.prepare('SELECT id, assignee_orca_session_id FROM dispatch_contexts WHERE assignee_orca_session_id IS NOT NULL').all() || []
+            }
           }
         }
+      }
+      const taskTitles = new Map()
+      if (includeMeta && o) {
+        try {
+          // Only task titles/display names, never spec or message bodies.
+          for (const t of o.prepare('SELECT id, task_title, display_name FROM tasks').all() || []) {
+            const title = sanitizeText(t.task_title || t.display_name || '', 80)
+            if (t.id && title) taskTitles.set(String(t.id), title)
+          }
+        } catch {}
       }
       for (const r of dRows) {
         const sid = String(r.assignee_orca_session_id), did = String(r.id)
@@ -398,12 +429,39 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
         list.push(did)
         const parent = r.follow_up_of_dispatch_id || r.retry_of_dispatch_id || r.creator_dispatch_id
         if (parent) out.parentDispatch.set(did, String(parent))
-        if (r.creator_orca_session_id && !out.creatorOf.has(sid)) out.creatorOf.set(sid, String(r.creator_orca_session_id))
+        if (r.creator_orca_session_id) {
+          const csid = String(r.creator_orca_session_id)
+          if (!out.creatorOf.has(sid)) out.creatorOf.set(sid, csid)
+          if (!out.creatorByDispatch.has(did)) out.creatorByDispatch.set(did, csid)
+        }
+        if (includeMeta) {
+          out.dispatchMeta.set(did, {
+            title: r.task_id ? (taskTitles.get(String(r.task_id)) || '') : '',
+            status: typeof r.status === 'string' ? r.status : '',
+            creatorSession: r.creator_orca_session_id ? String(r.creator_orca_session_id) : ''
+          })
+        }
       }
       // A worker's folder: "<repo id>::<path>" -> its dispatches by start, for sessions Orca no longer lists.
-      for (const r of o?.prepare('SELECT dispatch_id, worktree_id, created_at FROM worker_dispatches WHERE worktree_id IS NOT NULL').all() || []) {
+      let wdRows = []
+      if (o) {
+        try {
+          wdRows = o.prepare('SELECT dispatch_id, state, worktree_id, created_at FROM worker_dispatches WHERE worktree_id IS NOT NULL').all() || []
+        } catch {
+          try {
+            wdRows = o.prepare('SELECT dispatch_id, worktree_id, created_at FROM worker_dispatches WHERE worktree_id IS NOT NULL').all() || []
+          } catch {}
+        }
+      }
+      for (const r of wdRows) {
+        const did = String(r.dispatch_id)
         const path = String(r.worktree_id).split('::').pop(), at = Date.parse(String(r.created_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(r.created_at)) ? '' : 'Z'))
-        if (path && Number.isFinite(at)) (out.byFolder.get(path) || out.byFolder.set(path, []).get(path)).push([at, String(r.dispatch_id)])
+        if (path && Number.isFinite(at)) (out.byFolder.get(path) || out.byFolder.set(path, []).get(path)).push([at, did])
+        if (includeMeta && typeof r.state === 'string' && r.state) {
+          const prev = out.dispatchMeta.get(did) || { title: '', status: '', creatorSession: '' }
+          if (!prev.status) prev.status = r.state
+          out.dispatchMeta.set(did, prev)
+        }
       }
       for (const l of out.byFolder.values()) l.sort((a, b) => a[0] - b[0])
       w = db('bot-work.sqlite')
@@ -412,60 +470,76 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
       out.known = true
     } catch { out.known = false }
     finally { for (const d of [a, o, w]) try { d?.close() } catch {} }
+    if (out.known) linksCache = { sig, includeMeta, value: out }
     return out
   }
-  // ctx: {chatBot(orcaSessionId) -> bot|null, botOfId(botId) -> bot|null, botOfHome(slug) -> bot|null}
+  const providerOfModel = (model, f) => {
+    if (model.endsWith(GEMINI_PLAN_SUFFIX)) return 'antigravity'
+    if (f.providers?.[model]) return f.providers[model]
+    if (/^gemini\b/i.test(model)) return 'antigravity'
+    if (f.kind === 'codex') return 'codex'
+    if (f.kind === 'antigravity') return 'antigravity'
+    return 'claude'
+  }
+  // Agent grouping for the agent -> model view: Antigravity's models (and google-ai-plan) belong under
+  // antigravity; OpenCode's own API/direct sessions belong under opencode.
+  const agentOfModel = (model, f) => {
+    if (model.endsWith(GEMINI_PLAN_SUFFIX)) return 'antigravity'
+    if (f.kind === 'opencode') return f.providers?.[model] === 'antigravity' ? 'antigravity' : 'opencode'
+    if (f.kind === 'codex') return 'codex'
+    if (f.kind === 'antigravity') return 'antigravity'
+    if (f.kind === 'claude') return 'claude'
+    return providerOfModel(model, f)
+  }
+  const resolveSessionOwner = (f, path, L, ctx) => {
+    const orca = f.session ? L.orcaOf.get(f.session) : null
+    if (orca) {
+      const chat = ctx.chatBot?.(orca)
+      if (chat) return { bot: chat, how: 'chat', kind: 'chat', orca }
+      for (const d0 of L.dispatchOf.get(orca) || []) {
+        for (let d = d0, hop = 0; d && hop < 10; d = L.parentDispatch.get(d), hop++) {
+          const b = L.botOfDispatch.get(d), bot = b ? ctx.botOfId?.(b) : null
+          if (bot) return { bot, how: 'worker', kind: 'worker', orca, dispatchId: d0, rootDispatch: d, creatorSession: L.creatorByDispatch.get(d0) || L.creatorOf.get(orca) || null }
+        }
+      }
+      const creator = L.creatorOf.get(orca), cb = creator ? ctx.chatBot?.(creator) : null
+      if (cb) {
+        const d0 = (L.dispatchOf.get(orca) || [])[0] || null
+        return { bot: cb, how: 'worker', kind: 'worker', orca, dispatchId: d0, rootDispatch: d0, creatorSession: creator }
+      }
+    }
+    const home = /\/\.orca\/bots\/([^/]+)/.exec(f.cwd || '')?.[1] || /-orca-bots-([a-z0-9_-]+)/i.exec(path || '')?.[1]
+    const bot = home ? ctx.botOfHome?.(home) : null
+    if (bot) return { bot, how: 'chat', kind: 'unmatched', orca: orca || null }
+    // A worker Orca no longer lists: the dispatch that started in its folder last before it did.
+    // Skipped for sessions Orca still lists and for local non-Orca Antigravity conversations.
+    const list = !orca && f.source !== 'local' && f.cwd ? L.byFolder.get(f.cwd) : null
+    if (list) {
+      const keys = Object.keys(f.h || {}).map(Number)
+      const first = keys.length ? Math.min(...keys) : Infinity
+      const d = [...list].reverse().find(([at]) => at <= first + HOUR)
+      const b = d ? L.botOfDispatch.get(d[1]) : null, wb = b ? ctx.botOfId?.(b) : null
+      if (wb) return { bot: wb, how: 'worker', kind: 'worker', orca: null, dispatchId: d[1], rootDispatch: d[1], creatorSession: L.creatorByDispatch.get(d[1]) || null, estimated: true }
+    }
+    return { bot: null, how: orca ? 'orca' : 'none', kind: 'unmatched', orca: orca || null }
+  }
+  // ctx: {chatBot(orcaSessionId) -> bot|null, botOfId(botId) -> bot|null, botOfHome(slug) -> bot|null, runningByAgent?() -> {}}
   // 0.9.7: rolling windows ending now — Last 24h ([now - 24h, now], 24 hourly bars ending at the
   // current partial UTC clock hour) and Last 7 days ([now - 7*24h, now], 7 x 24h slices ending now).
   function aggregate(ctx = {}, { commit = true } = {}) {
     const now = clock(), from24h = now - DAY, from7d = now - 7 * DAY
     const curHour = hourStart(now), hour0 = curHour - 23 * HOUR
-    const L = links()
-    const models = new Map(), agents = new Map(), totals = { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }
+    const L = links(false)
+    const models = new Map(), agents = new Map(), byAgent = new Map(), totals = { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }
+    const tokenProviders = new Set()
     let mapped = 0, unmapped = 0, sessions = new Set()
-    const who = (f, path = '') => {
-      const orca = f.session ? L.orcaOf.get(f.session) : null
-      if (orca) {
-        const chat = ctx.chatBot?.(orca)
-        if (chat) return { bot: chat, how: 'chat' }
-        for (const d0 of L.dispatchOf.get(orca) || []) {
-          for (let d = d0, hop = 0; d && hop < 10; d = L.parentDispatch.get(d), hop++) {
-            const b = L.botOfDispatch.get(d), bot = b ? ctx.botOfId?.(b) : null
-            if (bot) return { bot, how: 'worker' }
-          }
-        }
-        const creator = L.creatorOf.get(orca), cb = creator ? ctx.chatBot?.(creator) : null
-        if (cb) return { bot: cb, how: 'worker' }
-      }
-      const home = /\/\.orca\/bots\/([^/]+)/.exec(f.cwd || '')?.[1] || /-orca-bots-([a-z0-9_-]+)/i.exec(path || '')?.[1]
-      const bot = home ? ctx.botOfHome?.(home) : null
-      if (bot) return { bot, how: 'chat' }
-      // A worker Orca no longer lists: the dispatch that started in its folder last before it did.
-      // Skipped for sessions Orca still lists and for local non-Orca Antigravity conversations.
-      const list = !orca && f.source !== 'local' && f.cwd ? L.byFolder.get(f.cwd) : null
-      if (list) {
-        const keys = Object.keys(f.h || {}).map(Number)
-        const first = keys.length ? Math.min(...keys) : Infinity
-        const d = [...list].reverse().find(([at]) => at <= first + HOUR)
-        const b = d ? L.botOfDispatch.get(d[1]) : null, wb = b ? ctx.botOfId?.(b) : null
-        if (wb) return { bot: wb, how: 'worker' }
-      }
-      return { bot: null, how: orca ? 'orca' : 'none' }
-    }
-    const providerOfModel = (model, f) => {
-      if (model.endsWith(GEMINI_PLAN_SUFFIX)) return 'antigravity'
-      if (f.providers?.[model]) return f.providers[model]
-      if (/^gemini\b/i.test(model)) return 'antigravity'
-      if (f.kind === 'codex') return 'codex'
-      if (f.kind === 'antigravity') return 'antigravity'
-      return 'claude'
-    }
+    const fresh = u => u[0] + u[1] + u[3]
     for (const [path, f] of Object.entries(state.files)) {
       if (!f.h || !Object.keys(f.h).length) continue
-      const w = who(f, path)
+      const w = resolveSessionOwner(f, path, L, ctx)
       if (f.session) sessions.add(f.session)
       if (w.bot) mapped++; else unmapped++
-      const key = w.bot || '', ag = agents.get(key) || agents.set(key, { bot: w.bot, today: [0, 0, 0, 0], week: [0, 0, 0, 0], chat: 0, worker: 0, models: {} }).get(key)
+      const key = w.bot || '', ag = agents.get(key) || agents.set(key, { bot: w.bot, today: [0, 0, 0, 0], week: [0, 0, 0, 0], chat: 0, worker: 0, models: {}, byAgent: {} }).get(key)
       for (const [k, byModel] of Object.entries(f.h)) {
         const t = +k
         if (t < from7d || t > now) continue
@@ -474,23 +548,44 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
         const hr = in24h ? Math.max(0, Math.min(23, Math.floor((t - hour0) / HOUR))) : -1
         for (const [rawModel, u] of Object.entries(byModel)) {
           const model = canonicalizeGeminiModel(rawModel)
-          const m = models.get(model) || models.set(model, { id: model, provider: providerOfModel(model, f), hours: Array.from({ length: 24 }, () => [0, 0, 0, 0]), days: Array.from({ length: 7 }, () => [0, 0, 0, 0]) }).get(model)
+          const prov = providerOfModel(model, f)
+          const agKey = agentOfModel(model, f)
+          if (fresh(u) > 0) tokenProviders.add(agKey)
+          const m = models.get(model) || models.set(model, { id: model, provider: prov, hours: Array.from({ length: 24 }, () => [0, 0, 0, 0]), days: Array.from({ length: 7 }, () => [0, 0, 0, 0]) }).get(model)
           add(m.days[d], u); add(totals.week, u); add(ag.week, u)
           const am = ag.models[model] ||= { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }
           add(am.week, u)
-          const fresh = u[0] + u[1] + u[3]
-          if (w.how === 'worker') ag.worker += fresh; else ag.chat += fresh
-          if (in24h) { add(m.hours[hr], u); add(totals.today, u); add(ag.today, u); add(am.today, u) }
+          const aba = ag.byAgent[agKey] ||= { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }
+          add(aba.week, u)
+          const agEntry = byAgent.get(agKey) || byAgent.set(agKey, { id: agKey, today: [0, 0, 0, 0], week: [0, 0, 0, 0], hours: Array.from({ length: 24 }, () => [0, 0, 0, 0]), days: Array.from({ length: 7 }, () => [0, 0, 0, 0]), models: new Map() }).get(agKey)
+          add(agEntry.week, u); add(agEntry.days[d], u)
+          const agMod = agEntry.models.get(model) || agEntry.models.set(model, { id: model, today: [0, 0, 0, 0], week: [0, 0, 0, 0], hours: Array.from({ length: 24 }, () => [0, 0, 0, 0]), days: Array.from({ length: 7 }, () => [0, 0, 0, 0]) }).get(model)
+          add(agMod.week, u); add(agMod.days[d], u)
+          const fr = fresh(u)
+          if (w.how === 'worker') ag.worker += fr; else ag.chat += fr
+          if (in24h) {
+            add(m.hours[hr], u); add(totals.today, u); add(ag.today, u); add(am.today, u); add(aba.today, u)
+            add(agEntry.today, u); add(agEntry.hours[hr], u); add(agMod.today, u); add(agMod.hours[hr], u)
+          }
         }
       }
     }
-    const fresh = u => u[0] + u[1] + u[3]
+    const creditVal = creditNow(now)
+    const lp = limitsAndPlans(now, { tokenProviders, runningByAgent: ctx.runningByAgent?.() || {}, credit: creditVal })
+    const byAgentOut = [...byAgent.values()]
+      .filter(a => fresh(a.week) > 0)
+      .map(a => ({
+        id: a.id, today: a.today, week: a.week, hours: a.hours, days: a.days,
+        models: [...a.models.values()].filter(m => fresh(m.week) > 0).sort((x, y) => fresh(y.week) - fresh(x.week))
+      }))
+      .sort((a, b) => fresh(b.week) - fresh(a.week))
     const out = {
       v: 1, at: now, rolling: true, from24h, hour0, from7d,
       today: from24h, day0: from7d, hourNow: 23,
       models: [...models.values()].sort((a, b) => fresh(b.days.reduce(add, [0, 0, 0, 0])) - fresh(a.days.reduce(add, [0, 0, 0, 0]))),
+      byAgent: byAgentOut,
       agents: [...agents.values()].filter(a => fresh(a.week) > 0).sort((a, b) => fresh(b.week) - fresh(a.week)),
-      totals, ...limitsAndPlans(now), credit: creditNow(now),
+      totals, ...lp, credit: creditVal,
       sources: { files: Object.keys(state.files).length, claude: Object.values(state.files).filter(f => f.kind === 'claude').length,
         codex: Object.values(state.files).filter(f => f.kind === 'codex').length,
         antigravity: Object.values(state.files).filter(f => f.kind === 'antigravity').length,
@@ -501,20 +596,207 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
     if (commit) last = out
     return out
   }
+  // On-demand breakdown for one bot (never included in the regular usage payload).
+  // Exact sum invariant: chats + workers + unmatched === bot total === bot's chart total.
+  function botDetail(botKey, { range = '24h', ctx = {}, includeTitles = true } = {}) {
+    const h24 = range !== '7d'
+    const now = clock(), from24h = now - DAY, from7d = now - 7 * DAY
+    const from = h24 ? from24h : from7d
+    const curHour = hourStart(now), hour0 = curHour - 23 * HOUR
+    const L = links(includeTitles)
+    const fresh = u => u[0] + u[1] + u[3]
+    const target = botKey === null || botKey === undefined ? null : String(botKey)
+    const matchesTarget = ownerBot => {
+      if (target === null) return ownerBot === null
+      if (ownerBot === target) return true
+      if (ownerBot && ctx.resolveBot) return ctx.resolveBot(ownerBot) === target
+      return false
+    }
+
+    let grandTotal = 0, matchedAny = false
+    const totals = [0, 0, 0, 0]
+    const hours = Array.from({ length: 24 }, () => [0, 0, 0, 0])
+    const days = Array.from({ length: 7 }, () => [0, 0, 0, 0])
+    const byAgent = new Map()
+    const byModel = new Map()
+    const chatsMap = new Map()
+    const workersMap = new Map()
+    const unmatched = { tokens: 0, u: [0, 0, 0, 0], sessions: 0, agents: new Set(), models: new Map(), lastAt: 0 }
+
+    const touchEntry = (entry, agKey, model, u, ts) => {
+      add(entry.u, u)
+      entry.tokens += fresh(u)
+      entry.agents.add(agKey)
+      entry.models.set(model, (entry.models.get(model) || 0) + fresh(u))
+      if (ts > entry.lastAt) entry.lastAt = ts
+    }
+
+    for (const [path, f] of Object.entries(state.files)) {
+      if (!f.h || !Object.keys(f.h).length) continue
+      const w = resolveSessionOwner(f, path, L, ctx)
+      const isMine = matchesTarget(w.bot)
+      if (isMine) matchedAny = true
+      let fileTokens = 0
+      for (const [k, byMod] of Object.entries(f.h)) {
+        const t = +k
+        if (t < from || t > now) continue
+        const d = Math.min(6, Math.floor((t - from7d) / DAY))
+        const in24h = t >= from24h
+        const hr = in24h ? Math.max(0, Math.min(23, Math.floor((t - hour0) / HOUR))) : -1
+        for (const [rawModel, u] of Object.entries(byMod)) {
+          const fr = fresh(u)
+          if (!fr && !u[2]) continue
+          grandTotal += fr
+          if (!isMine) continue
+          fileTokens += fr
+          const model = canonicalizeGeminiModel(rawModel)
+          const agKey = agentOfModel(model, f)
+          add(totals, u)
+          add(days[d], u)
+          if (in24h) add(hours[hr], u)
+          const agEntry = byAgent.get(agKey) || byAgent.set(agKey, { id: agKey, u: [0, 0, 0, 0], hours: Array.from({ length: 24 }, () => [0, 0, 0, 0]), days: Array.from({ length: 7 }, () => [0, 0, 0, 0]), models: new Map() }).get(agKey)
+          add(agEntry.u, u); add(agEntry.days[d], u)
+          if (in24h) add(agEntry.hours[hr], u)
+          const agMod = agEntry.models.get(model) || agEntry.models.set(model, { id: model, u: [0, 0, 0, 0], hours: Array.from({ length: 24 }, () => [0, 0, 0, 0]), days: Array.from({ length: 7 }, () => [0, 0, 0, 0]) }).get(model)
+          add(agMod.u, u); add(agMod.days[d], u)
+          if (in24h) add(agMod.hours[hr], u)
+
+          const modKey = agKey + '|' + model
+          const modRow = byModel.get(modKey) || byModel.set(modKey, { id: model, agent: agKey, u: [0, 0, 0, 0], hasKinds: true }).get(modKey)
+          add(modRow.u, u)
+
+          if (target !== null && w.kind === 'chat' && w.orca) {
+            let ce = chatsMap.get(w.orca)
+            if (!ce) {
+              const cm = ctx.chatMeta?.(w.orca) || null
+              ce = {
+                id: w.orca,
+                title: cm ? (cm.home ? 'Home' : (sanitizeText(cm.title || '', 80) || 'Untitled chat')) : 'Deleted chat',
+                home: !!cm?.home,
+                deleted: !cm || !!cm.closed,
+                token: cm && !cm.closed ? (cm.token || null) : null,
+                u: [0, 0, 0, 0], tokens: 0, agents: new Set(), models: new Map(), lastAt: cm?.lastActivityAt || 0
+              }
+              chatsMap.set(w.orca, ce)
+            }
+            touchEntry(ce, agKey, model, u, t)
+          } else if (target !== null && w.kind === 'worker') {
+            const wKey = w.dispatchId || (w.orca ? 'session:' + w.orca : 'path:' + path)
+            let we = workersMap.get(wKey)
+            if (!we) {
+              const wm = w.dispatchId ? (ctx.workerMeta?.(w.dispatchId) || null) : null
+              const dm = w.dispatchId ? (L.dispatchMeta.get(w.dispatchId) || null) : null
+              const cSid = wm?.creatorSession || w.creatorSession || dm?.creatorSession || null
+              const cm = cSid ? (ctx.chatMeta?.(cSid) || null) : null
+              const title = sanitizeText(wm?.title || dm?.title || '', 80) || 'Untitled worker'
+              const rawSt = wm?.status || dm?.status || ''
+              const status = rawSt === 'in_progress' || rawSt === 'running' || rawSt === 'ready' || rawSt === 'starting' ? 'In progress'
+                : rawSt === 'completed' || rawSt === 'succeeded' ? 'Completed'
+                : rawSt === 'failed' ? 'Failed'
+                : rawSt === 'stopped' || rawSt === 'canceled' || rawSt === 'cancelled' ? 'Stopped'
+                : rawSt === 'abandoned' ? 'Abandoned'
+                : sanitizeText(rawSt, 30)
+              we = {
+                dispatchId: w.dispatchId || null,
+                bot: wm?.bot || target,
+                number: wm?.number || 0,
+                title,
+                status,
+                startedByChat: cm ? (cm.home ? 'Home' : (sanitizeText(cm.title || '', 80) || 'Untitled chat')) : '',
+                estimated: !!w.estimated,
+                u: [0, 0, 0, 0], tokens: 0, agents: new Set(), models: new Map(), lastAt: 0
+              }
+              workersMap.set(wKey, we)
+            }
+            touchEntry(we, agKey, model, u, t)
+          } else {
+            touchEntry(unmatched, agKey, model, u, t)
+          }
+        }
+      }
+      if (isMine && fileTokens > 0 && !(target !== null && (w.kind === 'chat' && w.orca || w.kind === 'worker'))) {
+        unmatched.sessions++
+      }
+    }
+
+    if (target !== null && !matchedAny && ctx.hasBot && !ctx.hasBot(target)) return { missing: 'not_found' }
+
+    const fmtModels = map => [...map.entries()].sort((a, b) => b[1] - a[1]).map(([id, tokens]) => ({ id, tokens }))
+    const chats = [...chatsMap.values()]
+      .filter(c => c.tokens > 0)
+      .map(c => ({
+        title: c.title, home: c.home, deleted: c.deleted, token: c.token,
+        agents: [...c.agents], models: fmtModels(c.models),
+        tokens: c.tokens, u: c.u, lastAt: c.lastAt
+      }))
+      .sort((a, b) => b.tokens - a.tokens || b.lastAt - a.lastAt)
+    const workers = [...workersMap.values()]
+      .filter(w => w.tokens > 0)
+      .map(w => ({
+        dispatchId: w.dispatchId, bot: w.bot, number: w.number,
+        title: w.title, status: w.status, startedByChat: w.startedByChat,
+        estimated: w.estimated,
+        agents: [...w.agents], models: fmtModels(w.models),
+        tokens: w.tokens, u: w.u, lastAt: w.lastAt
+      }))
+      .sort((a, b) => b.tokens - a.tokens || b.lastAt - a.lastAt)
+    const chatTotal = chats.reduce((s, c) => s + c.tokens, 0)
+    const workerTotal = workers.reduce((s, w) => s + w.tokens, 0)
+    const unmatchedTotal = unmatched.tokens
+    const total = fresh(totals)
+    const byAgentOut = [...byAgent.values()]
+      .filter(a => fresh(a.u) > 0)
+      .map(a => ({
+        id: a.id, u: a.u, hours: a.hours, days: a.days,
+        models: [...a.models.values()].filter(m => fresh(m.u) > 0).sort((x, y) => fresh(y.u) - fresh(x.u))
+      }))
+      .sort((a, b) => fresh(b.u) - fresh(a.u))
+    const modelsOut = [...byModel.values()]
+      .filter(m => fresh(m.u) > 0 || m.u[2] > 0)
+      .map(m => ({ id: m.id, agent: m.agent, tokens: fresh(m.u), u: m.u, hasKinds: m.hasKinds }))
+      .sort((a, b) => b.tokens - a.tokens)
+
+    return {
+      bot: target,
+      range: h24 ? '24h' : '7d',
+      at: now,
+      from24h, hour0, from7d,
+      total,
+      grandTotal,
+      share: grandTotal > 0 ? total / grandTotal : 0,
+      split: { chat: chatTotal, worker: workerTotal, unmatched: unmatchedTotal },
+      totals,
+      hours,
+      days,
+      byAgent: byAgentOut,
+      models: modelsOut,
+      chats,
+      workers,
+      unmatched: unmatchedTotal > 0 ? {
+        tokens: unmatchedTotal,
+        u: unmatched.u,
+        sessions: unmatched.sessions,
+        agents: [...unmatched.agents],
+        models: fmtModels(unmatched.models),
+        lastAt: unmatched.lastAt
+      } : null
+    }
+  }
   // For remaining-usage.json: the same answer with a credit the layout file told before.
   const withCredit = (u, credit) => ({ ...u, credit: readCredit({ credit, paths: opencodeDbs(roots), open, now: u.at ?? clock() }) })
   const creditNow = now => { const c = credit(); return c ? readCredit({ credit: c, paths: opencodeDbs(roots), open, now }) : null }
   // Only what is left of each limit: Orca's account list and its readings, and agy. Same shape as aggregate(), with no tokens.
-  async function limitsOnly() {
+  async function limitsOnly(ctx = {}) {
     await accounts?.refresh()
     if (!stopped) await refreshAgyQuotas()
     if (stopped) return null
     const now = clock(), none = [0, 0, 0, 0]
-    return last = { v: 1, at: now, only: 'limits', models: [], agents: [], totals: { today: none, week: none }, ...limitsAndPlans(now), credit: null, sources: {} }
+    return last = { v: 1, at: now, only: 'limits', models: [], byAgent: [], agents: [], totals: { today: none, week: none }, ...limitsAndPlans(now, { runningByAgent: ctx.runningByAgent?.() || {} }), credit: null, sources: {} }
   }
   // Whose limits: Claude's and Codex's active account (src/usage-accounts.mjs); Gemini's are `agy usage`,
-  // and when that is missing or fails, Orca's history of the active Antigravity account.
-  function limitsAndPlans(now) {
+  // and when that is missing or fails, Orca's history of the active Antigravity account; plus all other
+  // providers connected in `orca account list`.
+  function limitsAndPlans(now, { tokenProviders = new Set(), runningByAgent = {}, credit = null } = {}) {
     let series = null
     try { series = readLimits(join(roots.orca, 'orca-usage-readings.json'))?.series } catch {}
     const plans = {}, list = []
@@ -526,18 +808,29 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
     }
     const agy = new Map((accounts?.agyLimits(series) || []).map(l => [l.window, l]))
     for (const l of mayAskAgy() && agyCache.list || []) if (l?.provider && l.window) agy.set(l.window, { ...l, stale: false })
-    list.push(...agy.values())
+    const agyList = [...agy.values()]
+    list.push(...agyList)
     const gem = geminiPlan()
     if (gem) plans.antigravity = gem
+    const pv = accounts?.providerViews
+      ? accounts.providerViews({ series, agyLimits: agyList, geminiPlan: gem, credit, tokenProviders, runningByAgent, now })
+      : buildProviderViews({ parsed: {}, series, agyLimits: agyList, geminiPlan: gem, credit, tokenProviders, runningByAgent, now, accountsOk: true })
+    // Include any non-core connected provider's limits in the flat list too (remaining-usage.json ignores them).
+    const core = new Set(['claude', 'codex', 'antigravity'])
+    for (const p of pv.providers) {
+      if (core.has(p.id)) continue
+      if (p.plan) plans[p.id] = p.plan
+      for (const l of p.limits || []) list.push(l)
+    }
     // A reading whose window has reset since is not current.
     const limits = list.map(l => ({ ...l, stale: !!l.stale || !!(l.resetsAt && l.resetsAt < now) || now - l.at > 12 * HOUR }))
       .sort((a, b) => (ORDER[a.provider] ?? 9) - (ORDER[b.provider] ?? 9) || (WIN[a.window] ?? 9) - (WIN[b.window] ?? 9) || a.window.localeCompare(b.window))
-    return { limits, plans }
+    return { limits, plans, providers: pv.providers, unconnected: pv.unconnected }
   }
   return {
-    load, scan, aggregate, limitsOnly, withCredit,
+    load, scan, aggregate, botDetail, limitsOnly, withCredit,
     // The choice changed: a running scan() ends before its next file. This reader is not used again.
-    stop() { stopped = true; last = null },
+    stop() { stopped = true; last = null; linksCache = null },
     limits: now => limitsAndPlans(now).limits, refreshAgyQuotas,
     // Refreshes at most every `every` ms; concurrent callers share one refresh.
     async refresh(ctx, { every = 60000, budget } = {}) {

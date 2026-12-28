@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import './layout.js'
-const { remainingFileAt }: any = await import('./paths.mjs')
-const { writeRemainingUsage }: any = await import('./usage.mjs')
+const { remainingFileAt, REMAINING_USAGE_FILE }: any = await import('./paths.mjs')
+const { buildRemainingUsage, writeRemainingUsage }: any = await import('./usage.mjs')
 const INSIDE = { file: '', problem: 'must be a .json file inside your home folder' }
 
 const inHome = (f: (home: string, outside: string) => void) => () => {
@@ -46,4 +46,47 @@ test('the layout file takes "auto", true, false and a .json path; anything else 
   const read = (remainingFile: any) => { const l = (globalThis as any).BotLayout.read({ v: 1, usage: { remainingFile } }); return [l.usage.remainingFile, l.odd] }
   for (const v of ['auto', true, false, '~/.config/x/remaining-usage.json', '/a/b.json']) assert.deepEqual(read(v), [v, []])
   for (const v of ['', 'x.json', '~/x.txt', 'Auto', 1, null, [], '~/' + 'a'.repeat(1000) + '.json']) assert.deepEqual(read(v), [false, ['usage.remainingFile']], JSON.stringify(v).slice(0, 30))
+})
+
+test('remaining-usage.json keeps its exact path, shape and contents even when other providers and pace fields exist', () => {
+  assert.ok(REMAINING_USAGE_FILE.endsWith('/.config/bot-control/remaining-usage.json'))
+  const now = Date.parse('2026-12-27T12:00:00Z'), hour = 3600000, day = 24 * hour
+  const base = {
+    at: now,
+    plans: { claude: 'Max 20x', codex: 'Pro', antigravity: 'Ultra' },
+    credit: { used: 18.5, limit: 50, start: now - 10 * day, resetsAt: now + 20 * day, at: now - 60000 },
+    limits: [
+      { provider: 'claude', window: 'session', minutes: 300, used: 19, left: 81, resetsAt: now + 3 * hour, at: now - 60000, stale: false },
+      { provider: 'claude', window: 'weekly', minutes: 10080, used: 42, left: 58, resetsAt: now + 5 * day, at: now - 60000, stale: false },
+      { provider: 'codex', window: 'weekly', minutes: 10080, used: 5, left: 95, resetsAt: now + 6 * day, at: now - 60000, stale: false },
+      { provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 40, left: 60, resetsAt: now + 2 * hour, at: now - 60000, stale: false, source: 'agy' },
+      { provider: 'antigravity', window: 'gemini-weekly', minutes: 10080, used: 16, left: 84, resetsAt: now + 6 * day, at: now - 60000, stale: false, source: 'agy' },
+      { provider: 'antigravity', window: '3p-5h', minutes: 300, used: 56, left: 44, resetsAt: now + 4 * hour, at: now - 60000, stale: false, source: 'agy' },
+      { provider: 'antigravity', window: '3p-weekly', minutes: 10080, used: 73, left: 27, resetsAt: now + 5 * day, at: now - 60000, stale: false, source: 'agy' }
+    ]
+  }
+  const withOthers = {
+    ...base,
+    plans: { ...base.plans, kimi: 'Allegretto', copilot: 'Pro+', grok: 'SuperGrok', deepseek: 'API' },
+    limits: [
+      ...base.limits.map(l => ({ ...l, pace: { hoursLeft: 26, runsOutBeforeReset: true, ratePerHour: 1.0 } })),
+      { provider: 'kimi', window: 'weekly', minutes: 10080, used: 34, left: 66, resetsAt: now + 4 * day, at: now - 60000, stale: false },
+      { provider: 'copilot', window: 'monthly', minutes: 43200, used: 48, left: 52, resetsAt: now + 13 * day, at: now - 60000, stale: false },
+      { provider: 'grok', window: 'weekly', minutes: 10080, used: 60, left: 40, resetsAt: now + 2 * day, at: now - 60000, stale: false }
+    ],
+    providers: [{ id: 'kimi', connected: true }, { id: 'copilot', connected: true }]
+  }
+  const creditOpt = { monthlyUsd: 50, since: now - 10 * day }
+  const notes = { custom_trial: { ends: '2026-12-31', note: 'trial' } }
+  const snapBase = buildRemainingUsage(base, { now, version: '1.2.0', credit: creditOpt, notes })
+  const snapExtra = buildRemainingUsage(withOthers, { now, version: '1.2.0', credit: creditOpt, notes })
+  assert.deepEqual(snapExtra, snapBase, 'extra providers and pace metadata must not alter remaining-usage.json')
+  assert.deepEqual(Object.keys(snapBase), ['version', 'plugin_version', 'updated_at', 'sources'])
+  assert.deepEqual(Object.keys(snapBase.sources), ['claude_api_credit', 'antigravity_gemini', 'antigravity_claude_gpt', 'custom_trial', 'codex', 'claude_subscription'])
+  assert.equal(snapBase.version, 1)
+  assert.equal(snapBase.sources.claude_api_credit.remaining_usd, 31.5)
+  assert.equal(snapBase.sources.claude_subscription.remaining_percent, 58)
+  assert.equal(snapBase.sources.codex.remaining_percent, 95)
+  assert.equal(snapBase.sources.antigravity_gemini.remaining_percent, 60)
+  assert.equal(snapBase.sources.antigravity_claude_gpt.remaining_percent, 27)
 })

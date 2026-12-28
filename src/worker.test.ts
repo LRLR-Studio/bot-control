@@ -93,7 +93,7 @@ const SID = 'aaaaaaaa-1111-4222-8333-444444444444'
 async function quietSnap(trees: unknown[], resource: unknown, stage: unknown = undefined, more: unknown[] = [], calls: string[] = []) {
   return (await quietService(trees, resource, stage, more, calls)).snapshot(undefined, true)
 }
-async function quietService(trees: unknown[], resource: unknown, stage: unknown, more: unknown[], calls: string[]) {
+async function quietService(trees: unknown[], resource: unknown, stage: unknown, more: unknown[], calls: string[], clock=()=>NOW, quietMinutes=()=>30) {
   const base = fakeOrca()
   const run = async (args: string[]) => {
     const cmd = args.join(' '); calls.push(cmd)
@@ -102,7 +102,7 @@ async function quietService(trees: unknown[], resource: unknown, stage: unknown,
       projection: { outcome: 'in_progress', liveness: { verdict: 'live' }, workspace: { id: 'repo-wt', kind: 'worktree' }, ...(stage === undefined ? {} : { stage }) } }, ...more], page: {} }
     return base.run(args)
   }
-  return createService(run, () => NOW, twoProjects)
+  return createService(run, clock, twoProjects, {quietMinutes})
 }
 const repoTree = (lastActivityAt: number, agents: unknown[]) => ({ worktreeId: 'repo-wt', bot: null, isArchived: false, lastActivityAt, agents })
 const agent = (sid: string, at: number) => ({ paneKey: 'structured-agent-session-' + sid + ':p', orcaSessionId: sid, state: 'working', updatedAt: at, stateStartedAt: at - 60000 })
@@ -119,6 +119,23 @@ test('0.10.2 quiet worker: activity in a project repo worktree (no bot) counts, 
   // Quiet for 2 h (the start, 1 h ago, is the latest sign): it warns, in plain words.
   snap = await quietSnap([repoTree(NOW - 2 * HOUR, [agent(SID, NOW - 2 * HOUR)])], { endpointIncarnation: 'structured:' + SID })
   assert.ok(snap.warnings.includes(QUIET), snap.warnings.join(' | '))
+})
+
+test('quiet warning follows the current setting at the exact virtual minute boundary',async()=>{
+  let now=NOW-1,minutes=60
+  const svc=await quietService([repoTree(NOW-2*HOUR,[agent(SID,NOW-2*HOUR)])],mine,undefined,[],[],()=>now,()=>minutes)
+  const check=async(expected:boolean)=>{
+    const snap=await svc.snapshot(undefined,true)
+    const w=snap.workers.find((r:any)=>r[8]==='d1')
+    assert.ok(w)
+    assert.equal(!!w[9]?.quiet,expected)
+    if(expected)assert.equal(w[9].quietMinutes||30,minutes)
+    assert.deepEqual(snap.warnings.filter((s:string)=>s.includes('#8 · Worker quiet')),expected?[QUIET.replace('30m',minutes+'m')]:[])
+  }
+  await check(false)
+  now++;await check(true)
+  minutes=90;await check(false)
+  minutes=30;await check(true)
 })
 
 // 0.15.5: a worker whose turn is over and that waits for a command it started.

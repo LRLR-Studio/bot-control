@@ -82,7 +82,7 @@ test('no bots: the map says what to do, nothing else is drawn as broken', skip, 
     for (const width of [1600, 340]) {
       await p.boot(madeSnap([], {}, null, Date.now()), { width })
       const v = await p.evalJs(`({ cards: document.querySelectorAll('#map .node[data-bot]:not(.me)').length, errors: __errors, live: document.querySelector('#live')?.textContent || '',
-        says: ${width} === 340 ? getComputedStyle(document.querySelector('#map .gb'), '::before').content : [...document.querySelectorAll('#map .map-none')].filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true })).map(e => e.textContent).join(), notices: [...document.querySelectorAll('.nt')].map(e => e.textContent) })`)
+        says: ${width} === 340 ? document.querySelector('.bl-empty').innerText : [...document.querySelectorAll('#map .map-none')].filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true })).map(e => e.textContent).join(), notices: [...document.querySelectorAll('.nt')].map(e => e.textContent) })`)
       assert.equal(v.cards, 0); assert.deepEqual(v.errors, []); assert.match(v.says, /No bots yet\. Make one in Orca/, 'at ' + width); assert.deepEqual(v.notices, [])
     }
   } finally { await p.close() }
@@ -120,7 +120,22 @@ test('orca is not found: the screen says what to do, and once it is there it is 
     const s = await h.snapshot({}, at); console.log(JSON.stringify([s.error, s.lastError])); await w.deactivate(); process.exit(0)`
   try {
     const out = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 20000, env: { HOME: dir, PATH: dir, ORCA_CLI_COMMAND: join(dir, 'orca'), AGY_CLI_COMMAND: '/nonexistent/agy' } })
-    assert.deepEqual(JSON.parse(out.trim().split('\n').at(-1)!), [true, NO_ORCA])
+    const result = JSON.parse(out.trim().split('\n').at(-1)!)
+    assert.deepEqual(result, [true, 'missingCommand'])
+    assert.equal((globalThis as any).BotState.i18n.create().t('live.missing'), NO_ORCA)
+    if (hasChrome) {
+      const p = await openPanel('bc-missing-command-')
+      try {
+        await p.boot(madeSnap([], {}, null, Date.now()))
+        const notice = (lastError: string) => p.evalJs(`(() => {
+          sourceLine({ lastError: ${JSON.stringify(lastError)} })
+          return document.querySelector('.nt.nt-err')?.textContent || ''
+        })()`)
+        assert.equal(await notice(result[1]), 'Last error: ' + NO_ORCA)
+        assert.equal(await notice(''), '', 'a successful read clears the error without a restart')
+        assert.deepEqual(await p.evalJs('window.__errors'), [])
+      } finally { await p.close() }
+    }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -81,7 +81,7 @@ const file = v => typeof v === 'string' ? v.slice(0, 100) : ''
 
 const drawn = v => { const p = isObj(v) ? v : { file: v }; return file(p.file) ? { file: file(p.file), style: STYLES.includes(p.style) ? p.style : 'plain' } : null } // a picture and how it is drawn
 
-const EMPTY = Object.freeze({ projects: [], more: 0, shared: { title: 'Shared', icon: '' }, owner: { names: [], photo: '' }, bots: [], seats: '', usage: Object.freeze({ apiCredit: null, askGemini: 'limits', remainingFile: 'auto', notes: Object.freeze({}) }), otherComputers: true, web: Object.freeze({ on: false, devices: '' }), marks: Object.freeze({}), odd: [], skipped: [] })
+const EMPTY = Object.freeze({ projects: [], more: 0, shared: { title: 'Shared', icon: '', defaultTitle: true }, owner: { names: [], photo: '' }, bots: [], seats: '', usage: Object.freeze({ apiCredit: null, askGemini: 'limits', remainingFile: 'auto', notes: Object.freeze({}) }), otherComputers: true, web: Object.freeze({ on: false, devices: '', usageDetails: false }), marks: Object.freeze({}), odd: [], skipped: [] })
 // The part about reading. odd: the fields with a value nobody understands, told on the screen.
 const isDay = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().startsWith(v) // 31 February is none
 function readUsage(raw, skipped) {
@@ -121,15 +121,16 @@ function readMarks(u, skipped) {
   return out
 }
 // The browser view: off unless the file turns it on, and off when any part of it is odd. devices: as web.mjs parseDevices reads
-// them; a name with a space or a comma in it stays one entry, and is none it knows.
+// them; a name with a space or a comma in it stays one entry, and is none it knows. usageDetails: off by default (explicit opt-in).
 function readWeb(raw) {
-  const off = { on: false, devices: '' }, w = raw.web
+  const off = { on: false, devices: '', usageDetails: false }, w = raw.web
   if (w === undefined) return { web: off, odd: [] }
   if (!isObj(w)) return { web: off, odd: ['web'] }
   const odd = [], d = w.devices ?? []
   if (typeof w.on !== 'boolean') odd.push('web.on')
   if (w.devices === null || !Array.isArray(d) || d.length > 50 || !d.every(n => typeof n === 'string' && n.length <= 253)) odd.push('web.devices')
-  return { web: odd.length || !w.on ? off : { on: true, devices: d.map(n => n.trim().replace(/[\s,]+/g, '?') || '?').join(',') }, odd }
+  if (w.usageDetails !== undefined && typeof w.usageDetails !== 'boolean') odd.push('web.usageDetails')
+  return { web: odd.length || !w.on ? off : { on: true, devices: d.map(n => n.trim().replace(/[\s,]+/g, '?') || '?').join(','), usageDetails: w.usageDetails === true }, odd }
 }
 // Values that name nothing: a wrong side, colour, role, symbol or picture style, and a project or group that is not there. The bot or project then
 // stands as if nothing were written, which looks like a fault of the map: so the first one is told, and how many more there are.
@@ -187,7 +188,7 @@ function read(raw, tell = brieflyTold) {
   }
   const shared = isObj(raw.shared) ? raw.shared : {}, owner = isObj(raw.owner) ? raw.owner : {}
   const { web, odd } = readWeb(raw), rest = readUsage(raw, skipped), marks = readMarks(raw.usage, skipped); skipped.push(...tell(readNames(raw, all, groupOf)))
-  return { projects, more, shared: { title: text(shared.name) || 'Shared', icon: file(shared.icon) }, owner: { names: list(owner.names, 10).map(n => text(n, 40)).filter(Boolean), photo: file(owner.photo) }, bots, seats: file(raw.seats), skipped, ...rest, web, marks, odd: [...rest.odd, ...odd] }
+  return { projects, more, shared: { title: text(shared.name) || 'Shared', icon: file(shared.icon), ...(!text(shared.name) && {defaultTitle:true}) }, owner: { names: list(owner.names, 10).map(n => text(n, 40)).filter(Boolean), photo: file(owner.photo) }, bots, seats: file(raw.seats), skipped, ...rest, web, marks, odd: [...rest.odd, ...odd] }
 }
 
 // ---- One bot ----
@@ -214,13 +215,18 @@ function entriesOf(bots, layout = EMPTY) {
   return got
 }
 // Every live bot ({ id, name, remote }) -> its project, group, role, place, order, names, picture and lasting name (seat).
+// A bot's name as it is shown: a character that draws nothing or turns the direction of the text becomes "\ufffd", so that two names
+// that differ look different. Joiners stay where they belong (emoji, Persian, Indic); beside these letters they do nothing.
+// Only what is shown changes: commands and matching use the name as Orca has it.
+const HIDDEN = /[\p{Bidi_Control}\p{Cc}\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180e\u200b\u2028\u2029\u2060-\u2064\u206a-\u206f\u3164\ufeff\uffa0]|(?<=[\p{sc=Latn}\p{sc=Hang}\p{sc=Hani}\p{sc=Hira}\p{sc=Kana}\p{sc=Cyrl}\p{sc=Grek}\p{Nd} _-])[\u200c\u200d]/gu
+const seen = name => typeof name === 'string' ? name.replace(HIDDEN, '\ufffd') : name
 function classifyBots(bots, layout = EMPTY) {
   const got = entriesOf(bots, layout), meta = {}
   for (const { b, id, name } of asked(bots)) {
     const e = got.get(id), m = matched(layout.projects, name), project = e ? e.project : m?.p.id || SHARED, role = e?.role || 'member'
     const short = m?.p.id === project && nice(m.rest), byId = !!e && !e.named && e.key === id // written under the id alone: the entry says no name, so its label goes with any
     const was = (e ? [...byId ? [] : [e.name], ...e.was] : []).filter(n => low(n) !== low(name))
-    meta[id] = { id, name, display: e?.label && (byId || [e.name, ...e.was].some(n => low(n) === low(name))) ? e.label : short || name, project, group: e?.group || 'ungrouped', role, side: placeOf(project, role), icon: e?.icon || 'bot',
+    meta[id] = { id, name, display: e?.label && (byId || [e.name, ...e.was].some(n => low(n) === low(name))) ? e.label : seen(short || name), project, group: e?.group || 'ungrouped', role, side: placeOf(project, role), icon: e?.icon || 'bot',
       remote: !!b.remote || role === 'remote', order: e ? e.order : 99, seat: e?.seat || name, ...(was.length ? { aliases: [...new Set(was)] } : {}),
       ...(b.agent && !b.remote && !/^claude/i.test(b.agent) ? { noPrompts: true } : {}) } // what a person says to it stands in no file that is read (prompts.mjs)
   }
@@ -233,7 +239,7 @@ const chosen = rows => rows.length ? { marks: Object.fromEntries(rows.map(([k, m
 // rev: the file's version; art: which pictures there are, { name: ratio }; seats: the seats file's content.
 function view(layout, { rev = '', art = {}, seats = null } = {}) {
   const has = k => k in art
-  return { rev, shared: { title: layout.shared.title, icon: has('shared') }, owner: { names: layout.owner.names, photo: has('owner') }, more: layout.more,
+  return { rev, shared: { title: layout.shared.title, icon: has('shared'), ...(layout.shared.defaultTitle && {defaultTitle:true}) }, owner: { names: layout.owner.names, photo: has('owner') }, more: layout.more,
     projects: layout.projects.map(p => ({ id: p.id, title: p.title, short: p.short, side: p.side, color: p.color, icon: has('icon-' + p.id), logo: has('logo-' + p.id) ? { style: p.logo.style, ratio: art['logo-' + p.id] } : null, groups: p.groups })), ...chosen(MARKS.filter(k => has('mark-' + k) && layout.marks[k]).map(k => [k, layout.marks[k]])), ...(seats ? { seats } : {}) }
 }
 const num = (v, d = 0) => Number.isFinite(v) ? v : d
@@ -248,16 +254,18 @@ function cleanSeats(s) {
 // A view that came over a wire or out of the saved map, made whole again.
 function cleanView(v) {
   if (!isObj(v)) return view(EMPTY)
-  const l = read({ projects: list(v.projects, MAX_PROJECTS).map(p => isObj(p) ? { ...p, name: p.title, side: NAMES[p.side], logo: null, icon: '', groups: list(p.groups, 40).map(g => isObj(g) ? { id: g.id, name: g.title } : g) } : p), shared: { name: v.shared?.title }, owner: { names: v.owner?.names } })
+  const l = read({ projects: list(v.projects, MAX_PROJECTS).map(p => isObj(p) ? { ...p, name: p.title, side: NAMES[p.side], logo: null, icon: '', groups: list(p.groups, 40).map(g => isObj(g) ? { id: g.id, name: g.title } : g) } : p), shared: { name: v.shared?.defaultTitle === true ? '' : v.shared?.title }, owner: { names: v.owner?.names } })
   const out = view(l, { rev: text(v.rev, 80), seats: cleanSeats(v.seats) }); out.more = num(v.more); out.owner.photo = !!v.owner?.photo; out.shared.icon = !!v.shared?.icon
   for (const p of out.projects) { const q = v.projects.find(q => isObj(q) && q.id === p.id); p.icon = !!q?.icon; p.logo = isObj(q?.logo) ? { style: STYLES.includes(q.logo.style) ? q.logo.style : 'plain', ratio: num(q.logo.ratio) } : null }
   return Object.assign(out, chosen(MARKS.filter(k => isObj(v.marks?.[k])).map(k => [k, v.marks[k]])))
 }
 // The projects and their groups in the order they are shown, with the two every project has. tier: how state.js counts them.
 function table(v) {
-  const out = [{ id: SHARED, title: v.shared.title, short: v.shared.title, groups: [{ id: SHARED, title: v.shared.title, tier: 'shared' }, { id: 'ungrouped', title: 'Ungrouped', tier: 'shared' }] }]
+  // Older views carry only a title. Treat that as user data, even if it spells “Shared”.
+  const shared = v.shared.defaultTitle ? globalThis.BotState?.i18n?.t('ui.shared') || v.shared.title : v.shared.title
+  const out = [{ id: SHARED, title: shared, short: shared, groups: [{ id: SHARED, title: shared, tier: 'shared' }, { id: 'ungrouped', title: (globalThis.BotState?.i18n?.t('ui.ungrouped') || 'Ungrouped'), tier: 'shared' }] }]
   // A project without groups is one circle under its own name.
-  for (const p of v.projects) out.push({ id: p.id, title: p.title, short: p.short, groups: [{ id: 'coordination', title: 'Coordination', tier: 'management' }, ...p.groups.map(g => ({ ...g, tier: 'ring' })), { id: 'ungrouped', title: p.groups.length ? 'Ungrouped' : p.title, tier: 'ring' }] })
+  for (const p of v.projects) out.push({ id: p.id, title: p.title, short: p.short, groups: [{ id: 'coordination', title: (globalThis.BotState?.i18n?.t('ui.coordination') || 'Coordination'), tier: 'management' }, ...p.groups.map(g => ({ ...g, tier: 'ring' })), { id: 'ungrouped', title: p.groups.length ? (globalThis.BotState?.i18n?.t('ui.ungrouped') || 'Ungrouped') : p.title, tier: 'ring' }] })
   return out
 }
 
@@ -282,7 +290,7 @@ function space(v, bots) {
   const only = (k, yes) => !!yes && !taken.has(k) && !!taken.add(k)
   for (const { id, meta: m } of bots) {
     const p = projects.get(m?.project), side = p ? p.side : 0, shared = !p && m?.group === SHARED, grp = m?.group || 'ungrouped'
-    out.set(id, { side, grp, title: defs.get(p ? p.id : SHARED).get(grp) || (grp === 'coordination' ? 'Coordination' : 'Ungrouped'), hub: only('hub' + side, p && m.role === 'manager'), top: only('top', shared && m.side === 'left'), low: only('low', shared && m.side === 'right') })
+    out.set(id, { side, grp, title: defs.get(p ? p.id : SHARED).get(grp) || (grp === 'coordination' ? (globalThis.BotState?.i18n?.t('ui.coordination') || 'Coordination') : (globalThis.BotState?.i18n?.t('ui.ungrouped') || 'Ungrouped')), hub: only('hub' + side, p && m.role === 'manager'), top: only('top', shared && m.side === 'left'), low: only('low', shared && m.side === 'right') })
   }
   const rest = [...out.values()].filter(b => !b.side && !b.top && !b.low), pages = v.projects.map(p => ({ id: p.id, side: p.side }))
   if (!projects.size) { for (const b of rest) Object.assign(b, { side: REST, grp: 'all', title: '' }); let hub = false; for (const { id, meta: m } of bots) { const b = out.get(id); if (b.side && !hub && m?.role === 'manager') hub = b.hub = true } }

@@ -1,3 +1,4 @@
+// Owner and hover controls belong to the map, available from 640 px.
 // 0.15.7: every worker a person can press in the panel asks for that worker (openWorker with its id), running or ended, by mouse
 // and Enter; what the toast says follows the answer; and no row of the open hover card moves under a resting pointer.
 import { assert, test } from 'orca/testing'
@@ -27,7 +28,7 @@ const open = async (p: any, s: any) => {
   await p.hover(FACE); await p.waitFor(`document.getElementById('peek')?.hidden === false`); await sleep(300)
 }
 
-for (const [w, h] of [[1600, 1100], [900, 800], [340, 900]]) test('worker press, ' + w + ': a worker that starts, ends or leaves just before the press moves no row; the pressed one opens; the new one shows after', opt, async () => {
+for (const [w, h] of [[1600, 1100], [900, 800], [640, 900]]) test('worker press, ' + w + ': a worker that starts, ends or leaves just before the press moves no row; the pressed one opens; the new one shows after', opt, async () => {
   const now = Date.now(), p = await openPanel('bc-wpress-' + w + '-')
   try {
     {
@@ -68,12 +69,18 @@ test('worker press: hover card, bot card, details and map ask for the same worke
     await p.evalJs(`document.querySelector('#map .node[data-bot="${DEV}"] [data-act="worker"]').click(); 0`); await sleep(100); assert.match(await asked(p), /^openWorker w/, 'N Workers')
     if (await p.evalJs(`!!document.querySelector('.gwk[data-act]')`)) { await clear(); const id = await p.evalJs(`(() => { const e = document.querySelector('.gwk[data-act]'); e.click(); return e.dataset.id })()`); await sleep(100); assert.equal(await asked(p), 'openWorker ' + id, 'map card') }
     await p.evalJs(`openDetail('${DEV}'); 0`); await sleep(700)
+    const activity = '#detail .s-activity .fold'
+    assert.equal(await p.evalJs(`document.querySelector('${activity}').ariaExpanded`), 'false')
+    await p.evalJs(`document.querySelector('${activity}').scrollIntoView({block:'center'});0`)
+    await p.press(activity)
+    await p.waitFor(`document.querySelector('${activity}').ariaExpanded === 'true'`)
     for (let i = 0; i < 3; i++) await p.evalJs(`[...document.querySelectorAll('#detail button')].filter(b => /^Show \\d+ more|^Show more/.test(b.textContent.trim())).forEach(b => b.click()); 0`), await sleep(350)
     const rows = await p.evalJs(`[...document.querySelectorAll('#detail .drow[data-act="worker"]')].map(e => 'worker ' + e.dataset.id)`)
     assert.deepEqual([...rows].sort(), BASE.map(([id]) => 'worker ' + id).sort(), 'details: worker rows')
     for (const by of ['mouse', 'Enter']) { await clear(); const sel = '#detail .drow[data-id="wD"]'
       if (by === 'mouse') { await p.evalJs(`document.querySelector('${sel}').scrollIntoView({ block: 'center' }); 0`); await p.click(...(await p.at(sel) as [number, number])) } else { await p.evalJs(`document.querySelector('${sel}').focus(); 0`); await p.key('Enter') }
-      await sleep(150); assert.equal(await asked(p), 'openWorker wD', 'details, ' + by) }
+      await sleep(150); assert.equal(await asked(p), 'openWorker wD', 'details, ' + by)
+      assert.deepEqual(await p.evalJs(`__reqs.filter(r=>r[0]==='openWorker').map(r=>r[1])`), [{id:'wD',bot:DEV,number:614}], by) }
     // an open item of the details names its workers: each is a button of the same height as before
     await p.evalJs(`document.querySelector('#detail li[data-key="i:${DEV}#610"] > .drow').click(); 0`); await sleep(400); await clear()
     const line = await p.evalJs(`(() => { const e = document.querySelector('#detail .wk-b'); const h = e.offsetHeight; e.click(); return [h, e.dataset.id] })()`); await sleep(100)

@@ -5,8 +5,8 @@
 // Provides to panel.js: window.BotMap3D.create(host, hooks) -> { sync, layout, show, approach, whole, step, focus,
 // pulse, cover, theme, still, wake, turning, state }.
 //
-// hooks: still() no motion wanted; hidden() nothing may be drawn; room() the map's height; full() its width without the details beside it; list() narrow: a list of
-// cards instead of the space; card(id) a bot's card element; leaves(id) its chats and workers; workerButton(worker)
+// hooks: still() no motion wanted; hidden() nothing may be drawn; room() the map's height; full() its width without the details beside it;
+// card(id) a bot's card element; leaves(id) its chats and workers; workerButton(worker)
 // HTML of a worker's card; onMove() the view starts to move; onEdge(info|null) and onEdgeClick(info) a line;
 // onLand(bot) a message lands on a card; onSide(page) a swipe wants the page beside it; onBlank() empty map pressed; onBot(id) a chat or worker dot pressed.
 ;(root => {
@@ -20,7 +20,7 @@ const FLIP = 24, QUIET = 220, REST = 700, FLICK = 2.5, SLOP = { touch: 10 }, DWE
 const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
 
 function create(host, hooks) {
-  host.innerHTML = '<canvas class="g-ground" aria-hidden="true"></canvas><div class="gb"><canvas class="g-top" aria-hidden="true"></canvas></div><div class="gt" hidden></div><div class="gz"><button type="button" data-z="cards" aria-pressed="' + !!hooks.cards?.() + '" title="Show every worker as a card">Worker cards</button><button type="button" data-z="all" title="Show the whole project (Esc)">Fit</button><button type="button" data-z="+" title="Zoom in (+)" aria-label="Zoom in">+</button><button type="button" data-z="-" title="Zoom out (−)" aria-label="Zoom out">−</button></div>'
+  host.innerHTML = '<canvas class="g-ground" aria-hidden="true"></canvas><div class="gb"><canvas class="g-top" aria-hidden="true"></canvas></div><div class="gt" hidden></div><div class="gz"><button type="button" data-z="cards" aria-pressed="' + !!hooks.cards?.() + '" title="'+root.BotState.i18n.t('ui.showEveryWorkerAsACard')+'">'+root.BotState.i18n.t('ui.workerCards')+'</button><button type="button" data-z="all" title="'+root.BotState.i18n.t('ui.showTheWholeProjectEsc')+'">'+root.BotState.i18n.t('ui.fit')+'</button><button type="button" data-z="+" title="'+root.BotState.i18n.t('ui.zoomIn')+'" aria-label="'+root.BotState.i18n.t('ui.zoomIn2')+'">+</button><button type="button" data-z="-" title="'+root.BotState.i18n.t('ui.zoomOut')+'" aria-label="'+root.BotState.i18n.t('ui.zoomOut2')+'">−</button></div>'
   const [ground, box, tip, bar] = host.children, topCanvas = box.firstChild
   let frame = L.frameFor(L.BASE_W, L.BASE_H), placed = null // the home view's frame for this size, and the seats found
   let model = EMPTY, seats = L.createSeats(null), shape = L.createShape(null), spots = L.createSpots()
@@ -32,7 +32,7 @@ function create(host, hooks) {
   // ---- What the map remembers. draw.frame reads it; only this file writes it. ----
   const V = {
     ground, top: topCanvas, W: 0, H: 0, K: 1, CK: 1, dpr: 1, dt: 0, vx: 0, side: -1, shown: { 0: 1, '-1': 1 }, cam: home(-1), B: basis(YAW, PITCH), seatRev: 0, opened: [], scene: null, all: false, circles: true, o: 0, b: 1, // scene: the open map's page (map-scene.js), o: how much of its look shows, b: the frame's base, on its way
-    bots: new Map(), list: [], groups: new Map(), edges: new Map(), asks: new Map(), comets: [], focus: null, rest: null, focusOn: false, focusA: 0, over: null,
+    lineScale:hooks.lineScale, bots: new Map(), list: [], groups: new Map(), edges: new Map(), asks: new Map(), comets: [], focus: null, rest: null, focusOn: false, focusA: 0, over: null,
     still, *lines() { yield* V.edges.values(); yield* V.asks.values() },
     nearness: () => Math.max(goalA, clamp((.95 - V.cam.d / turnAt(V.cam.yaw)[1]) / .4, 0, 1)),
     close: () => zoomed(), open: n => n.G ? n.G.un : allCards ? 1 : n.un, turned: () => orbit ? !frontal() : byHand && !ahead(), atHome: () => frontal() && !drag && !gliding && !V.list.some(n => n.moving), planned: () => !!V.scene && frontal(), leans: () => !!V.scene && orbit, column: () => [V.W - covered, V.W - past], fits: () => fitsOn(V.W), arrived: () => Object.keys(to).every(k => to[k] === V.cam[k]) && !gliding && V.o === 1,
@@ -40,7 +40,7 @@ function create(host, hooks) {
   }
   const ahead = () => Math.abs(turnTo(YAW) - to.yaw) < .01 && Math.abs(((V.cam.yaw - YAW) % TAU + TAU + Math.PI) % TAU - Math.PI) < .03 && Math.abs(V.cam.pit - PITCH) < .03, frontal = () => orbit && ahead() // ahead: seen from the front, however near
   const draw = root.BotMapDraw(V), to = { ...V.cam }
-  let list = false, raf = 0, last = 0, frames = 0, fresh = true
+  let raf = 0, last = 0, frames = 0, fresh = true
   let byHand = false // turned with the mouse or the keys since the whole view or a group was last asked for
   let orbit = true, tilt = PITCH, goal = null, goalA = 0, allCards = !!hooks.cards?.(), reach = {}, base = 1, covered = 0, past = 0, asideP = null, leant = 0 // orbit: the whole project is in view; covered, past: px of the map from the details' left side on, and from their right side on; asideP: where their bot stood when a hand took it; leant: how far left the map went last
   let aimed = null // on an open page, what the camera went to: () => where it has to be for it now
@@ -58,14 +58,15 @@ function create(host, hooks) {
     const at = pageKey(), flip = page !== at; page = at; V.circles = next.circles !== false; if (V.scene && next.open) Object.assign(V.scene, look(next.open))
     if (had !== parts().join()) { const now = parts(); for (const s of Object.keys(V.shown)) if (+s && !now.includes(+s)) delete V.shown[s]; for (const s of now) V.shown[s] ??= 0; turns(); if (!sides().includes(V.side)) { V.side = (model.pages.find(p => p.id === model.side) || model.pages[0]).side; fresh = true } }
     const was = V.list.map(n => n.id + n.side + n.zone).join(), now = model.bots.map(b => b.id + b.side + zoneOf(b)).join()
-    const who = was !== now || other; if (flip) { gliding = !fresh && !list; undrag() } else if (who && model.open && stood) gliding = true // another page's arrangement, or one with someone new in it: everyone goes from where they are to their new place, at the pace of the camera
-    if (who) roster()
+    const who = was !== now || other; if (flip) { gliding = !fresh; undrag() } else if (who && model.open && stood) gliding = true // another page's arrangement, or one with someone new in it: everyone goes from where they are to their new place, at the pace of the camera
+    // Group headings can change with the locale while every bot keeps its place.
+    if (who || model.bots.some(b => V.bots.get(b.id)?.title !== b.title)) roster()
     let renamed = false
     for (const b of model.bots) { const n = V.bots.get(b.id); n.name = b.name; n.on = b.on; if (n.lineOf && n.lineOf !== b.name) renamed = true; if (n.wait !== b.wait) { n.wait = b.wait; n.el.classList.toggle('wait', b.wait) } }
     if (flip || who && model.open) { V.unmeasured = true; size(true) } else if (who || renamed) measure()
     const card = held && V.bots.get(held.id)?.el; if (card && !card.contains(document.activeElement)) { quiet = Math.max(quiet, performance.now() + 50); if (card.vi === false) { card.vi = undefined; card.style.visibility = ''; card.op = card.style.opacity = '0' } card.querySelector('.face')?.focus({ preventScroll: true }) } // its card was made anew or moved in the page: the keyboard stays on it (nothing hidden takes the focus: clear until it has its place)
     setLines(); for (const n of V.list) leavesOf(n)
-    want(); show(model.side, fresh); if (list) sideClass(); fresh = false; stay(); kick()
+    want(); show(model.side, fresh); fresh = false; stay(); kick()
   }
   const undrag = () => { asideP = null; for (const n of V.list) if (n.org) { n.stood = null; if (n !== drag?.n) n.org = null } } // cards put aside by hand go back to their seats; the one in the hand gets its new seat (stand) and stays in the hand
   const pageKey = () => model.open ? model.open.input.view + '|' + model.open.input.style : '', look = o => ({ titles: o.titles, areas: o.areas })
@@ -77,7 +78,7 @@ function create(host, hooks) {
     V.bots = new Map(); V.list = []; V.groups = new Map(); V.edges.clear(); V.asks.clear(); placed = null; fresh = true
     seats = L.createSeats(model.seats); shape = L.createShape(model.seats); spots = L.createSpots(); places.clear(); page = null; V.scene = null; stood = false; scenes.anew(); turns()
   }
-  const unseen = e => { if (!list) { e.vi = false; e.style.visibility = 'hidden' } } // a new one has no place until the next frame, or until its plan is worked out (map-draw.js setv shows it)
+  const unseen = e => { e.vi = false; e.style.visibility = 'hidden' } // a new one has no place until the next frame, or until its plan is worked out (map-draw.js setv shows it)
   // Bots came, left or changed groups. Those that stay keep their node, card and seat.
   function roster() {
     const old = V.bots; V.bots = new Map(); V.list = []
@@ -98,19 +99,18 @@ function create(host, hooks) {
     const groups = V.groups; V.groups = new Map()
     for (const n of V.list) if (n.id !== 'ME' && !n.solo) {
       let G = V.groups.get(n.zone)
-      if (!G) { G = groups.get(n.zone) || { key: n.zone, side: n.side, grp: n.grp, un: 0, fo: 1, s: [0, 0, 0, 1e9], k: 1 }; G.m = []; if (!G.el) { const e = G.el = document.createElement('button'); e.type = 'button'; e.className = 'gl'; e.grp = G; unseen(e); e.onclick = () => approachGroup(G); e.onfocus = () => hoverGroup(G); e.onblur = () => blur() } G.title = n.title; G.el.hidden = !n.title; if (G.el.textContent !== n.title) { G.el.textContent = n.title; G.el.setAttribute('aria-label', n.title + ' group'); G.el.tw = 0 } V.groups.set(n.zone, G) }
+      if (!G) { G = groups.get(n.zone) || { key: n.zone, side: n.side, grp: n.grp, un: 0, fo: 1, s: [0, 0, 0, 1e9], k: 1 }; G.m = []; if (!G.el) { const e = G.el = document.createElement('button'); e.type = 'button'; e.className = 'gl'; e.grp = G; unseen(e); e.onclick = () => approachGroup(G); e.onfocus = () => hoverGroup(G); e.onblur = () => blur() } G.title = n.title; G.el.hidden = !n.title; if (G.el.textContent !== n.title) { G.el.textContent = n.title; G.el.setAttribute('aria-label', root.BotState.i18n.t('ui.aGroup',{a:n.title})); G.el.tw = 0 } V.groups.set(n.zone, G) }
       G.m.push(n)
     }
     for (const [k, G] of groups) if (!V.groups.has(k)) G.el.remove()
-    for (const [k, G] of V.groups) G.el.classList.toggle('more', k.endsWith(L.MORE)) // in the list form both circles of a group are one
-    // In the page: the owner, the shared bots, then each project's manager and groups. The list form and Tab follow it.
+    // In the page: the owner, the shared bots, then each project's manager and groups. Tab follows it.
     const order = [...V.list.filter(n => !n.side && !n.G && (n.id === 'ME' || n.solo)).map(n => n.el)]
     for (const s of [0, ...parts()]) { for (const n of V.list) if (n.side === s && (n.hub || n.solo && s)) order.push(n.el); for (const [k, G] of V.groups) if (G.side === s && !(k.endsWith(L.MORE) && V.groups.has(k.slice(0, -1)))) for (const g of [G, V.groups.get(k + L.MORE)]) if (g) order.push(g.el, ...g.m.map(n => n.el)) }
     let at = topCanvas; for (const e of order) { if (at.nextSibling !== e) box.insertBefore(e, at.nextSibling); at = e }
   }
   // A card's own size, and with it every seat. Read once per card: its size never follows its state. Not possible now (no size, no plan yet): size() does it when it is.
   function measure() {
-    V.unmeasured = list || !host.offsetWidth || !V.W; if (V.unmeasured) { sized = ''; return }
+    V.unmeasured = !host.offsetWidth || !V.W; if (V.unmeasured) { sized = ''; return }
     for (const n of V.list) if (!n.w || n.id === 'ME') { const s = n.el.style, was = [s.width, s.height, n.el.dataset.step]; s.width = s.height = ''; delete n.el.dataset.step; n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; n.line = 0; [s.width, s.height] = was; if (was[2]) n.el.dataset.step = was[2] } // the whole card's, whatever form it has now
     for (const n of V.list) if (!n.line || n.lineOf !== n.name) { n.lineOf = n.name; const e = n.el.querySelector('.name,.me-t b'), c = getComputedStyle(e); ink.font = `700 14px ${c.fontFamily}`; n.line = Math.ceil(ink.measureText(n.name).width) + 48 } // as one line: icon and name
     if (model.open) return measureOpen()
@@ -186,7 +186,7 @@ function create(host, hooks) {
     if (n.id === 'ME') return
     const f = hooks.leaves(n.id), was = n.leaf, now = new Map(), chatKeys = new Set(f.chats.map(c => 'c' + c.key)), used = new Set([...was.values()].filter(l => l.kind === 'chat' && chatKeys.has(l.k)).map(l => l.n))
     const free = (set, s) => { while (set.has(s)) s++; return s }
-    for (const c of f.chats) { const k = 'c' + c.key; let l = was.get(k); if (!l) { l = { k, kind: 'chat', n: free(used, 0) }; used.add(l.n) } l.on = c.on; l.name = c.name; l.sub = c.on ? 'Working' : 'Idle'; now.set(k, l) }
+    for (const c of f.chats) { const k = 'c' + c.key; let l = was.get(k); if (!l) { l = { k, kind: 'chat', n: free(used, 0) }; used.add(l.n) } l.on = c.on; l.name = c.name; l.sub = c.on ? root.BotState.i18n.t('ui.working') : root.BotState.i18n.t('ui.idle'); now.set(k, l) }
     const keys = new Set(f.workers.map(w => 'w' + w.key)), taken = new Map([...was.values()].filter(l => l.kind === 'work' && keys.has(l.k)).map(l => [l.n, l])), hang = new Set()
     for (const w of f.workers) { // running ones first
       const k = 'w' + w.key; let l = was.get(k)
@@ -206,7 +206,7 @@ function create(host, hooks) {
   }
   // Spots still to be found: running workers of every bot first, then chats, then the workers at rest, bot by bot.
   function want() {
-    wants = []; if (V.unmeasured || list) return // asked for again once everyone has a place
+    wants = []; if (V.unmeasured) return // asked for again once everyone has a place
     for (const n of V.list) if (!model.open || n.look) for (const l of n.leaves) if (!l.o) wants.push({ l, b: n, id: n.id, name: l.spot, kind: l.kind === 'work' ? 'work' : l.knot ? 'knot' : 'chat', n: l.n, mates: l.knot ? n.leaves.filter(x => x.par === l).map(x => x.spot) : null, rank: l.kind === 'work' ? l.on ? l.n - 300 : l.n : l.knot ? 0 : l.n - 100 })
     wants.sort((a, b) => a.rank - b.rank)
   }
@@ -234,27 +234,15 @@ function create(host, hooks) {
 
   // ---- Size ----
   function layout() {
-    const was = list; list = !!hooks.list(); host.classList.toggle('flat', list)
-    host.style.height = list ? '' : hooks.room() + 'px'
-    if (list && !was) { hover(null); letThrough(null); cancelAnimationFrame(raf); raf = 0; draw.plain(); V.comets = []; gliding = stood = false; left = sized && sized + '|' + V.side; sized = ''; for (const n of V.list) if (!n.moving && n.home) n.p = n.home.slice() }
-    if (list) { sideClass(); return }
-    if (was) reopen()
+    host.style.height = hooks.room() + 'px'
     size()
   }
-  let left = '' // what the map was sized for, and the side it showed, when the list took over
-  // Out of the list. Nothing shows until everyone has a place; on another page, side or size than before, the map starts from its whole view.
-  function reopen() {
-    V.unmeasured = true; hover(null); for (const e of [...V.list, ...V.groups.values()]) unseen(e.el)
-    if (sizeNow() + '|' + V.side === left) return
-    orbit = true; byHand = false; goal = aimed = V.near = null; tilt = PITCH; to.yaw = YAW; scenes.anew(); V.o = model.open ? 1 : 0; showAll()
-    for (const n of V.list) { n.org = null; n.moving = false; n.stood = null }
-  }
   const sizeNow = () => [page, host.clientWidth, host.clientHeight, devicePixelRatio || 1].join()
-  // The one way to a picture, whatever asked for it (the page opens, comes out of the list, is shown again, has another page or
+  // The one way to a picture, whatever asked for it (the page opens, is shown again, has another page or
   // size, or its plan is ready): the size, everyone's place, the scale, the camera, in this order. What stops halfway, because the map has
   // no width or its plan is not there, leaves `sized` empty, so the next call does all of it.
   function size(again = false) { // again: even when nothing changed
-    const w = host.clientWidth, h = host.clientHeight; if (!w || !h || list) return
+    const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return
     const now = sizeNow(), d = devicePixelRatio || 1, grew = w !== V.W || h !== V.H || d !== V.dpr, was = frame; if (now === sized && again !== true && !V.unmeasured) return
     if (grew) { asideP = null; V.W = w; V.H = h; V.dpr = d; draw.resize() }
     if (!model.open) frame = L.frameFor(w, h)
@@ -276,7 +264,7 @@ function create(host, hooks) {
   // More bots than the frame holds: the whole view shows them all, smaller; close by, everything has its full size.
   function scale() { let a = 0, w = 0; for (const s of parts()) { a += (reach[s] || 1) * V.shown[s]; w += V.shown[s] } const r = w ? w / a : 1, z = mix(r, 1, V.nearness()); V.K = V.b * z; V.CK = cardScale(V.b, z) }
   const cardScale = (b, z) => Math.min(b ** .7, b * 1.07) ** (1 / .7) * z ** (1 / .7)
-  function paint() { if (!V.W || !V.list.length || V.unmeasured || list) return false; scale(); frames++; stood = true; const more = draw.frame(); for (const e of V.opened.splice(0)) hooks.onWhole(e); return more } // V.opened: cards that have their whole form again (map-fit.js)
+  function paint() { if (!V.W || !V.list.length || V.unmeasured) return false; scale(); frames++; stood = true; const more = draw.frame(); for (const e of V.opened.splice(0)) hooks.onWhole(e); return more } // V.opened: cards that have their whole form again (map-fit.js)
 
   // ---- The camera ----
   // The whole project at every angle: tilt, distance and aim come from the layout file's seats, so that names
@@ -296,7 +284,6 @@ function create(host, hooks) {
   function wide() { if (!orbit) { to.pit = tilt; return } const [p, d, x, y] = turnAt(to.yaw); to.d = d; to.pit = clamp(tilt - PITCH + p, -1.2, 1.3); const c = back(basis(to.yaw, to.pit), x, y, 0); to.x = c[0]; to.y = c[1]; to.z = c[2] }
   const moved = () => { clearTimeout(lineT); lineT = 0; hooks.onMove(); if (lineOn) setLine(null) }
   function whole() { // the whole of the shown project, from the front
-    if (list) return
     moved(); asideP = null; for (const n of V.list) if (n.org) { n.home = n.org; n.org = null; n.moving = true }
     orbit = true; byHand = false; goal = aimed = V.near = null; tilt = PITCH; const v = home(V.side); v.yaw = turnTo(v.yaw); Object.assign(to, v); lit(); jump(); kick()
   }
@@ -313,24 +300,22 @@ function create(host, hooks) {
   // The page to show. The camera slides over; lines stay on both of their cards all the way.
   function show(side, now = false) {
     const s = (model.pages.find(p => p.id === side) || model.pages[0]).side, was = V.side; if (s === V.side && !now) return
-    const flip = s !== V.side; V.side = s; V.all = s === ALL; sideClass()
-    if (list) { if (flip && !still() && !now) box.animate([{ transform: `translateX(${(sides().indexOf(s) < sides().indexOf(was) ? -1 : 1) * 28}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' }); return }
+    const flip = s !== V.side; V.side = s; V.all = s === ALL
     if (flip || now) whole()
     if (now) { Object.assign(V.cam, to); showAll(); if (!still() && !hooks.hidden()) { V.cam.yaw += .55; V.cam.d *= 1.12 } } // once, as the page opens
   }
-  function sideClass() { for (const o of [...V.list, ...V.groups.values()]) { const off = list && !!o.side && !due(o.side); if (o.off !== off) { o.off = off; o.el.classList.toggle('off', off) } if (o.m) o.el.tabIndex = list ? -1 : 0 } }
   function go(spot, G, who) { moved(); hover(null); orbit = byHand = false; goal = G || null; aimed = spot; V.near = null; const v = spot(here()), [y, p] = G ? face(G, v, who) : [YAW, PITCH]; v.yaw = turnTo(y); v.pit = tilt = p; Object.assign(to, v); jump(); kick() }
   // Where things are: now, or (sees) on a map of another width.
   const here = () => ({ T: G => G.T, home: n => n.home, base, W: V.W }), fill = (G, m = here()) => Math.max(400, m.T(G).R * F * m.base / (Math.min(V.H, m.W) * .475))
   // Another layout, and the map stood near the bot whose details are open: it stands there from the first frame on.
   function stay() {
-    if (!near || V.unmeasured || list) return
+    if (!near || V.unmeasured) return
     const id = near; near = null; if (id !== open) return
     approach(id); if (!orbit) { Object.assign(V.cam, to); lit() }
   }
-  function approachGroup(G) { if (list || !G.S) return; go(m => { const [x, y, z] = m.T(G).p; return { x, y, z, d: fill(G, m) } }, G); lit() }
+  function approachGroup(G) { if (!G.S) return; go(m => { const [x, y, z] = m.T(G).p; return { x, y, z, d: fill(G, m) } }, G); lit() }
   function approach(id) {
-    const n = V.bots.get(id); if (!n || list || !n.home || V.unmeasured) return
+    const n = V.bots.get(id); if (!n || !n.home || V.unmeasured) return
     if (n.side && !due(n.side)) return
     const at = () => V.bots.get(id) || n
     if (!n.G) { go(m => { const p = m.home(at()); return { x: p[0], y: p[1], z: p[2], d: 560 } }); V.near = id; return }
@@ -373,7 +358,6 @@ function create(host, hooks) {
   const mid = () => V.W / 2 + V.vx
   // Toward what the pointer is on: it stays under the pointer, what is before it goes by.
   function zoomAt(x, y, f, p) {
-    if (list) return
     const b = basis(to.yaw, to.pit); let q; if (p) { q = rot(b, p[0] - to.x, p[1] - to.y, p[2] - to.z); q[2] += to.d } else q = [(x - mid()) * to.d / F / V.K, (y - V.H / 2) * to.d / F / V.K, to.d]
     const z = q[2]; if (z < 60) return
     f = f > 1 ? Math.max(1, Math.min(f, z / 300)) : Math.max(f, z / 2600); if (f === 1) return
@@ -384,12 +368,12 @@ function create(host, hooks) {
   const edgeY = () => mix(420, frame.h * frame.q * .62, frame.t)
   const edge = () => { const r = Math.max(1, ...Object.values(reach)); to.x = clamp(to.x, -1900 * r, 1900 * r); to.y = clamp(to.y, -edgeY() * r, edgeY() * r); to.z = clamp(to.z, -1500, 1500) }
   // Arrow keys: turn the whole view, or move about when near.
-  function step(dx, dy) { if (list) return false; moved(); if (orbit && dx) { byHand = true; to.yaw -= dx * TAU / 16; wide(); jump() } else if (!orbit) pan(-dx * 60, -dy * 60); else return false; kick(); return true }
+  function step(dx, dy) { moved(); if (orbit && dx) { byHand = true; to.yaw -= dx * TAU / 16; wide(); jump() } else if (!orbit) pan(-dx * 60, -dy * 60); else return false; kick(); return true }
 
   // ---- The loop: runs while something moves, then stops ----
-  const kick = () => { if (!raf && !list && !hooks.hidden() && V.W) { last = performance.now(); raf = requestAnimationFrame(tick) } }
+  const kick = () => { if (!raf && !hooks.hidden() && V.W) { last = performance.now(); raf = requestAnimationFrame(tick) } }
   function tick(now) {
-    raf = 0; if (hooks.hidden() || list) return
+    raf = 0; if (hooks.hidden()) return
     const dt = Math.min(.05, Math.max(0, now - last) / 1000), quick = still(); last = now; let busy = false
     const near = (o, k, v, s, eps) => { const d = v - o[k]; if (!d) return; if (Math.abs(d) < eps || quick) { o[k] = v; return } o[k] += d * (1 - Math.exp(-s * dt)); busy = true }
     const glide = (o, k, v, t) => { const d = v - o[k]; if (!d) return; o[k] = quick ? v : d > 0 ? Math.min(v, o[k] + dt / t) : Math.max(v, o[k] - dt / t); busy = true }
@@ -448,7 +432,7 @@ function create(host, hooks) {
   const lit = () => open ? focus(open) : hover(null) // the view was changed by hand and nothing is pointed at now: what the open details light up stays
   function hoverGroup(G) { const set = new Set(G.m.map(n => n.id)); hover({ sig: 'g' + G.key, id: null, grp: G, set, edge: e => set.has(e.a) && set.has(e.b) }) }
   function badges(steps) { for (const n of V.list) { const v = steps?.[n.id]; if (v == null) { if (n.badge) { n.badge.remove(); n.badge = null } continue } if (!n.badge) { n.badge = document.createElement('span'); n.badge.className = 'step-num'; n.badge.setAttribute('aria-hidden', 'true'); n.el.append(n.badge) } n.badge.textContent = v } }
-  function leafTip({ id, leaf }) { tip.innerHTML = '<b></b><span></span>'; tip.firstChild.textContent = leaf.name; tip.lastChild.textContent = V.bots.get(id).name + ' · ' + (leaf.kind === 'chat' ? 'Chat' : 'Worker') + ' · ' + leaf.sub; tip.style.transform = `translate(${Math.max(6, Math.min(V.W - tip.offsetWidth - 6, leaf.s[0] + 12))}px,${Math.min(V.H - 56, leaf.s[1] + 10)}px)` }
+  function leafTip({ id, leaf }) { tip.innerHTML = '<b></b><span></span>'; tip.firstChild.textContent = leaf.name; tip.lastChild.textContent = V.bots.get(id).name + ' · ' + (leaf.kind === 'chat' ? root.BotState.i18n.t('ui.chat') : root.BotState.i18n.t('work.worker')) + ' · ' + leaf.sub; tip.style.transform = `translate(${Math.max(6, Math.min(V.W - tip.offsetWidth - 6, leaf.s[0] + 12))}px,${Math.min(V.H - 56, leaf.s[1] + 10)}px)` }
   // A line says who and how much after a moment on it, so passing over one shows nothing.
   let lineT = 0, lineAtP = null, lineOn = null
   function setLine(e, x, y) { lineOn = e; const r = host.getBoundingClientRect(), m = host.offsetParent.getBoundingClientRect(); hooks.onEdge(e ? { key: e.key, a: e.a, b: e.b, decision: !!e.dec, x: x + r.left - m.left, y: y + r.top - m.top, inMapview: true } : null) }
@@ -472,7 +456,7 @@ function create(host, hooks) {
   const local = e => { const r = host.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
   const cardAt = e => { const t = e.closest?.('.gb>.c3,.gwk'); return t ? t.bot || t.leaf.bot : null }
   function down(e) {
-    if (list || e.target.closest('.gz,.gl,.pn') || (e.button && e.button !== 2)) return
+    if (e.target.closest('.gz,.gl,.pn') || (e.button && e.button !== 2)) return
     if (e.target.closest('.gwk,button:not(.face),a') && e.pointerType !== 'mouse') return
     const [x, y] = local(e), n = e.target.closest('.gwk') ? null : cardAt(e.target); clearTimeout(lineT); lineT = 0
     if (!orbit) tilt = to.pit
@@ -481,7 +465,7 @@ function create(host, hooks) {
   }
   const setOver = G => { if (V.over !== G) { V.over = G; kick() } } // drawn again only when it changes
   // On a turned map the card pointed at may lie on cards of other groups (map-draw.js sizes). Where it does, and does not at rest, the pointer goes through to them, so a press there is theirs.
-  // It stays so while such a card still lies there, also when another one is pointed at by then: it takes a moment to get small. Off the map and in the list none is. True: another card is under the pointer now.
+  // It stays so while such a card still lies there, also when another one is pointed at by then: it takes a moment to get small. Off the map none is. True: another card is under the pointer now.
   const through = new Set(); let spot = null // spot: where the pointer is on the map, or null
   function letThrough(at = spot) {
     spot = at; const h = at && V.hides, on = ([a, b, w, q]) => Math.abs(at[0] - a) < w && Math.abs(at[1] - b) < q, box = (n, [x, y], k) => [x, y, n.cw * k / 2, n.ch * k / 2]
@@ -492,7 +476,6 @@ function create(host, hooks) {
     return other
   }
   function move(e) {
-    if (list) return
     const [x, y] = local(e)
     if (!drag) {
       const other = letThrough([x, y])
@@ -546,7 +529,7 @@ function create(host, hooks) {
     if (now - wheelT > QUIET) { wheelMode = ''; turned = 0; grown = 1 } wheelT = now
     if (!wheelMode && Math.abs(dx) + Math.abs(dy) > 0) {
       const side = !e.ctrlKey && Math.abs(dx) > Math.abs(dy) * 1.2
-      wheelMode = side ? orbit || list ? 'flip' : 'pan' : list || !e.ctrlKey && orbit && (dy > 0 || scrollY > 0 || now - pageT < REST) ? 'page' : 'zoom'
+      wheelMode = side ? orbit ? 'flip' : 'pan' : !e.ctrlKey && orbit && (dy > 0 || scrollY > 0 || now - pageT < REST) ? 'page' : 'zoom'
       if (wheelMode === 'zoom') { const n = cardAt(e.target), l = e.target.closest?.('.gwk')?.leaf; aim = n ? n.p.map((v, i) => v + (l ? l.q[i] : 0)) : null }
       if (wheelMode === 'pan' || wheelMode === 'zoom') moved()
     }
@@ -561,13 +544,13 @@ function create(host, hooks) {
   host.addEventListener('pointerdown', down); host.addEventListener('pointermove', move); host.addEventListener('pointerup', up); host.addEventListener('pointercancel', up); host.addEventListener('wheel', wheel, { passive: false })
   host.addEventListener('pointerleave', () => { letThrough(null); if (drag) return; overLine(null); setOver(null); if (V.focus?.leaf || V.focus?.grp) blur() })
   host.addEventListener('click', e => { if (performance.now() - dragEnd < 250) { e.preventDefault(); e.stopPropagation() } }, true)
-  host.addEventListener('dragstart', e => e.preventDefault()); host.addEventListener('contextmenu', e => { if (!list) e.preventDefault() })
+  host.addEventListener('dragstart', e => e.preventDefault()); host.addEventListener('contextmenu', e => { e.preventDefault() })
   // A card that came under a pointer at rest, because the map moved, was not pointed at. The next real move tells it.
   host.addEventListener('focusin', e => { if (performance.now() < quiet) e.stopPropagation() }, true)
-  host.addEventListener('pointerover', e => { if (!e.isTrusted || list) return; if (e.clientX === px && e.clientY === py) { held = e.target; e.stopPropagation() } else held = null }, true)
+  host.addEventListener('pointerover', e => { if (!e.isTrusted) return; if (e.clientX === px && e.clientY === py) { held = e.target; e.stopPropagation() } else held = null }, true)
   document.addEventListener('pointermove', e => { if (e.clientX === px && e.clientY === py) return; px = e.clientX; py = e.clientY; const t = held; held = null; if (t && t.contains(e.target)) t.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: px, clientY: py, pointerType: e.pointerType })) }, true)
   bar.onclick = e => { const b = e.target.closest('button'), z = b?.dataset.z; if (z === 'all') whole(); else if (z === 'cards') { allCards = !allCards; b.setAttribute('aria-pressed', String(allCards)); hooks.onCards?.(allCards); kick() } else if (z) { moved(); zoomAt(mid(), V.H / 2, z === '+' ? 1.35 : 1 / 1.35) } }
-  host.addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || list) return; const k = e.key; if (k === '0') whole(); else if (k === '+' || k === '=') { moved(); zoomAt(mid(), V.H / 2, 1.3) } else if (k === '-') { moved(); zoomAt(mid(), V.H / 2, 1 / 1.3) } else return; e.preventDefault() })
+  host.addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key; if (k === '0') whole(); else if (k === '+' || k === '=') { moved(); zoomAt(mid(), V.H / 2, 1.3) } else if (k === '-') { moved(); zoomAt(mid(), V.H / 2, 1 / 1.3) } else return; e.preventDefault() })
 
   // ---- Messages on their way ----
   function stepComets(now, landed) {
@@ -586,7 +569,7 @@ function create(host, hooks) {
   // Returns when it lands (performance.now), or false when there is no line. shine: no flight, only the card it reached.
   function pulse(a, b, start, meta = null, shine = false) {
     const key = [a, b].sort().join('|'), e = V.asks.get(key) || V.edges.get(key); if (!e || hooks.hidden()) return false
-    if (shine || still() || list) { const n = V.bots.get(b); if (n) { n.held = true; glint(n, [1, e]); setTimeout(() => { n.held = false; glint(n) }, HIT); arrive(b, meta) } return performance.now() }
+    if (shine || still()) { const n = V.bots.get(b); if (n) { n.held = true; glint(n, [1, e]); setTimeout(() => { n.held = false; glint(n) }, HIT); arrive(b, meta) } return performance.now() }
     start ||= performance.now(); V.comets.push({ a, b, e, start, raw: -1, head: 0, tail: 0, meta }); kick(); return start + FLY
   }
 
@@ -594,22 +577,33 @@ function create(host, hooks) {
   // ---- For panel.js ----
   return {
     note(el) { if (V.note && V.note !== el) V.note.style.marginTop = V.note.down = ''; V.note = el; if (el) { el.zw = undefined; kick() } }, // the words of a page without bots
-    sync, layout, approach, whole, step, focus, pulse, show: side => { if (V.list.length) { show(side); kick() } },
+    labels() {
+      const i = root.BotState.i18n
+      for (const group of V.groups.values()) if(group.el && group.title) group.el.setAttribute('aria-label',i.t('ui.aGroup',{a:group.title}))
+      for (const [z,title,label] of [['cards','ui.showEveryWorkerAsACard','ui.workerCards'],['all','ui.showTheWholeProjectEsc','ui.fit'],['+','ui.zoomIn','ui.zoomIn2'],['-','ui.zoomOut','ui.zoomOut2']]) {
+        const button = bar.querySelector('[data-z="'+z+'"]')
+        button.title = i.t(title)
+        if (z === '+' || z === '-') button.setAttribute('aria-label',i.t(label))
+        else button.textContent = i.t(label)
+      }
+    },
+    cards(on) { allCards=!!on;bar.querySelector('[data-z=cards]').setAttribute('aria-pressed',String(allCards));kick() },
+    sync, layout, suspend() { hover(null); letThrough(null); cancelAnimationFrame(raf); raf = 0; V.comets = [] }, approach, whole, step, focus, pulse, show: side => { if (V.list.length) { show(side); kick() } },
     // Is this bot's card in view, near enough to read, once its details are open? w, over, past: how wide an open map will be then, and how much of it from their left and from their right side on. Seen whole, such a map makes room by itself (lean).
-    sees(id, w = V.W, over = covered, beyond = past) { const n = V.bots.get(id); return !n || list || !n.s || (n.side === 0 || due(n.side)) && n.s[3] > 100 && (orbit || model.open && !V.unmeasured ? orbit || clearOn(n, w, over, beyond) : n.dim > .5 && n.s[0] > 0 && n.s[0] + n.cw * n.k / 2 < V.W - covered && Math.abs(n.s[1] - V.H / 2) < V.H / 2) },
-    get flies() { return !list && !still() && !hooks.hidden() && !!V.W }, // can a message fly now?
-    get orbit() { return orbit }, get front() { return front() }, get list() { return list }, get height() { return V.H }, nameAt: (id, w) => { const o = model.open && V.H && V.bots.get(id)?.look; return o?.k ? 14 * Math.max(o.k * sizeOn(w) / far(), root.BotMapFit.LEAST[o.form] * fitsOn(w)) : null }, // how high a bot's name is on an open map w px wide, seen whole
+    sees(id, w = V.W, over = covered, beyond = past) { const n = V.bots.get(id); return !n || !n.s || (n.side === 0 || due(n.side)) && n.s[3] > 100 && (orbit || model.open && !V.unmeasured ? orbit || clearOn(n, w, over, beyond) : n.dim > .5 && n.s[0] > 0 && n.s[0] + n.cw * n.k / 2 < V.W - covered && Math.abs(n.s[1] - V.H / 2) < V.H / 2) },
+    get flies() { return !still() && !hooks.hidden() && !!V.W }, // can a message fly now?
+    get orbit() { return orbit }, get front() { return front() }, get list() { return host.hidden }, get height() { return V.H }, nameAt: (id, w) => { const o = model.open && V.H && V.bots.get(id)?.look; return o?.k ? 14 * Math.max(o.k * sizeOn(w) / far(), root.BotMapFit.LEAST[o.form] * fitsOn(w)) : null }, // how high a bot's name is on an open map w px wide, seen whole
     cover(px, id, beyond = 0) { if (covered !== px || past !== beyond || px && V.asideId !== id) { if (V.asideId !== id || !px) asideP = null; covered = px; past = beyond; V.asideId = px ? id : null; kick() } }, // the details of this bot lie over the right of the map from here on; beyond: this much of it shows again to their right
     theme() { draw.retheme(); if (!raf) paint() },
     still() { Object.assign(V.cam, to); V.comets = []; kick() },
-    replan() { if (!model.open || list || V.unmeasured) return; gliding = stood; undrag(); V.unmeasured = true; size(true) }, // the kept plans could be read after all: everyone goes to their own place
-    prepare: input => { if (V.W && !list) scenes.prepare(input, hooks.full?.() || V.W, V.H) }, // works out a page's plan ahead of time, a little at a time
+    replan() { if (!model.open || V.unmeasured) return; gliding = stood; undrag(); V.unmeasured = true; size(true) }, // the kept plans could be read after all: everyone goes to their own place
+    prepare: input => { if (V.W) scenes.prepare(input, hooks.full?.() || V.W, V.H) }, // works out a page's plan ahead of time, a little at a time
     wake() { V.comets = []; if (raf) { cancelAnimationFrame(raf); raf = 0 } kick() }, // hidden or shown again
     turning: () => flying || !!drag?.on,
     // Straight to a view, turned and tilted from the front, nearer by `zoom` (1: the whole project). For tests and measuring.
     look({ yaw = 0, tilt: t = 0, zoom = 1 } = {}) { goal = aimed = null; orbit = byHand = true; to.yaw = YAW + yaw; tilt = PITCH + t; wide(); if (zoom !== 1) { orbit = false; to.d /= zoom } hover(null); Object.assign(V.cam, to); showAll(); paint(); kick() },
     // What the map shows now, in numbers (tests and measuring; reading it changes nothing).
-    get state() { return { side: pageOf(V.side), orbit, front: front(), list, moving: !!raf, frames, W: V.W, H: V.H, K: V.K, frame: { ...frame }, reach: { ...reach }, waiting: wants.length + (V.unmeasured && !list ? 1 : 0) + (gliding ? 1 : 0), comets: V.comets.length, cam: { ...V.cam }, allCards,
+    get state() { return { side: pageOf(V.side), orbit, front: front(), list: host.hidden, moving: !!raf, frames, W: V.W, H: V.H, K: V.K, frame: { ...frame }, reach: { ...reach }, waiting: wants.length + (V.unmeasured ? 1 : 0) + (gliding ? 1 : 0), comets: V.comets.length, cam: { ...V.cam }, allCards,
       cards: V.list.map(n => ({ id: n.id, side: n.side, zone: n.zone, x: n.at?.[0], y: n.at?.[1], w: n.cw * n.t, h: n.ch * n.t, k: n.t, step: n.form, shown: V.shown[n.side], home: n.home, leaves: n.leaves.length, work: n.leaves.filter(l => l.kind === 'work' && l.on && l.s).map(l => ({ held: !!l.held, card: l.c, x: l.s[0], y: l.s[1] })) })), // work: running workers, card: 1 as a card .. 0 as a dot
       groups: [...V.groups.values()].map(G => ({ key: G.key, side: G.side, s: G.s?.slice(0, 3), z: G.s?.[3], open: G.un, step: G.step })), lines: [...V.lines()].map(e => ({ key: e.key, a: e.a, b: e.b, dec: !!e.dec, on: e.on, al: e.al, w: e.w, ends: e.pa && e.pb ? [e.pa.slice(0, 2), e.pb.slice(0, 2)] : null, seen: (e.W || e.V)?.map(p => p.slice(0, 2)), bow: e.C || 0 })) } }
   }

@@ -20,7 +20,7 @@ const held4line=new Map();  // bot -> {wait: a read is on its way, asked, line: 
 const lineLands=new Map();  // bot -> when the last line sent to it lands (performance.now)
 const workSince=new Map();  // bot -> when its chat was seen to begin (Date.now)
 let chatsOn=null,shownAt=0; // the bots whose chat works, as Orca says; null: the next look only takes note
-const linesFly=()=>ui.tab==='map'&&!!botMap?.flies;
+const linesFly=()=>prefsNow.lineMotion==='on'&&ui.tab==='map'&&!!botMap?.flies;
 const waitsForLine=id=>held4line.has(id);
 function dropLineHold(id){const h=held4line.get(id);if(!h)return false;clearTimeout(h.timer);held4line.delete(id);return true}
 function lineTimer(id,h,ms){clearTimeout(h.timer);h.timer=setTimeout(()=>{if(held4line.get(id)===h&&dropLineHold(id))render()},ms)}
@@ -78,7 +78,7 @@ let newKeys=new Set();
 function absorb(list,animate){
  const fresh=list.filter(f=>f.id&&!seen.has(f.id));
  for(const f of list)if(f.id)seen.add(f.id);
- if(animate){newKeys=new Set(fresh.map(f=>'m:'+f.id));markNew();if(fresh.length&&!paneHidden()&&ui.tab==='map'&&botMap)flyLines(fresh)}
+ if(animate){newKeys=new Set(fresh.map(f=>'m:'+f.id));markNew();if(prefsNow.lineMotion!=='off'&&fresh.length&&!paneHidden()&&ui.tab==='map'&&!map.hidden&&botMap)flyLines(fresh)}
  settleLines();
 }
 function flyLines(fresh){
@@ -88,7 +88,7 @@ function flyLines(fresh){
  const arrived=new Map();let i=0;
  for(const f of batch){
   const h=held4line.get(f.b),meta={kind:kind[f.kind]||'',title:f.title||''};
-  if(!h&&f.time<=(workSince.get(f.b)||0)+WOKE){botMap.pulse(f.a,f.b,0,meta,true);continue}
+  if(prefsNow.lineMotion==='calm'||!h&&f.time<=(workSince.get(f.b)||0)+WOKE){botMap.pulse(f.a,f.b,0,meta,true);continue}
   const after=f.re&&inFlight.get(f.re),prev=arrived.get(f.a),first=now+Math.min(i++,8)*LINE_STEP;
   let start=Math.max(first,after?after+LINE_HOP:0,prev?Math.min(now+4000,prev+LINE_HOP):0);
   if(h&&start>now+LINE_FAR)start=first;

@@ -44,6 +44,7 @@ instead of adding another way to read everything:
 | `src/db-files.mjs` | The only judge of whether a database of Orca was replaced, or went and came back. A new number (`turn`) makes the others drop what they hold |
 | `src/changes.mjs` | Finds out what changed in Orca's files, no values. null: it could not tell, so read everything |
 | `src/reads.mjs` | Reads only what changed through the command and keeps the rest; now and then reads all (`WHOLE_MS`) |
+| `src/put-off.mjs` | The decisions put off (`putOff:v1`): the only writer, for every window and `outside.mjs`. Whether it is still the same question: `stillPutOff` in `state.js`, for the panel and the status bar alike |
 | `src/quick.mjs` | When to read at once instead of waiting: grouping, gaps, commands per minute. What to read is `quick()` in `worker.mjs` |
 | `src/peers.mjs` | Bots on another paired computer. Reading this computer never waits for it |
 | `src/live.mjs` | Notices a changed database by `PRAGMA data_version`. `fs.watch` misses writes to `-wal` on macOS, so it is not used |
@@ -104,7 +105,8 @@ fork change `ANSWER_FROM` in `src/worker.mjs` to your own: otherwise the answers
 
 ## Choices (the settings)
 
-- All choices are under one storage key, `prefs:v1`. A new row goes into `LIST` in `src/prefs.js` and `SET_ROWS` in `src/panel-settings.js`.
+- Add a row to LIST in src/prefs.js. Run node tools/options.mjs and keep the generated guide and schema in sync.
+  Use the shared revision-checked writer for local preferences. Preserve the prefs:v1 migration backup and local browser choices.
 - `src/prefs.js` says what can be chosen and what a stored value means. A strange value for looks is the default; for reading it is null, and
   null means "do not read". `src/prefs.mjs` loads and stores; only the worker writes.
 - They stand in the column of the details; `asideOn` in `src/panel.js` says who is in it. Projects and pictures are not among them: those are the
@@ -118,17 +120,40 @@ fork change `ANSWER_FROM` in `src/worker.mjs` to your own: otherwise the answers
 |---|---|
 | `src/state.js` | States, relations and line formulas from the snapshot; the owner's name (`ownerText`); time zones. Does not read the page |
 | `src/panel.js` | Shared state and helpers, the Work list, details, decisions, notices, the live connection, the start (`bootPanel`) |
+| `src/tab.html`, `src/tab.js` | The same page in an editor tab, opened with a `.botcontrol` file. Loads `panel.html` and sets `data-surface="tab"` (`inTab` in `panel.js`): a view of its own in storage, no panel commands. Never use `orca.document` there: the file is somebody else's |
+| `src/list-rows.js` | Pure projection of hover facts, group order, counts, search and the Now queue |
+| `src/panel-list.js`, `src/list-looks.js` | Shared list controls and markup for all three looks. Add interface text to all `src/lang-*.js` files and use `BotState.i18n` at render time. Keep answer payloads and search inputs independent of the language |
 | `src/panel-arrival.js` | The only judge of when a bot is shown as working: a bot that a message started lights up when its line lands. It only delays the picture, never longer than `NEWS_MAX`. Cards, lists and numbers all ask `working()` |
 | `src/panel-usage.js`, `src/panel-tabs.js`, `src/panel-settings.js` | The Usage card; tabs and swipes; the settings page, theme and motion |
 | `src/panel-owner.js` | The owner's card and its pencil |
 | `src/panel-setup.js` | In the settings: fields, lists and pages; you, projects, a project, a new one, names that begin alike. Its top says when something is drawn again and when not |
 | `src/panel-setup-bots.js` | In the settings: all bots, moving them, groups, one bot, the bots of all projects |
 | `src/panel-picture.js`, `src/palette.js` | Choosing and cutting a picture; the colours of projects |
+| `src/panel-detail.js` | Chats in bot details, worker grouping and control identity during a redraw |
+| `src/panel-later.js` | Decisions put off in this Orca (`putOff`) and waiting times. `deriveState` gets `putOff` as it gets `answering`: such a task is on the axis `putoff` and no longer on `decision`, so counts and lines follow by themselves. Asks the worker for each change and stores nothing itself |
+| `src/day-rows.js`, `src/panel-day.js` | The timeline under Work: what is known of each bot's last 24 hours (pure), and its page. It asks for nothing and stores nothing. A time nobody gave stays unknown |
 | `src/panel-hover.js` | The hover card (`#peek`), pointer and focus on the map. The last script: it calls `bootPanel()` |
 
+- `botView`, `listLook` and `listFolded` use the existing preferences path. Below 640px, force List without writing a preference.
+- Keep roster positions fixed across live updates. In Now first, keep finished rows until pointer and focus leave the queue.
+- Send `lastSaid` only on a Detailed snapshot request with prompts enabled. Leave it out of storage and live posts.
 - What cannot be seen is not drawn: a closed Work list (`drawWork`), a hidden panel (`lateRender`). It is drawn once when it opens.
 - Relations of workers and items come from `state.js` only. Do not compare item numbers elsewhere.
 - `--c-decision` (purple) means "waits for a decision" and nothing else. Warnings and failures do not use it.
+
+### Finding a chat or a worker
+
+- Use the bot’s name on the map or **•••** in the list to open its details. Answer only the decision shown under **Needs you**, using its own choices. If the question changes,
+  read it again. Keep the original item for ambiguous choices. The panel offers Undo for five seconds.
+- The usage view uses `prefs:v1.usageView` (table or timeline). Keep the range, agent rows and selected bot across switches.
+  Only request `usageBot` when opening a bot breakdown. Keep web responses within the explicit read-only allowlists.
+- Settings → Look → Bot details switches between **Chats** (default) and **Tasks**. It uses `prefs:v1.botDetails`,
+  resets with Look and Map and writes look.botDetails in layout.json.
+- **Chats** counts answering sessions. Work counts bots with an active chat. An idle chat can have busy workers.
+  Find items without workers in **Now**, then expand **Queue** or **Activity** as needed.
+- Use the actual open chat token or worker dispatch id. Never select by displayed title or use Home as a substitute.
+  The list has at most 16 open chats. Check Orca for omitted sessions and ambiguous workers under **Other workers**.
+  The browser remains read-only and only supported Home links may open there.
 
 ## The map
 
@@ -178,7 +203,7 @@ nor `lsof` is started, and the menu has no row for it.
   request. If the file cannot be read or `web` is odd, it is off; the last good file is not
   used here. A device that is taken out of the list is refused from the next request on, and its open connection is closed.
 - It only shows. `src/web.mjs` serves exactly the files in `STATIC`. The requests a page may make stand in two places that must be equal:
-  `READ_REQUESTS` in `web.mjs` and `READS` in `web.js`. Chats are opened by an `orca://bot/<id>` link in the page; the server opens nothing.
+  `READ_REQUESTS` in `web.mjs` and `READS` in `web.js`. `usageBot` is gated by an explicit opt-in (`web.usageDetails`, default `false`): when off, the server refuses `usageBot` before invoking the worker and opens no files; when on, `usageBot` is rate-limited and minimized to anonymous labels (`Home`, `Chat N`, `Worker N`) and numeric totals with no chat/task titles or raw dispatch IDs. Chats are opened by an `orca://bot/<id>` link in the page; the server opens nothing.
 - `src/web-open.mjs` opens it in an Orca window. The address comes from `tailscale serve`, never from the panel.
 - The server listens on `127.0.0.1:47632`. Who tries it: put it on the tailnet only with `tailscale serve`, never with Funnel, and not on a Mac
   where other people have an account: their programs cannot be told apart from Tailscale. To stop, turn
@@ -202,9 +227,13 @@ Run these first:
 | `prefs.*`, `panel-settings.js` | `settings-column`, `settings-menu`, `look-rows`, `read-rows`, `map-choices`, `what-is-read` |
 | Answers, notices, places kept, saver, motion | `answers-and-details`, `notices`, `plans`, `saver`, `motion`, `worker-press` |
 | `state.js` | `state`, `worker-items`, `other-versions` |
+| `day-rows.js`, `panel-day.js`, `panel-later.js`, `put-off.mjs` | `day-rows`, `day-view`, `put-off`, `outside`, `list-answer`, `answer-news`, `languages` |
+| `list-rows.js`, `list-looks.js`, `panel-list.js` | `list`, `list-view`, `list-keys`, `list-steady`, `list-news`, `what-is-read` |
 | `panel.js`, `panel-arrival.js` | `panel-scripts`, `boot-order`, `panel`, `press`, `restore`, `quiet-draw`, `arrival`, `told`, `strange-names`, `all-tab`, `decisions-line`, `owner-card`, `pictures-and-notices`, `chat-token` |
+| `panel-detail.js`, `panel-choices.js` | `detail-chats`, `chat-token`, `answer-motion`, `answer-news`, `answer-windows`, `answer-target`, `press`, `webui` |
 | `panel-hover.js`, `panel-tabs.js` | `hover`, `hover-card`, `hover-grow`, `hover-and-header`, `panel-steady` |
 | The map's files | `map`, `map-layout`, `map-open`, `map-fit`, `map-names`, `map-still`, `map-moves`, `map-newcomers`, `map-files`, `map-front`, `map-grow`, `map-read`, `map-size`, `map-tall`, `map-turned`, `lines`, then `changes`, `changes-projects`, `changes-mixed`, `changes-chrome`, `changes-chrome-groups`, `changes-chrome-known`, `changes-chrome-plain` |
+| `tab.html`, `tab.js`, or how two open surfaces share a state | `center-tab`, `answer-windows` |
 | `web*.mjs`, `web.js` | `web`, `web-boot`, `web-guard`, `web-open`, `webui` |
 | `tools/no-names.mjs` | `no-names` |
 

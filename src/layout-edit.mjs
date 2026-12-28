@@ -21,10 +21,10 @@ const colour = v => isObj(v) && Object.keys(v).sort().join() === 'dark,light' &&
 const beginning = t => t.replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trimStart().slice(0, 64) // its end may be a space: "Rex " is not "Rexford"
 
 // The fields each change may have; another one is refused.
-const FIELDS = { owner: 'names', addProjects: 'projects', project: 'id set', removeProject: 'id', orderProjects: 'ids', addGroup: 'project name bots', group: 'project id name', removeGroup: 'project id', bots: 'ids set', shared: 'name', read: 'askGemini otherComputers', picture: 'key file style' }
+const FIELDS = { owner: 'names', addProjects: 'projects', project: 'id set', removeProject: 'id', orderProjects: 'ids', addGroup: 'project name bots', group: 'project id name', removeGroup: 'project id', bots: 'ids set', shared: 'name', read: 'askGemini otherComputers webUsageDetails', picture: 'key file style' }
 const only = (o, fields) => { if (!isObj(o) || Object.keys(o).some(k => !fields.includes(k))) no('failed') }
 // The top-level parts a change may touch.
-const PARTS = { owner: ['owner'], shared: ['shared'], read: ['usage', 'otherComputers'], bots: ['bots'], picture: ['owner', 'shared', 'projects', 'usage'] }
+const PARTS = { owner: ['owner'], shared: ['shared'], read: ['usage', 'otherComputers', 'web'], bots: ['bots'], picture: ['owner', 'shared', 'projects', 'usage'] }
 
 export function edit(given, change, about = {}) {
   try {
@@ -153,6 +153,10 @@ const OPS = {
     if (!Object.keys(c).length) no('failed')
     if ('askGemini' in c) { if (!['limits', 'limits and plan', 'no'].includes(c.askGemini) || raw.usage !== undefined && !isObj(raw.usage)) no('failed', 'askGemini'); raw.usage = { ...raw.usage, askGemini: c.askGemini } }
     if ('otherComputers' in c) { if (typeof c.otherComputers !== 'boolean') no('failed', 'otherComputers'); raw.otherComputers = c.otherComputers }
+    if ('webUsageDetails' in c) {
+      if (typeof c.webUsageDetails !== 'boolean' || !isObj(raw.web) || raw.web.on !== true) no('failed', 'webUsageDetails')
+      raw.web = { ...raw.web, usageDetails: c.webUsageDetails }
+    }
     return 'what is read changed'
   },
   // Only from layout-write.mjs, which has put the file there: file '' takes the picture away.

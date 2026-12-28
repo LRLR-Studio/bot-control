@@ -137,7 +137,23 @@ async function setup(change: (snap: any, usage: any, now: number) => void = () =
     Object.assign(headers, { 'x-forwarded-host': req.headers.host, 'x-forwarded-proto': 'https', 'x-forwarded-for': server.from || '100.64.0.2', 'tailscale-user-login': login, 'tailscale-user-name': 'Sam', 'tailscale-headers-info': 'https://tailscale.com/s/serve-headers' })
     proxied.push(req.method + ' ' + req.url)
     if (lose[req.url || ''] > 0) { lose[req.url || '']--; res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Bad Gateway') }
-    const up = http.request({ host: '127.0.0.1', port: backendPort, method: req.method, path: req.url, headers }, ur => { if (hole) return; res.writeHead(ur.statusCode || 502, ur.headers); ur.on('data', c => { if (!hole) res.write(c) }); ur.on('end', () => { if (!hole) res.end() }) })
+    const up = http.request({ host: '127.0.0.1', port: backendPort, method: req.method, path: req.url, headers }, ur => {
+      if (hole) return
+      // Capture the address at the last boundary. No link reaches the OS.
+      if (req.url === '/web.js' && ur.statusCode === 200) {
+        let script = ''
+        ur.setEncoding('utf8')
+        ur.on('data', part => { script += part })
+        ur.on('end', () => {
+          const target = "location.href = 'orca://bot/' + id"
+          assert.ok(script.includes(target))
+          delete ur.headers['content-length']
+          res.writeHead(200, ur.headers)
+          res.end(script.replace(target, "window.captureChat('orca://bot/' + id)"))
+        })
+        return
+      }
+      res.writeHead(ur.statusCode || 502, ur.headers); ur.on('data', c => { if (!hole) res.write(c) }); ur.on('end', () => { if (!hole) res.end() }) })
     up.on('error', () => { if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Bad Gateway') } else res.end() })
     req.pipe(up)
   })
@@ -157,6 +173,7 @@ async function setup(change: (snap: any, usage: any, now: number) => void = () =
     maxTargetPolls: 150
   })
   const { send, on, evalJs } = cdp
+  await send('Runtime.addBinding', { name: 'captureChat' })
   const close = async () => {
     await cdp.close()
     try { await backend?.close() } catch {}
@@ -178,7 +195,7 @@ async function setup(change: (snap: any, usage: any, now: number) => void = () =
     const loaded = new Promise<void>(res => { off = on('Page.loadEventFired', () => { off(); res() }) })
     const url = kind === 'web' ? `https://${DNS}:${proxyPort}/` : `http://127.0.0.1:${plainPort}/panel.html`
     try { await send('Page.navigate', { url }); await withTimeout(loaded, 20000, 'load') } finally { off() }
-    if (!await waitFor(`!!(document.querySelector('#map .node.me') && !botControlMap.state.moving && document.querySelector('#usage')?.children.length)`, 25000))
+    if (!await waitFor(`!!((document.querySelector('.bl-home') || document.querySelector('#map .node.me') && !botControlMap.state.moving) && document.querySelector('#usage')?.children.length)`, 25000))
       throw Error('page not ready: ' + kind + ' ' + await evalJs(`location.href + ' | ' + JSON.stringify({ on: document.querySelector('.tabs')?.dataset.on, ls: Object.keys(localStorage), me: !!document.querySelector('#map .node.me'), usage: document.querySelector('#usage')?.children.length, conn: document.documentElement.dataset.webConn, errors: window.__errors })`))
     await evalJs(`Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 3000) })))`)
     await sleep(500)
@@ -210,6 +227,8 @@ const PLACES = `(() => { const r = e => { if (!e) return null; const b = e.getBo
   const o = { header: r(document.querySelector('header')), tabs: r(document.querySelector('.proj-bar')), views: r(document.querySelector('.tabs')), map: r(document.getElementById('map')),
     owner: r(document.querySelector('#map .node.me .me-box')), usage: r(document.getElementById('usage')) };
   for (const n of document.querySelectorAll('.node[data-bot]')) if (getComputedStyle(n).visibility !== 'hidden') o['bot ' + n.dataset.bot] = r(n);
+  for(const n of document.querySelectorAll('.bl-project .bl-entry')) o['bot '+n.dataset.row]=r(n)
+  for(const n of document.querySelectorAll('.bl-group')) o['group '+n.firstChild.dataset.group]=r(n)
   return o })()`
 const diff = (a: any, b: any) => { const o: Record<string, number> = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { if (!a[k] || !b[k]) { if (a[k] !== b[k]) o[k] = 999; continue } const d = Math.max(...a[k].map((v: number, i: number) => Math.abs(v - b[k][i]))); if (d > 0.5) o[k] = d } return o }
 
@@ -217,7 +236,9 @@ let cached: Promise<any> | null = null
 function runAll() {
   if (cached) return cached
   cached = (async () => {
-    const c = await setup()
+    // A chat with no verified target is disabled. Exercise the
+    // read-only boundary with a known active chat.
+    const c = await setup(s=>{s.busyChats={'id-meadow-mgr':[s.home['id-meadow-mgr']]}})
     const out: any = { places: {}, ro: {}, live: {}, conn: {}, touch: {} }
     try {
       // ---- Same screen as in Orca: 1200 and 390, All and both project tabs ----
@@ -254,8 +275,8 @@ function runAll() {
       await c.shot('web-1200-detail-dark')
       await c.evalJs(`document.getElementById('back')?.click(); document.querySelector('#detail .x')?.click()`); await sleep(400)
       // Presses on a chat line and a work chip: a note, no request.
-      const sl = await c.evalJs(`!!document.querySelector('.sl[data-act="chat"], .sl[data-act="worker"]')`)
-      await c.evalJs(`(document.querySelector('.sl[data-act="chat"]') || document.querySelector('.sl[data-act="worker"]'))?.click()`); await sleep(200)
+      const sl = await c.evalJs(`!!document.querySelector('.sl[data-act="chat"]:enabled, .sl[data-act="worker"]:enabled')`)
+      await c.evalJs(`(document.querySelector('.sl[data-act="chat"]:enabled') || document.querySelector('.sl[data-act="worker"]:enabled'))?.click()`); await sleep(200)
       const toast1 = await c.evalJs(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`)
       await c.evalJs(`document.querySelector('.ws-chip')?.click()`); await sleep(200)
       const toast2 = await c.evalJs(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`)
@@ -317,16 +338,16 @@ function runAll() {
       await c.tap(harborTab[0], harborTab[1]); await sleep(500)
       t.tabBack = await c.evalJs(`document.querySelector('.proj-tab[aria-selected=true]').dataset.project`)
       // A card: a tap opens its details (no hover on a phone).
-      const card = await c.center('#map .node[data-bot="id-harbor-boat"] .face')
+      const card = await c.center('#bot-list [data-row="id-harbor-boat"] [data-act=bot]')
       await c.tap(card[0], card[1]); await sleep(700)
       t.cardTap = await c.evalJs(`({ open: !document.getElementById('detail').classList.contains('empty'), title: document.querySelector('#d-title')?.innerText, peek: (() => { const p = document.getElementById('peek'); return !!p && !p.hidden && getComputedStyle(p).display !== 'none' })() })`)
       await c.shot('web-390-detail-dark')
       await c.evalJs(`document.getElementById('back')?.click()`); await sleep(500)
       t.backed = await c.evalJs(`document.getElementById('detail').classList.contains('empty') || getComputedStyle(document.getElementById('detail')).display === 'none'`)
       // The list of cards at phone width: a sideways swipe goes to the other project, as over the Work list.
-      await c.evalJs(`document.getElementById('map').scrollIntoView({ block: 'center' })`); await sleep(300)
-      const m = await c.center('#map'), shown = () => c.evalJs(`document.querySelector('.proj-tab[aria-selected=true]').dataset.project`)
-      t.at = await c.evalJs(`!!document.elementFromPoint(${m[0] + 120}, ${m[1] + 40})?.closest('#map')`)
+      await c.evalJs(`document.getElementById('bot-list').scrollIntoView({ block: 'center' })`); await sleep(300)
+      const m = await c.center('#bot-list'), shown = () => c.evalJs(`document.querySelector('.proj-tab[aria-selected=true]').dataset.project`)
+      t.at = await c.evalJs(`!!document.elementFromPoint(${m[0] + 120}, ${m[1] + 40})?.closest('#bot-list')`)
       await c.swipe(m[0] + 120, m[1] + 40, m[0] - 120, m[1] + 40); t.mapSwipe = await shown()
       await c.swipe(m[0] - 120, m[1] + 40, m[0] + 120, m[1] + 40); t.mapSwipeBack = await shown()
       // A sideways swipe on the Work list switches projects; a vertical one scrolls.
@@ -487,8 +508,8 @@ const newer = (snap: any, usage: any, now: number) => {
   usage.limits.push({ provider: 'antigravity', window: 'weekly', used: 41, left: 59, resetsAt: now + 30 * H, at: now - 60000, stale: false })
 }
 // What the page says and how its lines are drawn. The connection's own parts (header word, "ago") are left out.
-const SAYS = `(() => { const t = id => (document.getElementById(id)?.innerText || '').replace(/\\d+ ?(s|sec|m|min)( ago)?\\b/g, '#'); return { map: t('map'), usage: t('usage'),
-  lines: botControlMap.state.lines.map(l => [l.key, l.dec, l.on, +(l.al || 0).toFixed(3)].join()).sort(),
+const SAYS = `(() => { const t = id => (document.getElementById(id)?.innerText || '').replace(/\\d+ ?(s|sec|m|min)( ago)?\\b/g, '#'); return { map: t(map.hidden?'bot-list':'map'), usage: t('usage'),
+  lines: map.hidden?[]:botControlMap.state.lines.map(l => [l.key, l.dec, l.on, +(l.al || 0).toFixed(3)].join()).sort(),
   bars: [...document.querySelectorAll('#usage [style]')].map(e => e.getAttribute('style')) } })()`
 // The drawn lines, small: 40 by 24 spots of the map's canvas. (Trails fade with time, so not to the last digit.)
 const LINES = `(() => { const c = document.querySelector('#map canvas'), s = Object.assign(document.createElement('canvas'), { width: 40, height: 24 }), g = s.getContext('2d'); if (!c?.width) return []; g.drawImage(c, 0, 0, 40, 24); return [...g.getImageData(0, 0, 40, 24).data] })()`
@@ -505,7 +526,7 @@ test('0.11.0 on 0.10.4: at 390, 1200 and 2128 the page says and draws what the p
         await c.evalJs(`document.getElementById('ptab-harbor').click()`); await sleep(800); await atRest(c.evalJs, PLACES)
         k.says = await c.evalJs(SAYS); k.drawn = await c.evalJs(LINES); k.places = await c.evalJs(PLACES)
         await c.shot(`${kind}-${width}-harbor`)
-        await c.evalJs(`document.querySelector('#map .node[data-bot="id-helper"] .face').click()`); await sleep(700)
+        await c.evalJs(`document.querySelector('#map .node[data-bot="id-helper"] .face,.bl-entry[data-row="id-helper"] [data-act=bot]').click()`); await sleep(700)
         k.detail = await c.evalJs(BOTH); await c.shot(`${kind}-${width}-detail`)
         await c.evalJs(`(document.querySelector('#detail .x')?.getClientRects().length ? document.querySelector('#detail .x') : document.getElementById('back')).click()`); await sleep(500)
         await c.evalJs(`document.getElementById('ptab-meadow').click()`); await sleep(800)
@@ -523,7 +544,8 @@ test('0.11.0 on 0.10.4: at 390, 1200 and 2128 the page says and draws what the p
       assert.equal(o.web.work, o.plain.work); assert.ok(o.web.work.length > 5); assert.deepEqual(o.web.errors, [])
       for (const g of ['Seeds', 'Paths', 'Harvest & Press', 'Barn']) assert.match(o.web.meadow.map, new RegExp(g, 'i'), width + ' ' + g)
       for (const g of ['Neon', 'Hydrogen', 'Helium', 'Plus']) assert.ok(o.web.says.usage.includes(g), width + ' ' + g + ': ' + o.web.says.usage)
-      assert.ok(o.web.says.lines.length >= 3)
+      if(mobile) assert.deepEqual(o.web.says.lines,[])
+      else assert.ok(o.web.says.lines.length >= 3)
       for (const k of ['drawn', 'meadowDrawn']) { assert.equal(o.web[k].some((v: number) => v > 0), !mobile, `${width} ${k}`); const d = o.web[k].map((v: number, i: number) => Math.abs(v - o.plain[k][i])); assert.ok(Math.max(0, ...d) <= 24, `${width} ${k}: the lines look the same (${Math.max(0, ...d)})`) }
     }
     assert.deepEqual(c.logs.filter((l: string) => /held back/.test(l)), [])
@@ -707,12 +729,11 @@ test('0.15.1 browser view: a file of the map that Serve lost is asked for again,
 // ---- 0.15.4: a bot's Home chat opens in the Orca of the Mac that shows the page ----
 const chatServer = { devices: () => ['phone7', 'travel-laptop'], chatIds: () => ({ 'id-helper': 'bot-ops', 'id-lead': 'bot-lead', 'id-harbor-mgr': 'bot-mgr' }) }
 const withSideChat = (snap: any, _u: any, now: number) => { snap.chats['id-helper'].push(['tok-side', 'Side talk', false, now]) }
-// A real press, and every address the page asks the browser to go to. Chrome hands no link to the system without a yes: its
-// question then covers the page and takes every real press after it, also on the next page, so those are made by script (click).
+// A real press and the addresses captured in the fake proxy above.
 async function presser(t: any) {
   const went: string[] = []
   await t.send('Page.enable')
-  t.on('Page.frameRequestedNavigation', (p: any) => went.push(p.url))
+  t.on('Runtime.bindingCalled', (p: any) => { if (p.name === 'captureChat') went.push(p.payload) })
   const at = async (sel: string) => { await t.evalJs(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`); await sleep(250); return t.center(sel) }
   const press = async (sel: string, times = 1) => {
     const p = await at(sel); assert.ok(p, 'on the page: ' + sel)
@@ -742,8 +763,8 @@ test('0.15.4 browser view on a Mac: Open chat makes one orca://bot link per pres
     assert.equal(await card('id-harbor-mgr'), true); await t.shot('mac-hover')
     assert.equal(await card('id-harbor-helper'), false)
     await again('id-helper'); await t.shot('mac-detail')
-    assert.equal(await t.evalJs(shows('#detail .d-head .chat')), true, 'Open chat shows')
-    assert.equal(await press('#detail .d-head .chat', 2), "Asked Orca on this computer to open HELPER's Home chat")
+    assert.equal(await t.evalJs(shows('#detail .branch.parent')), true, 'Home opens from the chat tree')
+    assert.equal(await press('#detail .branch.parent', 2), "Asked Orca on this computer to open HELPER's Home chat")
     assert.deepEqual(went, ['orca://bot/bot-ops'], 'pressed twice, one link')
     // Going to the link does not take the page away or cut its live line.
     assert.equal(await t.evalJs(`document.documentElement.dataset.webConn`), 'live')
@@ -756,7 +777,7 @@ test('0.15.4 browser view on a Mac: Open chat makes one orca://bot link per pres
     await t.evalJs(`(() => { const b = document.createElement('button'); b.id = 'side'; b.textContent = 'side'; b.dataset.act = 'chat'; b.dataset.token = data.chats['id-helper'].find(c => c[1] === 'Side talk')[0]; b.dataset.who = 'id-helper'; document.querySelector('#detail').append(b) })()`)
     assert.match(await click('#side'), /^Only a bot’s Home chat opens from the web/)
     await t.evalJs(`openDetail('id-meadow-mgr')`); await sleep(500)
-    assert.equal(await t.evalJs(shows('#detail .d-head .chat')), false, 'no id for this bot: off')
+    assert.equal(await t.evalJs(shows('#detail .branch.parent')), false, 'no id for this bot: off')
     // Without a press nothing opens, and an unknown name never does.
     await sleep(1600)
     assert.deepEqual(await t.evalJs(`Promise.all([orca.plugin.request('openChat', { token: data.home['id-helper'] }), orca.plugin.request('openChat', { token: 'made-up' }), orca.plugin.request('openItem', { bot: 'id-helper', number: 1 }), orca.plugin.request('answer', {})]).then(l => l.map(r => r.reason))`), ['read_only', 'read_only', 'read_only', 'read_only'])
@@ -767,7 +788,7 @@ test('0.15.4 browser view on a Mac: Open chat makes one orca://bot link per pres
     assert.equal(t.proxied.filter((l: string) => l.startsWith('POST') && l !== 'POST /api/request').length, 0)
     // The worker stopped (Orca closed on the host): the link is this computer's own and still works.
     await again('id-lead'); await t.backend.close(); await sleep(1600)
-    await click('#detail .d-head .chat')
+    await click('#detail .branch.parent')
     assert.equal(went.at(-1), 'orca://bot/bot-lead')
   } finally { await t.close() }
 })
@@ -799,13 +820,16 @@ test('0.15.6 browser view: Orca failing to read the limits for a moment (error, 
     let cur: any = good; c.handlers.usage = async () => structuredClone(cur)
     for (const width of [390, 1200]) {
       cur = good; await c.open('web', { width, height: 1000, mobile: width === 390 })
+      // Timeline exposes each individual window, including unused limits.
+      await c.evalJs('document.querySelector(\'[data-uview="timeline"]\').click();0')
       const seen: any[] = []
       for (const [i, stale] of [false, true, false].entries()) {
         const at = now + width * 10 + i + 1
         cur = { ...good, at, limits: good.limits.map((l: any) => ({ ...l, stale })) }
         await c.evalJs(`(async()=>{for(let i=0;i<60;i++){await loadUsage(true);if(usageData?.at===${at})break;await new Promise(r=>setTimeout(r,50))}})()`)
-        seen.push(await c.evalJs(`({at:usageData.at-${at},dim:document.querySelectorAll('.u-lim.stale').length,bars:document.querySelectorAll('.u-lim:not(.u-credit)').length,places:${PLACES},cards:[...document.querySelectorAll('.u-prov')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.top+scrollY,r.height]})})`))
+        seen.push(await c.evalJs(`({at:usageData.at-${at},dim:document.querySelectorAll('.u-ln[data-ulane]:not([data-ulane$=":money"]).stale').length,bars:document.querySelectorAll('.u-ln[data-ulane]:not([data-ulane$=":money"])').length,places:${PLACES},cards:[...document.querySelectorAll('.u-tile')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.top+scrollY,r.height]})})`))
       }
+      assert.equal(seen[0].bars, 5)
       for (const s of seen) assert.deepEqual([s.places, s.cards, s.bars], [seen[0].places, seen[0].cards, seen[0].bars], String(width))
       assert.deepEqual(seen.map(s => [s.at, s.dim]), [[0, 0], [0, 5], [0, 0]], String(width))
       assert.deepEqual(await c.evalJs('window.__errors'), [])

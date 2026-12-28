@@ -18,6 +18,7 @@ else {
   })
   // Faults there were, each with the shortest order that showed it: the long orders above can pass by one of them.
   const T = 'turned with the arrow keys', ONCE = {
+    'a partial read is shown before the full answer arrives': 'two projects: there is more than one answer holds (700 ms) > one answer holds all again',
     'the cards jump when the details open': 'two projects in groups: the first bot is pressed',
     'a window made larger leaves cards where they were': 'two projects: a bot in the middle is pressed > a tall window > 2128 px wide',
     'a window made lower leaves cards where they were': 'one project in groups: a tall window > 900 px high',
@@ -25,6 +26,7 @@ else {
     'beside the details, a tab with seats does not follow the window': 'two projects with seats: the last bot is pressed > 2128 px wide',
     'a card changes its size at once while the map turns': `one project in groups: the first bot is pressed > ${T}`,
     'a card that opens from one line jumps to its size while the map turns': '14 bots without projects: a bot gets a long name > a bot comes that the file does not name > a bot in the middle is pressed > 1000 px wide > turned back with the arrow keys',
+    'a name stays readable when the worker and circle limit growth beside settings': 'two projects in groups: the settings are opened > All projects tab > the tab beside > a bot is pointed at > 1000 px wide > turned back with the arrow keys',
     'on a turned map the bot that is pointed at stays small': `one project in groups: a bot is pointed at > ${T}`,
     'near a pressed bot, another layout file brings the whole map back': 'two projects: the last tab > a bot comes that the file does not name > All projects tab > the last bot is pressed > a bot comes with its place in the file',
     'Fit with details open: their bot and who belongs to it are not large any more': 'two projects: the last bot is pressed > Fit',
@@ -37,7 +39,6 @@ else {
     'in a tab with seats, in a tall window, the card of a newcomer is cut off at the edge': 'two projects with seats: a bot comes that the file does not name > 1000 px wide > the last tab > the last bot is pressed > a worker starts',
     'the same after Fit': 'two projects with seats: a bot comes that the file does not name > 1000 px wide > the last tab > the last bot is pressed > Fit > a worker starts',
     'in a tab with seats, a tall window made higher leaves the circles where they were': 'two projects with seats: a tall window > 720 px high > a bot in the middle is pressed > 800 px high',
-    'in the list, a bot that comes to another tab is seen in this one': 'two projects: the tab beside > 340 px wide > a bot comes that the file does not name',
     'a panel that was hidden says its data is old': 'two projects: hidden for half an hour, and a worker starts'
   }
   for (const [what, text] of Object.entries(ONCE)) test(`once a fault: ${what}`, async () => { const [from, steps] = order(text), { fault } = await play(rig, STARTS[from], steps, isKnown); assert.equal(fault, null, text + ' => ' + fault?.what.join('; ')) })

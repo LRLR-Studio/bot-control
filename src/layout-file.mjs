@@ -21,14 +21,16 @@ export const KINDS = [
   ['image/svg+xml', /\.svg$/i, b => /<svg[\s>]/.test(b.toString('utf8', 0, 4096))]
 ]
 // A page draws an SVG as a picture only when it says what it is and is whole ('&': a name for the address, as some programs write).
+// The <svg …> tags, each looked at once however many are never closed.
+const svgTags = s => s.match(/<svg\s[^>]*>?/g) || []
 function svgFault(b) {
-  const s = b.toString('utf8')
-  return !/<svg\s[^>]*?\bxmlns\s*=\s*["'](http:\/\/www\.w3\.org\/2000\/svg["']|&)/.test(s) ? 'has no xmlns="http://www.w3.org/2000/svg", so it cannot be drawn' : !/<\/svg\s*>/.test(s) && !/<svg[^>]*\/>/.test(s) ? 'is cut off' : ''
+  const s = b.toString('utf8'), tags = svgTags(s)
+  return !tags.some(t => /\bxmlns\s*=\s*["'](http:\/\/www\.w3\.org\/2000\/svg["']|&)/.test(t)) ? 'has no xmlns="http://www.w3.org/2000/svg", so it cannot be drawn' : !/<\/svg\s*>/.test(s) && !tags.some(t => t.endsWith('/>')) ? 'is cut off' : ''
 }
 // Width by height, so a logo has its room before it is drawn. 0: not told.
 function ratioOf(type, b) {
   if (type === 'image/png') return b.readUInt32BE(16) / b.readUInt32BE(20) || 0
-  const box = type === 'image/svg+xml' && /<svg[^>]*\sviewBox=["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(b.toString('utf8', 0, 8192)), r = box ? box[1] / box[2] : 0
+  const box = type === 'image/svg+xml' && svgTags(b.toString('utf8', 0, 8192)).map(t => /\sviewBox=["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(t)).find(Boolean), r = box ? box[1] / box[2] : 0
   return Number.isFinite(r) && r > .05 && r < 40 ? r : 0
 }
 
@@ -72,7 +74,7 @@ export function createLayoutFile({ dir, storage = null, rest = 0 }) {
     catch (e) {
       if (e.code === 'ENOENT') { good = null; gone = true; return none }
       fault = LAYOUT_NAME + ' ' + e.message
-      if (!good) return { ...none, problem: fault + ': until it is put right, all bots stand together', unread: true }
+      if (!good) return { ...none, issues:[{key:'layoutEmpty'}], problem: fault + ': until it is put right, all bots stand together', unread: true }
       fault += ': the last one read stays'; raw = Buffer.from(good.text); parsed = parse(raw)
     }
     const layout = check(parsed); usage = layout.usage; said = parsed.usage ?? null
@@ -96,7 +98,14 @@ export function createLayoutFile({ dir, storage = null, rest = 0 }) {
     bad.push(...layout.skipped)
     if (layout.odd.length) bad.push(layout.odd.join(', ') + (layout.odd.length > 1 ? ' are' : ' is') + ' not understood and counts as no')
     const lines = bad.map((t, i) => fault && !i ? t : LAYOUT_NAME + ': ' + t), problem = [...lines.slice(0, LINES_MAX), ...lines.length > LINES_MAX ? [LAYOUT_NAME + ': ' + (lines.length - LINES_MAX) + ' more like these'] : []].join('\n')
-    return { layout, view: view(layout, { rev: hash.digest('hex').slice(0, 12), art: ratios, seats }), art, problem, unread: !!fault }
+    const issues = []
+    if (fault) issues.push({key:'layoutSaved'})
+    const assets = bad.length - Number(!!fault) - Number(!!layout.more) - layout.skipped.length - Number(!!layout.odd.length)
+    if (assets) issues.push({key:'assets',n:assets})
+    if (layout.more) issues.push({key:'projects',n:layout.more})
+    if (layout.skipped.length) issues.push({key:'skipped',n:layout.skipped.length})
+    if (layout.odd.length) issues.push({key:'odd',fields:layout.odd.join(', ')})
+    return { layout, issues, view: view(layout, { rev: hash.digest('hex').slice(0, 12), art: ratios, seats }), art, problem, unread: !!fault }
   }
   const size = v => Buffer.byteLength(JSON.stringify(v))
   async function look() {
@@ -138,7 +147,7 @@ export function createLayoutFile({ dir, storage = null, rest = 0 }) {
     // The current content. Looks at the files' times each call and reads them only when one moved.
     read() {
       const all = Date.now() - looked >= rest; if (all) looked = Date.now()
-      if (!seen || [...seen].some(([f, m]) => (all || f === LAYOUT_NAME) && mark(f) !== m)) try { now = load() } catch { now = { ...now, problem: LAYOUT_NAME + ' could not be read: the last one read stays', unread: true } }
+      if (!seen || [...seen].some(([f, m]) => (all || f === LAYOUT_NAME) && mark(f) !== m)) try { now = load() } catch { now = { ...now, issues:[{key:'layoutSaved'}], problem: LAYOUT_NAME + ' could not be read: the last one read stays', unread: true } }
       return now
     }
   }

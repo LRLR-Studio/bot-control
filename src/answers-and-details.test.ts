@@ -155,7 +155,7 @@ async function openChrome() {
     let off = () => {}
     const loaded = new Promise<void>(res => { off = on('Page.loadEventFired', () => { off(); res() }) })
     try { await send('Page.navigate', { url: `${baseUrl}/panel.html` }); await withTimeout(loaded, 15000, 'navigate') } finally { off() }
-    for (const t = Date.now(); !await evalJs(`!!document.querySelector('#map .node.me')`); await sleep(60)) if (Date.now() - t > 30000) throw Error('the map did not come up in 30 s')
+    for (const t = Date.now(); !await evalJs(`!!document.querySelector('#map .node.me,.bl-home')`); await sleep(60)) if (Date.now() - t > 30000) throw Error('the map did not come up in 30 s')
     await evalJs(`Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 3000) })))`)
     await sleep(opts.settle ?? 400)
     await atRest(evalJs)
@@ -303,7 +303,7 @@ PARTS[0].heights = async ({ evalJs, boot }, out) => {
     // LEAD / HELPER height, every state at the widths that moved in 0.10.3.
     out.heights = {}
     for (const width of [340, 390, 480, 1200]) {
-      await boot(0, { width }); const read = `(() => { const q = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top + scrollY, r.height].map(v => +v.toFixed(1)) }; return [q('#map .node[data-bot="id-lead"]'), q('#map .node[data-bot="id-helper"]'), q('#map')] })()`
+      await boot(0, { width }); const read = `(() => { const q = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top + scrollY, r.height].map(v => +v.toFixed(1)) }; return map.hidden?[q('[data-row="id-lead"]'),q('[data-row="id-helper"]'),q('#bot-list')]:[q('#map .node[data-bot="id-lead"]'), q('#map .node[data-bot="id-helper"]'), q('#map')] })()`
       const base = await evalJs(read), moved: any = {}
       for (const [name, o] of Object.entries<any>({ chat: { chat: 1 }, workers: { w: 2 }, both: { chat: 1, w: 2 }, done: { done: 16 }, 'done 9': { done: 9 }, all: { chat: 1, w: 2, done: 16, wait: 1 }, decision: { chat: 1, w: 1, dec: 1 } })) {
         await evalJs(`(() => { const now = Date.now(), H = 3600000, items = [], workers = []; const add = (n, st, k) => { for (let i = 0; i < n; i++) { const num = 700 + items.length; items.push(['id-helper', num, 'in_progress', k + i, '', 't' + num, { uid: 'u' + num, createdAt: now - H, links: [], events: [] }]); workers.push(['id-helper', num, k + i, st, now - 2 * H, 'r', st === 'In progress' ? null : now - H, 'ended', k + i]) } };
@@ -324,7 +324,7 @@ PARTS[1].answers = async ({ evalJs, boot, host }, out) => {
     const A: any = out.ans = { before: await ansOf() }
     A.press = await evalJs(`(async () => { const t0 = performance.now(); ${row}.querySelector('.opt').click(); await new Promise(r => requestAnimationFrame(r)); return { ms: performance.now() - t0, ...${ANS} } })()`)
     await evalJs(`${row}.querySelectorAll('.opt').forEach(b => b.click())`); await sleep(5600)
-    A.sent = await ansOf(); A.say = await evalJs(`document.getElementById('ans-live').textContent`)
+    A.sent = await ansOf(); A.delivered = [...host.sent]; A.say = await evalJs(`document.getElementById('ans-live').textContent`)
     await evalJs(`document.getElementById('tab-map').click()`); await sleep(400)
     A.owner = await evalJs(`document.querySelector('.me-d').textContent`)
     A.card = await evalJs(`document.querySelector('.node[data-bot="id-harbor-gift"] .att')?.textContent`)
@@ -446,10 +446,11 @@ test('0.10.4 answering: spinner within 100 ms, sent once, the same after a reloa
   const { ans: a } = await part('answers')
   assert.ok(a.press.ms < 100, a.press.ms + ' ms'); assert.deepEqual([a.press.on, a.press.spin, a.press.off], ['Yes', true, true]); assert.match(a.press.foot, /^Sending to Gift Cards in [45] s$/)
   assert.equal(a.before.owner, '2 decisions waiting ›')
-  assert.deepEqual([a.sent.on, a.sent.spin, a.sent.off, a.sent.sent, a.sent.foot], ['Yes', true, true, 1, 'Sent, waiting for Gift Cards'])
+  assert.deepEqual([a.sent.on, a.sent.spin, a.sent.off, a.sent.sent, a.sent.foot], ['Yes', true, true, 1, 'Sent, waiting for Gift Cards to update #400'])
+  assert.deepEqual(a.delivered, [{ bot: 'id-harbor-gift', number: 400, label: 'Yes' }])
   assert.equal(a.owner, '1 decision waiting · 1 sent ›'); assert.ok(a.say.includes('Gift Cards'), a.say); assert.match(a.card, /1 Answered/)
   assert.deepEqual([a.again.on, a.again.foot, a.again.sent, a.stillSpin], ['Yes', a.sent.foot, 1, 0])
-  assert.deepEqual([a.late.spin, a.late.chat, a.late.foot, a.lateOwner], [false, true, 'Not handled yet', a.before.owner])
+  assert.deepEqual([a.late.spin, a.late.chat, a.late.foot, a.lateOwner], [false, true, 'Not handled yet by Gift Cards', a.before.owner])
   for (const k of ['press', 'sent', 'again', 'late']) assert.equal(a[k].h, a.before.h, k + ' keeps the row height')
   assert.deepEqual([a.fresh.on, a.fresh.off, a.fresh.foot], [undefined, false, '']);
   assert.equal(a.failed.off, false); assert.ok(a.failed.foot.includes('archived') || /could not|not sent|failed/i.test(a.failed.foot), a.failed.foot)

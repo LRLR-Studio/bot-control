@@ -35,10 +35,10 @@ async function encodePicture(p){
 // key: whose picture it is, as setPicture knows it; then: what gets the focus when it is done.
 function openPicture({key,title,then}){
  const what=PIC_FOR[key.split('-')[0]],page={kind:'picture',key,title:()=>title,then,pic:null,
-  draw:()=>'<div class="set-row pic-in" id="pic-in"'+(page.pic?' hidden':'')+'><p>Drop a picture here, paste one, or</p><button type="button" class="btn" id="pic-choose" data-first>Choose a file…</button><input type="file" id="pic-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" tabindex="-1" aria-label="Picture file" hidden></div>'+
-   (page.pic?'<div class="set-row pic-on">'+(what.cut?'<div class="pic-stage '+what.cut+'" id="pic-stage" tabindex="0" role="group" aria-label="The picture. Drag it, or move it with the arrow keys."><canvas width="'+PIC_STAGE*2+'" height="'+PIC_STAGE*2+'"></canvas></div><label class="pic-zoom"><span>Zoom</span><input type="range" id="pic-zoom" min="'+picLeast(page.pic)+'" max="'+PIC_ZOOM+'" step="any"></label>'
-    :'<div class="pic-stage" id="pic-stage" tabindex="0" role="group" aria-label="The logo, whole"><canvas></canvas></div>')+'</div>':'')+
-   '<div class="s-foot"><button type="button" class="btn" id="pic-cancel">Cancel</button>'+(page.pic?'<button type="button" class="btn" id="pic-again">Another picture…</button><button type="button" class="btn main" id="pic-use">Use picture</button>':'')+setupHelp('pic')+'</div>',
+  draw:()=>'<div class="set-row pic-in" id="pic-in"'+(page.pic?' hidden':'')+'><p>'+I18.t('ui.dropAPictureHerePasteOneOr')+'</p><button type="button" class="btn" id="pic-choose" data-first>'+I18.t('ui.chooseAFile')+'</button><input type="file" id="pic-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" tabindex="-1" aria-label="'+I18.t('ui.pictureFile')+'" hidden></div>'+
+   (page.pic?'<div class="set-row pic-on">'+(what.cut?'<div class="pic-stage '+what.cut+'" id="pic-stage" tabindex="0" role="group" aria-label="'+I18.t('ui.thePictureDragItOrMoveIt')+'"><canvas width="'+PIC_STAGE*2+'" height="'+PIC_STAGE*2+'"></canvas></div><label class="pic-zoom"><span>'+I18.t('ui.zoom')+'</span><input type="range" id="pic-zoom" min="'+picLeast(page.pic)+'" max="'+PIC_ZOOM+'" step="any"></label>'
+    :'<div class="pic-stage" id="pic-stage" tabindex="0" role="group" aria-label="'+I18.t('ui.theLogoWhole')+'"><canvas></canvas></div>')+'</div>':'')+
+   '<div class="s-foot"><button type="button" class="btn" id="pic-cancel">'+I18.t('work.cancel')+'</button>'+(page.pic?'<button type="button" class="btn" id="pic-again">'+I18.t('ui.anotherPicture')+'</button><button type="button" class="btn main" id="pic-use">'+I18.t('ui.usePicture')+'</button>':'')+setupHelp('pic')+'</div>',
   left(){for(const [n,f] of page.on)removeEventListener(n,f,true)}};
  const paint=()=>{const c=$('#pic-stage canvas');if(c&&page.pic){if(what.cut)keepIn(page.pic);drawPicture(c,page.pic)}};
  const take=async file=>{

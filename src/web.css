@@ -9,7 +9,7 @@
    there is still something to answer. */
 .bc-web .dq .opt.on{cursor:default}
 .bc-web .dq-foot.p-failed{flex-wrap:wrap}
-.bc-web .dq-foot:is(:not(.has-ans),.p-failed)::after{content:"View only here · answer in Orca";color:var(--mut);font-size:var(--t1)}
+.bc-web .dq-foot:is(:not(.has-ans),.p-failed)::after{content:attr(data-web-answer);color:var(--mut);font-size:var(--t1)}
 .bc-web:not(.bc-chats) .d-open{cursor:default}
 .bc-web:not(.bc-chats) .d-open:hover .d-name{text-decoration:none}
 /* Phones: no 300 ms tap delay or double-tap zoom on controls; the page never scrolls sideways. */

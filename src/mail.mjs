@@ -23,6 +23,10 @@ export const ownerOf = (owners, handle) => {
   return null
 }
 
+// Who sent a message: the bot its handle belongs to, which Orca wrote; what the message says of itself (its payload, written by
+// the sender) only when nobody known has that handle.
+export const senderOf = (m, claimed, owners, resolve) => ownerOf(owners, m.from_handle) || resolve(claimed) || null
+
 // Merge two copies of the same message id (e.g. seen on both of two paired computers), keeping
 // whichever fields are populated.
 export function mergeMessage(prev, next) {
@@ -87,7 +91,7 @@ export function threads(messages, known, owners, resolveBot = null) {
   const answers = new Map(), requests = new Map(), runAnswerers = new Map()
   for (const m of messages) {
     const p = payload(m)
-    const src = resolve(p.botRequest?.from)
+    const src = resolve(p.botRequest?.from) && senderOf(m, p.botRequest.from, owners, resolve)
     if (src && known.has(src) && ['question','handoff'].includes(m.type))
       requests.set(m.id, {m, source: src})
   }
@@ -95,7 +99,7 @@ export function threads(messages, known, owners, resolveBot = null) {
     const p = payload(m)
     const id = requests.has(p.requestId) ? p.requestId : requests.has(m.thread_id) ? m.thread_id : null
     if (!id || m.id === id || !isReply(m, p)) continue
-    const from = resolve(p.botAnswer?.from) || ownerOf(owners, m.from_handle)
+    const from = senderOf(m, p.botAnswer?.from, owners, resolve)
     const list = answers.get(id) || []
     list.push({id:m.id,from,at:timestamp(m.created_at),body:text(m.body).slice(0,BODY)})
     answers.set(id,list)
@@ -162,7 +166,7 @@ export function conversations(messages, known, owners, waiting, now, { resolveBo
     const p = payload(m)
     const re = typeof p.requestId === 'string' && p.requestId ? p.requestId : (typeof m.thread_id === 'string' && m.thread_id ? m.thread_id : null)
     if (!re || requests.has(re) || !isReply(m, p)) continue
-    const from = resolve(p.botAnswer?.from)
+    const from = resolve(p.botAnswer?.from) && senderOf(m, p.botAnswer.from, owners, resolve)
     const to = ownerOf(owners, m.to_handle)
     if (!from || !to || !known.has(from) || !known.has(to) || from === to || !isCrossHostMessage(m, from, to, remoteKeys)) continue
     const time = timestamp(m.created_at)
@@ -213,8 +217,7 @@ export function settleOf(q, cards, messages, known, owners, resolveBot = null) {
     const at = timestamp(m.created_at), p = payload(m)
     if (at <= q.time || m.id === q.id) continue
     const reqFrom = resolve(p.botRequest?.from)
-    const ansFrom = resolve(p.botAnswer?.from)
-    const from = reqFrom || ansFrom || ownerOf(owners, m.from_handle)
+    const from = senderOf(m, reqFrom ? p.botRequest.from : p.botAnswer?.from, owners, resolve)
     const to = ownerOf(owners, m.to_handle)
     if (!from || from !== q.b || (to && to !== q.a)) continue
     if (!to && !reqFrom) continue
@@ -284,13 +287,13 @@ export const withRequests = (rows, index, list, owners) => rows.map(r=>{
   const events=itemEvents((r[6].links||[]).map(l=>l.id),request?[request.id]:[],list,owners)
   return JSON.stringify(request)===JSON.stringify(r[6].request)&&JSON.stringify(events)===JSON.stringify(r[6].events)?r:[...r.slice(0,6),{...r[6],request,events}]
 })
-// A bot on another computer is known by the handles its own messages come from.
+// A bot on another computer is known by the handles its own messages come from. A handle that is somebody's stays theirs.
 export const addRemoteOwners = (map, list, remoteKeys, resolveBot) => {
   if (!remoteKeys.size) return
   for (const m of list) {
     const p = payload(m)
     const src = resolveBot(p.botRequest?.from) || resolveBot(p.botAnswer?.from)
-    if (src && remoteKeys.has(src) && m.from_handle) {
+    if (src && remoteKeys.has(src) && m.from_handle && !ownerOf(map, m.from_handle)) {
       map.set(m.from_handle, src)
       const clean = cleanHandle(m.from_handle)
       if (clean) map.set(clean, src)

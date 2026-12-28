@@ -201,7 +201,7 @@ async function runAll() {
       const waitReady = async () => {
         const t0 = Date.now()
         while (Date.now() - t0 < 12000) {
-          if (await evalJs(`!!(document.querySelector('#map .node.me') && !botControlMap.state.moving)`)) return
+          if (await evalJs(`!!(document.querySelector('.bl-home') || document.querySelector('#map .node.me') && !botControlMap.state.moving)`)) return
           await sleep(60)
         }
         throw new Error('waitReady timeout')
@@ -425,6 +425,8 @@ async function runAll() {
         };
       })()`)
       await mouseMove(2, 2); await sleep(400)
+      // The map and its hover controls start at 640. Keep testing the header itself at 340 above.
+      await boot(640, 900, { snap: snap340 })
       const long340 = await evalJs(`(() => { const r = document.querySelector('#map .node[data-bot="id-harbor-pass"]')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null })()`)
       if (long340) {
         await mouseMove(long340.x, long340.y); await sleep(500)
@@ -553,9 +555,9 @@ test('0.10.1 C-3: .proj-bar restores 0.10.0 height (42px wide, 36px at 480, 35px
   assert.ok(Math.abs(a3[340].barH - 35) <= 0.5, `w=340 barH ${a3[340].barH}px != 35px`)
 })
 
-test('0.10.1: hover card (#peek) subtitle keeps bot state visible and never clips long names without ellipsis at wide and 340px', skip, async () => {
+test('0.10.1: hover card (#peek) subtitle keeps bot state visible and never clips long names without ellipsis at wide and 640px', skip, async () => {
   const { b5 } = await runAll()
-  for (const [label, v] of [['wide', b5.wide], ['340px', b5.narrow340]] as [string, any][]) {
+  for (const [label, v] of [['wide', b5.wide], ['640px', b5.narrow340]] as [string, any][]) {
     assert.ok(v && !v.hidden, `${label}: peek opened`)
     assert.ok(v.stOverflow <= 0.5, `${label}: .pk-st overflows by ${v.stOverflow}px (${v.text})`)
     assert.equal(v.stateVisible, true, `${label}: bot state is fully visible inside #peek`)

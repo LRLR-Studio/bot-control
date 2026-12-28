@@ -1,3 +1,4 @@
+// Owner and hover controls belong to the map, available from 640 px.
 // 0.15.7: the panel's name for a chat stays the same in every read, so a chat row held under the pointer still opens its chat
 // after a full read (one a minute); a closed chat's name is refused and forgotten, and no name ever opens another chat.
 import './no-agy.ts'
@@ -60,7 +61,7 @@ function view(s: any, busy: string[]) {
   return v
 }
 const full = (p: any, v: any) => p.evalJs(`(async () => { window.__snap = ${JSON.stringify(v)}; await load(true) })()`)
-for (const [w, h] of [[1600, 1000], [900, 800], [340, 900]]) test('chat press, ' + w + ': after full reads under a resting pointer the chat opens, its state goes on, and no other chat opens', { skip: !hasChrome, timeout: 90000 }, async () => {
+for (const [w, h] of [[1600, 1000], [900, 800], [640, 900]]) test('chat press, ' + w + ': after full reads under a resting pointer the chat opens, its state goes on, and no other chat opens', { skip: !hasChrome, timeout: 90000 }, async () => {
   let now = Date.now()
   const o = orca({ HELPER: [{ id: 'h', home: true }, { id: 'c-alpha', title: 'Alpha' }, { id: 'c-beta', title: 'Beta' }] })
   let svc = createService(o.run, () => now); const read = (ms = 1000) => { now += ms; return svc.snapshot(undefined, true) }
@@ -85,4 +86,25 @@ for (const [w, h] of [[1600, 1000], [900, 800], [340, 900]]) test('chat press, '
     const u = await under(x, y); assert.ok(u[0].includes('Beta')); assert.equal(await press(x, y, 100), 'c-beta HELPER', 'after a restart')
     assert.deepEqual(await p.evalJs('window.__errors'), [])
   } finally { await p.close() }
+})
+
+test('A bounded chat list keeps Home, working and named chats ahead of idle automation runs', async () => {
+  const many = Array.from({length:22}, (_,i) => ({id:'auto-'+i, title:'Check '+i, origin:'automation-run', lastActivityAt:i+1}))
+  const o = orca({ HELPER:[...many,{id:'old',title:'Old talk'},{id:'closed',title:'Closed',closed:true},{id:'home',home:true}] })
+  let now = Date.now()
+  const service = createService(o.run, () => now)
+  const snap = await service.snapshot(undefined,true)
+  assert.equal(snap.chats[BOT].length,16)
+  assert.deepEqual(snap.chats[BOT].slice(0,3).map((c:any)=>c[1]),['Home','Old talk','Check 21'])
+  assert.equal(snap.chatSummary[BOT].total,24)
+  assert.equal(snap.chatSummary[BOT].automated.length,14)
+  assert.ok(!names(snap).Closed)
+  assert.ok((await service.open(names(snap)['Old talk'])).ok)
+  assert.deepEqual(o.opened,['old HELPER'])
+  const busy = service.resolve({busy:{botIds:[BOT],sessions:['auto-0']}})
+  service.apply(busy)
+  now += 6*M
+  const again = await service.snapshot(undefined,true)
+  assert.equal(again.chats[BOT][1][1],'Check 0')
+  assert.deepEqual(again.busyChats[BOT],[again.chats[BOT][1][0]])
 })

@@ -149,30 +149,29 @@ test('0.8.3 Usage AI marks: a ring of our own in each AI\'s colour, no logo; col
     await cdp.send('Page.navigate', { url: `${cdp.baseUrl}/panel.html` })
     let ready = false
     for (let i = 0; i < 120; i++) {
-      if (await cdp.evalJs(`document.querySelectorAll('#usage .u-prov-h svg.ai-mark circle').length >= 3`)) { ready = true; break }
+      if (await cdp.evalJs(`document.querySelectorAll('#usage .u-ag-cell .u-mark svg').length >= 3`)) { ready = true; break }
       await sleep(80)
     }
-    assert.ok(ready, 'Usage rendered all 3 AI marks')
+    assert.ok(ready, 'Usage rendered all 3 monochrome agent marks in circular badges')
     const dom = await cdp.evalJs(`(() => {
       const marks = {};
-      for (const h of document.querySelectorAll('#usage .u-prov-h')) {
-        const name = h.querySelector('.u-prov-n')?.textContent?.trim()?.toLowerCase() || '';
-        const key = name === 'codex' ? 'openai' : name;
-        const m = h.querySelector('svg.ai-mark'), r = m.getBoundingClientRect();
-        if (key) marks[key] = [m.children.length, m.firstChild.tagName, m.firstChild.getAttribute('stroke'), r.width, r.height];
+      for (const row of document.querySelectorAll('#usage .u-r-wrap')) {
+        const id = row.dataset.uagent || '';
+        const m = row.querySelector('.u-ag-cell .u-mark'), svg = m?.querySelector('svg'), r = m?.getBoundingClientRect();
+        if (id && m && svg && r) marks[id] = [svg.querySelectorAll('path').length > 0, m.getAttribute('aria-hidden'), Math.round(r.width), Math.round(r.height)];
       }
-      const cs = getComputedStyle(document.documentElement);
-      const vars = Object.fromEntries(['--ai-claude','--ai-claude-2','--ai-openai','--ai-gemini','--ai-gemini-2'].map(k => [k, cs.getPropertyValue(k).trim()]));
+      const cs = getComputedStyle(document.querySelector('#usage'));
+      const vars = Object.fromEntries(['--a-claude','--a-codex','--a-antigravity','--a-opencode','--a-kimi','--a-copilot','--a-grok'].map(k => [k, cs.getPropertyValue(k).trim()]));
       return { marks, vars };
     })()`)
-    for (const k of ['claude', 'openai', 'gemini']) {
-      assert.deepEqual(dom.marks[k], [1, 'circle', 'var(--ai-' + k + ')', 13, 13], k)
+    for (const k of ['claude', 'codex', 'antigravity']) {
+      assert.deepEqual(dom.marks[k], [true, 'true', 18, 18], k)
     }
-    assert.equal(dom.vars['--ai-claude'].toLowerCase(), '#d97757', '--ai-claude')
-    assert.ok(dom.vars['--ai-claude-2'].length > 0, '--ai-claude-2')
-    assert.equal(dom.vars['--ai-openai'].toLowerCase(), '#10a37f', '--ai-openai')
-    assert.equal(dom.vars['--ai-gemini'].toLowerCase(), '#4796e3', '--ai-gemini')
-    assert.equal(dom.vars['--ai-gemini-2'].toLowerCase(), '#9177c7', '--ai-gemini-2')
+    assert.equal(dom.vars['--a-claude'].toLowerCase(), '#d97757', '--a-claude')
+    assert.equal(dom.vars['--a-codex'].toLowerCase(), '#10a37f', '--a-codex')
+    assert.equal(dom.vars['--a-antigravity'].toLowerCase(), '#4796e3', '--a-antigravity')
+    assert.equal(dom.vars['--a-opencode'].toLowerCase(), '#9177c7', '--a-opencode')
+    assert.ok(dom.vars['--a-kimi'].length > 0 && dom.vars['--a-copilot'].length > 0 && dom.vars['--a-grok'].length > 0)
   } finally {
     await cdp.close()
   }
@@ -626,7 +625,7 @@ test('0.9.5 agy usage quotas: primary source for Gemini + Claude & GPT bars, cac
   ])
 })
 
-test('0.9.10 manifest: chandelier inline SVG path icon matches src/assets/icon.svg and capabilities are unchanged', () => {
+test('1.2.0 manifest: chandelier icon matches src/assets/icon.svg and only notifications:show joins the four 1.1.1 capabilities', () => {
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   const svg = readFileSync(new URL('./assets/icon.svg', import.meta.url), 'utf8')
   const pathMatch = / d="([^"]+)"/.exec(svg)
@@ -642,7 +641,13 @@ test('0.9.10 manifest: chandelier inline SVG path icon matches src/assets/icon.s
   assert.equal(icon.viewBox, '0 0 24 24')
   assert.equal(icon.mode, 'stroke')
   assert.deepEqual(manifest.contributes.events, [{ on: 'agent.status.changed' }])
-  assert.deepEqual(manifest.capabilities.map((c: any) => c.kind), ['workspace:read', 'agent:read', 'settings:own', 'storage:own'])
+  assert.deepEqual(manifest.capabilities, [
+    { kind: 'workspace:read' },
+    { kind: 'agent:read' },
+    { kind: 'settings:own' },
+    { kind: 'storage:own' },
+    { kind: 'notifications:show' }
+  ])
 })
 
 test('0.9.6 remaining-usage JSON: builds all sources with per-value ISO read_at and source, handles missing sources, and writes atomically on refresh', async () => {

@@ -1,3 +1,4 @@
+// 640 is the narrowest view that has map cards and their hover controls.
 // What the reader is at stays put: Work sections fold and open, a hover card does not close under a resting pointer, a line
 // whose bot leaves goes quietly, a hidden panel comes back without old news flashing, and the Work tab is current at once.
 import { assert, test } from 'orca/testing'
@@ -80,11 +81,11 @@ test('steady: a fold pressed twice at one spot closes and the hover card stays, 
     assert.deepEqual(second, { hidden: false, open: false, onSummary: true, at: first.at }, width + ': closed, card still there')
     return [x, y]
   }
-  for (const [w, h] of [[340, 844], [1200, 1000], [2128, 1400]]) {
+  for (const [w, h] of [[640, 844], [1200, 1000], [2128, 1400]]) {
     await openTwice(w, h)
     await p.mouse('mouseMoved', 2, 2); await sleep(700); assert.equal(await p.evalJs('peek.hidden'), true, w + ': the pointer left')
   }
-  await openTwice(340, 844); await p.key('Escape'); await sleep(600); assert.equal(await p.evalJs('peek.hidden'), true, 'Esc')
+  await openTwice(640, 844); await p.key('Escape'); await sleep(600); assert.equal(await p.evalJs('peek.hidden'), true, 'Esc')
   await openTwice(1200, 1000); await p.mouse('mouseMoved', 2, 2)
   for (let i = 0; i < 60 && await p.evalJs(`document.getElementById('mapview').contains(document.activeElement)`); i++) await p.key('Tab')
   await sleep(700); assert.equal(await p.evalJs('peek.hidden'), true, 'Tab away')

@@ -1,11 +1,11 @@
 // Bot Control panel (0.6.0; version shown in the header comes from orca-plugin.json through the worker): Now (what needs the owner, task first), Map (bots and their messages), and
 // one details view per bot (a column on the right when the map keeps 368 px, else a full switch).
 // Every change to the data goes through BotState.deriveState (src/state.js); this file only draws.
-const {deriveState,phrase,gist,fill,ask,askLine,groups,CLOSED,STRINGS:T,usageAgents,activeWorkTasks,workTrace,resolvedSummary,workerWords,countLive,projectOf,PROJECT_META,TRACE_MIN,ownerText,normalizeOwnerName,setOwnerName,timeZone,tzLabel,tzParts,formatTz,formatTime,formatDateTime,formatMd,formatMdShort,formatHm,formatMdHm,formatDayLabel}=window.BotState;
+const {i18n:I18,deriveState,phrase,gist,fill,ask,askLine,groups,CLOSED,STRINGS:T,usageAgents,activeWorkTasks,workTrace,resolvedSummary,workerWords,countLive,projectOf,PROJECT_META,TRACE_MIN,ownerText,normalizeOwnerName,setOwnerName,timeZone,tzLabel,tzParts,formatTz,formatTime,formatDateTime,formatMd,formatMdShort,formatHm,formatMdHm,formatDayLabel}=window.BotState;
 const ownerName=()=>normalizeOwnerName(data?.ownerName??'');
 const meName=()=>ownerText('name',ownerName());
-const whereText=w=>{const s=String(w||'').trim();return s?(/^(?:the|this)\s+/i.test(s)?s:'the '+s):'the other Orca'};
-const sourceHostText=()=>{const s=data?.source?.name;return s&&s!=='this Orca'?s+'’s':'the other Orca’s'};
+const whereText=w=>{const s=String(w||'').trim();return s?(/^(?:the|this)\s+/i.test(s)?s:I18.lang==='en'?'the '+s:s):I18.t('ui.theOtherOrca')};
+const sourceHostText=()=>{const s=data?.source?.name;return s&&s!=='this Orca'?(I18.lang==='en'?s+'’s':s):I18.t(I18.lang==='en'?'ui.theOtherOrcaS':'ui.theOtherOrca')};
 let data=null,flows=[],jobs=[],st=null,booted=false;
 const $=s=>document.querySelector(s),root=document.documentElement;
 const map=$('#map'),projInd=$('#proj-ind');
@@ -48,56 +48,58 @@ document.addEventListener('visibilitychange',pressEnd);
 addEventListener('click',()=>{if(!pressIn)return;pressEnd();pressIn=null},true);
 const still=()=>paused||reduced.matches;
 var botMap=null; // the bot map (map3d.js), made by panel-map.js on the first draw
-const kind=['','Question','Handoff','Reply','Prompt'];
+const kind=()=>['',I18.t('event.question'),I18.t('ui.handoff'),I18.t('ui.reply'),I18.t('ui.prompt')];
 const hue=['','gold','blue','mint','gold'];
 
 // ---- What the person did: kept for the whole panel session, by id, never by position. ----
 // project, tab, selected bot, the target row it was opened for, which sections and rows are open,
 // how many rows each list shows, and what a folded section had already shown (for "+N").
-const ui={project:'',tab:'map',workFilter:'open',scopeAllDecisions:false,workTarget:null,selected:null,target:null,setup:false,open:new Map(),shown:new Map(),seen:new Map(),back:null,full:false,actTab:new Map(),actPair:null};
+const ui={findList:false,setBot:null,project:'',tab:'map',workFilter:'open',scopeAllDecisions:false,workTarget:null,selected:null,target:null,setup:false,open:new Map(),shown:new Map(),seen:new Map(),back:null,full:false,actTab:new Map(),actPair:null};
 let nowDrawnKey='';
-const SEC={
- decisions:{title:'Decisions',open:true,first:3,step:3},
- attention:{title:'Needs check',open:true,first:3,step:3},
- blocked:{title:'Blocked',open:true,first:3,step:3},
- replies:{title:'Awaiting reply',open:true,first:3,step:5},
- running:{title:'Running',open:true,first:3,step:5},
- waiting:{title:'Waiting',open:false,first:5,step:5},
- recent:{title:'Recent messages',open:false,first:5,step:5},
- loose:{title:'Questions with no reply',open:false,first:5,step:5},
- closed:{title:'Closed in the last 24 h',open:false,first:5,step:10}
-};
-const DSEC={
- now:{title:'Now',open:true,first:3,step:5},
- decisions:{title:'Decisions',open:true,first:3,step:5},
- attention:{title:'Needs check',open:true,first:3,step:5},
- blocked:{title:'Blocked',open:true,first:3,step:5},
- replies:{title:'Awaiting reply',open:true,first:3,step:5},
- waiting:{title:'Waiting',open:false,first:5,step:5},
- messages:{title:'Recent messages',open:true,first:5,step:5},
- chats:{title:'Chats and workers, last 24 h',open:false,first:8,step:10},
- completed:{title:'Completed',open:false,first:5,step:5},
- stopped:{title:'Stopped',open:false,first:5,step:5}
-};
+const SEC=()=>({
+ decisions:{title:I18.t('ui.decisions'),open:true,first:3,step:3},
+ attention:{title:I18.t('state.attention'),open:true,first:3,step:3},
+ blocked:{title:I18.t('work.list.blocked'),open:true,first:3,step:3},
+ replies:{title:I18.t('state.reply'),open:true,first:3,step:5},
+ running:{title:I18.t('work.sections.running'),open:true,first:3,step:5},
+ waiting:{title:I18.t('work.wait.none'),open:false,first:5,step:5},
+ recent:{title:I18.t('ui.recentMessages'),open:false,first:5,step:5},
+ loose:{title:I18.t('work.sections.loose'),open:false,first:5,step:5},
+ putoff:{title:I18.t('later.title'),open:false,first:20,step:20},
+ closed:{title:I18.t('work.sections.closed'),open:false,first:5,step:10}
+});
+const DSEC=()=>({
+ now:{title:I18.t('work.list.now'),open:true,first:3,step:5},
+ decisions:{title:I18.t('ui.decisions'),open:true,first:3,step:5},
+ attention:{title:I18.t('state.attention'),open:true,first:3,step:5},
+ blocked:{title:I18.t('work.list.blocked'),open:true,first:3,step:5},
+ replies:{title:I18.t('state.reply'),open:true,first:3,step:5},
+ waiting:{title:I18.t('work.wait.none'),open:false,first:5,step:5},
+ messages:{title:I18.t('ui.recentMessages'),open:true,first:5,step:5},
+ chats:{title:I18.t('ui.chatsAndWorkersLast24H'),open:false,first:8,step:10},
+ completed:{title:I18.t('ui.completed'),open:false,first:5,step:5},
+ stopped:{title:I18.status('Stopped'),open:false,first:5,step:5}
+});
 const isOpen=(k,def)=>ui.open.has(k)?ui.open.get(k):def;
 
 // ---- Times ----
 // Day separators in Activity: Today, Yesterday, or the date (active timezone).
 function dayLabel(ms){return formatDayLabel(ms)}
 function dateLabel(ms){return formatDateTime(ms)}
-function span(m){return m<1?'just now':m<60?m+' min':m<1440?Math.round(m/60)+' h':Math.round(m/1440)+' d'}
+function span(m){return m<1?I18.t('time.now'):m<60?I18.t('usage.agoMinLong',{n:m}):m<1440?I18.t('usage.durHours',{n:Math.round(m/60)}):I18.t('usage.timelineDayShort',{n:I18.number(Math.round(m/1440))})}
+function past(t){return t===I18.t('time.now')?t:I18.t('time.ago',{t})}
 function ago(ms,est=false){
  if(!ms)return '';
  const m=Math.max(0,Math.round((Date.now()-ms)/60000)),t=span(m);
- return '<time title="'+safe(dateLabel(ms)+' '+tzLabel(ms)+(est?' (estimated from its start)':''))+'">'+(est?'~':'')+t+(t==='just now'?'':' ago')+'</time>';
+ return '<time title="'+safe(dateLabel(ms)+' '+tzLabel(ms)+(est?' ('+I18.t('ui.estimatedFromItsStart')+')':''))+'">'+(est?'~':'')+past(t)+'</time>';
 }
 // 0.15.5: how long a worker has waited for its command, in plain words, and the state with it.
-const waitedFor=ms=>{const m=Math.max(0,Math.round((Date.now()-ms)/60000));return m<1?'<1 min':span(m)};
+const waitedFor=ms=>{const m=Math.max(0,Math.round((Date.now()-ms)/60000));return m<1?I18.t('ui.1Min'):span(m)};
 const waitWords=ms=>T.held+' · '+waitedFor(ms);
 // The dot of running work: full while something works, a ring when all of it waits.
 const runDot=wait=>wait?'<i class="dot held"></i>':'<i class="dot" style="background:var(--mint)"></i>';
-function lasted(ms){if(!ms)return '';const m=Math.max(0,Math.round((Date.now()-ms)/60000));return '<time title="'+safe('Since '+dateLabel(ms)+' '+tzLabel(ms))+'">'+(m<1?'<1 min':span(m))+'</time>'}
-function until(ms){if(!ms)return '';const m=Math.round((ms-Date.now())/60000);return '<time title="'+safe(dateLabel(ms)+' '+tzLabel(ms))+'">'+(m<=0?'now':'in '+span(m))+'</time>'}
+function lasted(ms){if(!ms)return '';const m=Math.max(0,Math.round((Date.now()-ms)/60000));return '<time title="'+safe(I18.t('ui.sinceT',{t:dateLabel(ms)+' '+tzLabel(ms)}))+'">'+(m<1?I18.t('ui.1Min'):span(m))+'</time>'}
+function until(ms){if(!ms)return '';const m=Math.round((ms-Date.now())/60000);return '<time title="'+safe(dateLabel(ms)+' '+tzLabel(ms))+'">'+(m<=0?I18.t('usage.timelineNow'):I18.t('ui.inT',{t:span(m)}))+'</time>'}
 
 // ---- Names, places, icons ----
 const botMeta=id=>data?.meta&&typeof data.meta==='object'?data.meta[id]||null:null;
@@ -112,12 +114,12 @@ const nameOf=id=>displayName(String(id||''));
 const groupTitle=id=>arranged.bots.get(id)?.title||'';
 function family(id){
  const m=botMeta(id),shared=projectShort('shared');
- if(!m)return 'Bot';
- if(m.group==='shared')return shared+({manager:' · Admin',ops:' · Ops'}[m.role]||'');
- if(m.role==='manager')return 'Coordinator';
- if(m.role==='remote')return st?.byBot?.[id]?.remote?'Runs on '+st.byBot[id].remote.where:m.display;
- if(m.role==='ops')return 'Runs admin tasks';
- return (isSharedBot(id)?shared+' · ':'')+(groupTitle(id)||'Bot');
+ if(!m)return I18.t('work.list.headings.0');
+ if(m.group==='shared')return shared+({manager:' · '+I18.t('ui.admin')+'',ops:' · '+I18.t('ui.ops')+''}[m.role]||'');
+ if(m.role==='manager')return I18.t('ui.coordinator');
+ if(m.role==='remote')return st?.byBot?.[id]?.remote?I18.t('runs.on',{a:st.byBot[id].remote.where}):m.display;
+ if(m.role==='ops')return I18.t('ui.runsAdminTasks');
+ return (isSharedBot(id)?shared+' · ':'')+(groupTitle(id)||I18.t('work.list.headings.0'));
 }
 const ICONS={
  bot:'<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4.5M9.5 4.5h5"/><circle cx="9" cy="14" r="1.2"/><circle cx="15" cy="14" r="1.2"/>',
@@ -153,8 +155,8 @@ const avatar=(id,cls='')=>{const k=pictureKey(id);if(!k)return icon(id);const u=
  return '<img class="bav'+(cls?' '+cls:'')+'" alt=""'+(u?' src="'+u+'"':'')+' decoding="async" draggable="false" data-art="'+k+'" data-glyph="'+safe(id)+'">'};
 // A failed avatar becomes its glyph, wherever it is.
 document.addEventListener('error',e=>{const im=e.target;if(im?.classList?.contains('bav')){const t=document.createElement('template');t.innerHTML=icon(im.dataset.glyph);im.replaceWith(t.content.firstChild)}},true);
-const STATE_WORD={attention:'Needs check',blocked:'Blocked',reply:'Awaiting reply',running:'Running',waiting:'Waiting',scheduled:'Scheduled',idle:'Idle'};
-const stateWord=k=>k==='decision'?ownerText('decisionFor',ownerName()):STATE_WORD[k];
+const STATE_WORD=()=>({attention:I18.t('state.attention'),blocked:I18.t('work.list.blocked'),reply:I18.t('state.reply'),running:I18.t('work.sections.running'),waiting:I18.t('work.wait.none'),scheduled:I18.t('work.sections.scheduled'),idle:I18.t('ui.idle')});
+const stateWord=k=>k==='decision'?ownerText('decisionFor',ownerName()):STATE_WORD()[k];
 
 // ---- Who is working: live data, else workers In progress, plus the bots' own panes. ----
 const panes=new Map();
@@ -168,7 +170,7 @@ function working(){
 // The one place state is computed: after any change to data, jobs, flows or panes.
 function derive(){
  if(!data)return null;
- st=deriveState({...data,workers:jobs,flows,answering:answering()},Date.now(),working());
+ st=deriveState({...data,workers:jobs,flows,answering:answering(),putOff:putOff.active()},Date.now(),working());
  window.botControlState=st;
  return st;
 }
@@ -292,11 +294,11 @@ function question(d){
  const text=d.question||'';
  // Options shown apart only when the question text does not already list them.
  const extra=d.options.filter(q=>!q.options.every(o=>text.includes(o)));
- return (text?'<p class="q">'+rich(text)+'</p>':'<p class="mut">No question text.</p>')+
-  (extra.length?'<div class="opts">'+extra.map(q=>(q.prompt?'<b>'+safe(q.prompt)+'</b>':'')+q.options.map((o,i)=>'<span>– '+safe(o)+(i===q.recommended?' <span class="rec">recommended</span>':'')+'</span>').join('')).join('')+'</div>':'');
+ return (text?'<p class="q">'+rich(text)+'</p>':'<p class="mut">'+I18.t('ui.noQuestionText')+'</p>')+
+  (extra.length?'<div class="opts">'+extra.map(q=>(q.prompt?'<b>'+safe(q.prompt)+'</b>':'')+q.options.map((o,i)=>'<span>– '+safe(o)+(i===q.recommended?' <span class="rec">'+I18.t('ui.recommended')+'</span>':'')+'</span>').join('')).join('')+'</div>':'');
 }
 // A sentence frame with the option in it: the option is set apart by weight, not by quote marks.
-const fillQ=(f,o)=>safe(f).replace('{o}','<span class="qt">'+safe(o)+'</span>');
+const fillQ=(f,o)=>safe(f).replace('{o}',()=>'<span class="qt">'+safe(o)+'</span>');
 // The disclosure chevron: drawn in a 16 px box so it turns about its centre and sits on the icon axis.
 const CHEV='<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg>';
 const resultIcon=s=>s==='Failed'?['✕','fail']:['!','warn'];
@@ -356,9 +358,9 @@ const ab=(act,label,attrs,svg,tip)=>'<button class="ab" data-act="'+act+'" '+att
 const itemBtn=(bot,n,label)=>ab('item',label||fill(T.openItemOf,{a:nameOf(bot),n}),'data-bot="'+safe(bot)+'" data-number="'+n+'"'+(data?.cached?' disabled':''),AB_SVG.item,T.openItemTip);
 // 0.15.4: in the web view only a Home chat this computer's Orca can open (web.js); in Orca every chat.
 const canChat=tok=>!!tok&&(!orca.web||!!orca.web.opensChat?.(tok));
-const chatBtn=bot=>{const tok=canChat(data?.home?.[bot])?data.home[bot]:'',l=fill(T.openChatOf,{a:nameOf(bot)});
+const chatBtn=bot=>{const tok=canChat(data?.home?.[bot])?data.home[bot]:'',l=I18.t('ui.openHomeChat3')+nameOf(bot);
  return ab('chat',l,'data-token="'+safe(tok||'')+'" data-who="'+safe(bot)+'"'+(tok?'':' disabled'),AB_SVG.chat,tok?l:data?.cached?T.chatSaved:fill(T.noChat,{a:nameOf(bot)}))};
-const prBtn=p=>ab('url','Open '+p.ref,'data-url="'+safe(p.url)+'" data-ref="'+safe(p.ref)+'"',AB_SVG.pr,fill(T.openPrTip,{r:p.ref}));
+const prBtn=p=>ab('url',I18.t('ui.openA',{a:p.ref}),'data-url="'+safe(p.url)+'" data-ref="'+safe(p.ref)+'"',AB_SVG.pr,fill(T.openPrTip,{r:p.ref}));
 const acts=list=>{const h=list.filter(Boolean).join('');return h?'<div class="acts">'+h+'</div>':''};
 // A message's own words, clamped to three lines; "More" shows the rest (it appears only when cut).
 const bodyText=(k,t)=>t?'<p class="body-t'+(isOpen('txt:'+k,false)?' full':'')+'" data-txt="'+safe(k)+'">'+rich(t)+'</p><button class="body-m" data-act="txt" data-txt="'+safe(k)+'" hidden>'+(isOpen('txt:'+k,false)?T.less:T.more)+'</button>':'';
@@ -388,7 +390,7 @@ const rawAsk=id=>(data?.asks||[]).find(a=>a.id===id);
 // ---- Sections ----
 // 0.8.8: collapsible details sections (Now, Activity). State persists across bots and reloads via ui.open.
 function foldDetailSec(id,title,n,inner){
- const fk='det:sec:'+id,open=isOpen(fk,true);
+ const fk='det:sec:'+id,open=isOpen(fk,id!=='queue'&&id!=='activity');
  return '<section class="sec fixed fold-sec s-'+id+'" data-sec="det:'+safe(ui.selected)+':'+id+'" data-fold="'+fk+'">'+
   '<h3 class="fx-h"><button type="button" class="fold" data-act="fold" aria-expanded="'+open+'" data-nav>'+
   '<span class="arr" aria-hidden="true">'+CHEV+'</span><span class="st">'+title+'</span>'+(n?'<span class="cnt">'+n+'</span>':'')+
@@ -406,8 +408,8 @@ function section(scope,id,def,rows,opts={}){
  const fresh=!open&&seen?keys.filter(x=>!seen.has(x)).length:0;
  const left=Math.max(0,rows.length-shown);
  const head='<div class="sec-head"><button class="fold" data-act="fold" data-sec="'+k+'" aria-expanded="'+open+'" data-nav><span class="arr" aria-hidden="true">'+CHEV+'</span><span class="st">'+def.title+'</span><span class="cnt">'+total+'</span></button>'+
-  (opts.sub?'<span class="sec-sub">'+opts.sub+'</span>':'')+(fresh?'<span class="new" title="New since you folded it">+'+fresh+'</span>':'')+
-  (open&&left?'<button class="more" data-act="more" data-sec="'+k+'">Show more ('+left+' left)</button>':'')+'</div>';
+  (opts.sub?'<span class="sec-sub">'+opts.sub+'</span>':'')+(fresh?'<span class="new" title="'+I18.t('work.newSince')+'">+'+fresh+'</span>':'')+
+  (open&&left?'<button class="more" data-act="more" data-sec="'+k+'">'+fill(T.showMore,{n:left})+'</button>':'')+'</div>';
  return '<section class="sec s-'+id+'" data-sec="'+k+'">'+head+'<div class="fold-body'+(open?'':' shut')+'"'+(open?'':' inert')+'><div class="fold-inner"><ul class="'+(opts.list||'rows')+'">'+
   rows.slice(0,shown).map(r=>r.html).join('')+'</ul></div></div></section>';
 }
@@ -415,9 +417,9 @@ function section(scope,id,def,rows,opts={}){
 // ---- Work: one row per task (item), what happened in order and where it stands now ----
 // Open is the default: every task not closed, plus running work no task shows. Closed tasks of the
 // last 24 h fold at the bottom.
-const FILTERS=[['open','Open'],['decisions','Decisions'],['attention','Needs check'],['blocked','Blocked'],['running','Running']];
+const FILTERS=['open','decisions','attention','blocked','running'];
 const FILTER_AXIS={decisions:'decision',attention:'attention',blocked:'blocked',running:'running'};
-const STATE_ICON={decision:['◆','dec'],attention:['✕','fail'],blocked:['■','fail'],running:['●','run'],reply:['?','warn'],open:['◐',''],waiting:['○',''],scheduled:['◷',''],planned:['◌',''],done:['✓','ok'],canceled:['–','']};
+const STATE_ICON={decision:['◆','dec'],attention:['✕','fail'],blocked:['■','fail'],running:['●','run'],reply:['?','warn'],open:['◐',''],waiting:['○',''],scheduled:['◷',''],putoff:['◷',''],planned:['◌',''],done:['✓','ok'],canceled:['–','']};
 const TASK_STEP=12;
 let lastCounts=null;
 function clock(ms){
@@ -436,7 +438,7 @@ function storyLine(t,noGist=false){
  if(!steps.length)return data?.cached?'<span class="chain"><span class="skel-line" role="img" aria-label="'+safe(T.loadingEvents)+'"></span></span>':'<span class="chain"><span class="mut">'+T.noEvents+'</span></span>';
  const last=steps.at(-1),g=noGist&&last.kind==='wait'?'':gist(last,t.title),more=t.story.length>STEPS;
  // A subject said once is not repeated by the next step: "Ops started a worker › instructed the worker twice".
- const bare=(x,i)=>i>0&&x.actor&&!['Worker','Orca'].includes(x.actor)&&['created','start','handoff','answer','wait','done','canceled'].includes(x.kind)&&steps[i-1].actor===x.actor;
+ const bare=(x,i)=>i>0&&x.actor&&![I18.t('work.worker'),'Orca'].includes(x.actor)&&['created','start','handoff','answer','wait','done','canceled'].includes(x.kind)&&steps[i-1].actor===x.actor;
  const words=(x,i)=>{const full=phrase(x,nameOf),b=bare(x,i)?phrase(x,nameOf,true):full;
   return b===full?safe(full):'<span class="p" data-full="'+safe(full)+'" data-bare="'+safe(b)+'">'+safe(b)+'</span>'};
  const chain='<span class="early"'+(more?'':' hidden')+'>… › </span>'+steps.slice(0,-1).map((x,i)=>'<span class="step old">'+words(x,i)+'<span class="sep"> › </span></span>').join('')+
@@ -451,20 +453,20 @@ function clockText(ms){return ms?formatDateTime(ms):''}
 const EV_ICON={created:'+',start:'▸',handoff:'→',question:'?',answer:'↩',report:'✓',wait:'○',done:'✓',canceled:'–',Completed:'✓',Failed:'✕',Stopped:'–',Abandoned:'!',Unconfirmed:'!','Handed on':'↻',Resolved:'✓'};
 function expandTask(t){
  let h='';
- if(['blocked','reply','waiting','scheduled'].includes(t.state)&&(t.note||t.wakesAt))h+='<div class="facts"><span><b>'+safe(stateWord(t.state)||t.label)+'</b>'+(t.note?': '+rich(t.note):'')+'</span>'+(t.wakesAt?'<span class="mut">Wakes '+safe(dateLabel(t.wakesAt)+' '+tzLabel(t.wakesAt))+'</span>':'')+'</div>';
+ if(['blocked','reply','waiting','scheduled'].includes(t.state)&&(t.note||t.wakesAt))h+='<div class="facts"><span><b>'+safe(stateWord(t.state)||t.label)+'</b>'+(t.note?': '+rich(t.note):'')+'</span>'+(t.wakesAt?'<span class="mut">'+safe(I18.t('task.wake',{t:dateLabel(t.wakesAt)+' '+tzLabel(t.wakesAt)}))+'</span>':'')+'</div>';
  // The question it waits on, in its own words.
  const q=t.request?.id?rawAsk(t.request.id):null;
  if(q?.body)h+='<div><p class="xh">'+safe(fill(T.askedBy,{a:nameOf(q.a),b:nameOf(q.b)}))+' · '+safe(clockText(q.time))+'</p>'+bodyText('req:'+q.id,q.body)+'</div>';
  if(t.runs.length)h+='<div><p class="xh">'+T.workersHead+'</p>'+t.runs.slice().sort((a,b)=>(b.start||0)-(a.start||0)).map(r=>{
-  const by=r.foreign&&r.owner?'by '+nameOf(r.owner)+' · ':'';
-  const stWord=r.status==='Resolved'?resolvedSummary([r]):r.status==='Handed on'?(r.itemStatus==='done'||r.itemStatus==='canceled'?resolvedSummary([r]):'Handed on'):r.status;
-  const w=by+(r.wait?waitWords(r.wait):r.status==='In progress'?'Running since '+clockText(r.start):stWord+(r.end?' · '+clockText(r.end):'')+(r.estimated?' (estimated)':''));
+  const by=r.foreign&&r.owner?''+I18.t('ui.by')+' '+nameOf(r.owner)+' · ':'';
+  const stWord=r.status==='Resolved'||r.status==='Handed on'&&['done','canceled'].includes(r.itemStatus)?resolvedSummary([r]):I18.status(r.status);
+  const w=by+(r.wait?waitWords(r.wait):r.status==='In progress'?I18.t('ui.runningSinceT',{t:clockText(r.start)}):stWord+(r.end?' · '+clockText(r.end):'')+(r.estimated?' ('+I18.t('ui.estimated')+')':''));
   // The item's own title says nothing here: a worker is named by its report, else its own title.
-  const same=r.title===t.title,name=same?(r.report||'Worker'):r.title;
-  return '<div class="wk" title="'+safe('Worker '+r.id+(r.foreign&&r.owner?' (by '+nameOf(r.owner)+')':'')+(r.report?' · '+r.report:''))+'"><span class="wt">'+safe(name)+'</span><span class="ws '+safe(r.wait?'held':r.status.split(' ')[0])+'">'+safe(w)+'</span>'+(r.report&&!same?'<span class="wsub">'+safe(r.report)+'</span>':'')+'</div>'}).join('')+'</div>';
+  const same=r.title===t.title,name=same?(r.report||I18.t('work.worker')):r.title;
+  return '<div class="wk" title="'+safe(I18.t('ui.worker2')+r.id+(r.foreign&&r.owner?' ('+I18.t('ui.by')+' '+nameOf(r.owner)+')':'')+(r.report?' · '+r.report:''))+'"><span class="wt">'+safe(name)+'</span><span class="ws '+safe(r.wait?'held':r.status.split(' ')[0])+'">'+safe(w)+'</span>'+(r.report&&!same?'<span class="wsub">'+safe(r.report)+'</span>':'')+'</div>'}).join('')+'</div>';
  h+='<div><p class="xh" title="'+safe(T.timelineTip)+'">'+T.timelineHead+'</p><ol class="tl">'+(t.events.length?t.events.slice().reverse().map(e=>{
   const one={kind:e.kind,actor:e.actor||'',to:e.to||'',outcome:e.outcome||'',n:1,text:e.text||'',worker:e.worker||''},g=gist(one,t.title);
-  const tip=dateLabel(e.at)+' '+tzLabel(e.at)+(e.outcome?' · outcome: '+e.outcome:'')+(e.dispatch?' · worker '+e.dispatch:'');
+  const tip=dateLabel(e.at)+' '+tzLabel(e.at)+(e.outcome?' · '+I18.t('ui.outcome')+' '+e.outcome:'')+(e.dispatch?' · '+I18.t('ui.worker')+' '+e.dispatch:'');
   return '<li><div class="trow flat" title="'+safe(tip)+'"><span class="chev evg" aria-hidden="true" data-g="'+safe(EV_ICON[e.kind]||'·')+'"></span><span class="tt">'+clock(e.at)+'</span><span class="tx"><span class="tp">'+safe(phrase(one,nameOf))+'</span>'+(g?'<span class="mut">: '+safe(g)+'</span>':'')+'</span></div></li>'}).join(''):(data?.cached?'<li><span class="skel-line" role="img" aria-label="'+safe(T.loadingEvents)+'"></span></li>':'<li class="mut">'+T.noEvents+'.</li>'))+'</ol></div>';
  h+=acts([itemBtn(t.bot,t.number,fill(T.openItemN,{n:t.number})),...(t.prs||[]).map(prBtn),chatBtn(t.bot)]);
  return '<div class="xb">'+h+'</div>';
@@ -474,7 +476,7 @@ function expandTask(t){
 const pill=t=>'<span class="pill s-'+t.state+'">'+safe(t.label)+'</span>';
 const who=(bot,target,showProj=false)=>{
  const p=data?.meta?projectOfBot(bot):null;
- const tag=isSharedBot(bot)?'<span class="sh-tag" title="Shared bot across projects">'+safe(projectShort('shared'))+'</span>':showProj&&p&&p!=='shared'?'<span class="proj-tag">'+safe(projectShort(p))+'</span>':'';
+ const tag=isSharedBot(bot)?'<span class="sh-tag" title="'+I18.t('ui.sharedBotAcrossProjects')+'">'+safe(projectShort('shared'))+'</span>':showProj&&p&&p!=='shared'?'<span class="proj-tag">'+safe(projectShort(p))+'</span>':'';
  return '<button class="who" data-act="bot" data-bot="'+safe(bot)+'"'+(target?' data-target="'+safe(target)+'"':'')+' data-nav title="'+safe(fill(T.detailsTip,{a:nameOf(bot)}))+'">'+avatar(bot)+'<span>'+safe(nameOf(bot))+'</span></button>'+tag;
 };
 const SVG={ext:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
@@ -519,38 +521,48 @@ function answering(){
 // held; 5 s to undo, then it is sent. Where it stands is one line in the row's foot (ansFoot, 0.10.4), which
 // is always there, so nothing moves. Only the item's own status ends it. An older worker (no 'send') opens the item in
 // Orca with the option copied instead. "Open in Orca" stays as the secondary way.
-const ANSWER_WHY={not_open:'the item no longer waits for you, or asks something else now',no_option:'that option is no longer offered',send_failed:'Orca refused the handoff',
- unknown:'it is not clear whether it went. Check the chat first',closed:'Bot Control stopped before it went',
- unread:'Orca has not answered for this bot yet, so it may be over'};
+const ANSWER_WHY=()=>({not_open:I18.t('ui.theItemNoLongerWaitsForYou'),no_option:I18.t('ui.thatOptionIsNoLongerOffered'),send_failed:I18.t('ui.orcaRefusedTheHandoff'),
+ unknown:I18.t('ui.itIsNotClearWhetherItWent'),closed:I18.t('ui.botControlStoppedBeforeItWent'),
+ unread:I18.t('ui.orcaHasNotAnsweredForThisBot')});
 // 0:42, 3:05, 1 h 5 min: since the phase began. Counted in place every second (tickAnswers).
-const elapsed=ms=>{const x=Math.max(0,Math.floor(ms/1000));return x<3600?Math.floor(x/60)+':'+String(x%60).padStart(2,'0'):Math.floor(x/3600)+' h '+Math.floor(x%3600/60)+' min'};
+const elapsed=ms=>{const x=Math.max(0,Math.floor(ms/1000));return x<3600?Math.floor(x/60)+':'+String(x%60).padStart(2,'0'):I18.t('ui.hHMMin',{h:Math.floor(x/3600),m:Math.floor(x%3600/60)})};
 const undoLeft=p=>Math.max(1,Math.ceil((p.at+ANSWER_UNDO-Date.now())/1000));
 function ansFoot(t,p,openIt){
- const a=nameOf(t.bot),late=pastLate(p),tok=data?.home?.[t.bot]||t.token;
+ const a=nameOf(t.bot),late=pastLate(p),tok=t.chat?.closed?null:t.token;
  const line=(cls,txt,rest='',time=false,tip='')=>'<span class="answered '+cls+'"'+(tip?' title="'+safe(tip)+'"':'')+'><span class="an-t">'+txt+'</span>'+(rest?'<span class="an-w">'+rest+'</span>':'')+(time?'<span class="an-e" data-ans="'+safe(aKey(t))+'">'+elapsed(Date.now()-p.at)+'</span>':'')+'</span>';
- const chat=tok?'<button class="lnk" data-act="chat" data-token="'+safe(tok)+'" data-who="'+safe(t.bot)+'" title="'+safe(fill(T.openChatOf,{a}))+'">'+T.ansOpenChat+' ↗</button>':openIt;
+ const chat=tok?'<button class="lnk" data-act="chat" data-token="'+safe(tok)+'" data-who="'+safe(t.bot)+'" title="'+safe(fill(T.openChatOf,{a}))+'">'+(tok===data.home?.[t.bot]?I18.t('ui.openHomeChat2'):T.ansOpenChat)+' ↗</button>':openIt;
  if(p.phase==='undo')return line('',safe(fill(T.ansUndo,{a,s:'\u0001'})).replace('\u0001','<span data-ans-left="'+safe(aKey(t))+'">'+undoLeft(p)+'</span>'))+'<button class="lnk" data-act="undo">'+T.undo+'</button>';
  if(p.phase==='sending')return line('',safe(fill(T.ansSending,{a})));
  if(p.phase==='sent'){const tip=fill(T.ansSentTip,{o:p.label,a,w:clockText(p.at),n:t.number});
-  return late?line('late',safe(T.ansLate),safe(fill(T.ansLateBy,{a})),true,tip)+chat+(againOn.has(p.id)?'':'<button class="lnk" data-act="again" title="'+safe(fill(T.ansAgainTip,{a,n:t.number}))+'">'+T.ansAgain+'</button>'):line('sent',safe(fill(T.ansSent,{a})),safe(fill(T.ansWait,{n:t.number})),true,tip)+openIt}
- if(p.phase==='failed')return '<span class="answered fail">'+safe(fill(T.sendFailedWhy,{r:p.why||ANSWER_WHY.send_failed}))+'</span>'+(p.unknown?chat:openIt);
+  return late?line('late',safe(fill(T.ansLate,{a})),'',true,tip)+chat+(againOn.has(p.id)?'':'<button class="lnk" data-act="again" title="'+safe(fill(T.ansAgainTip,{a,n:t.number}))+'">'+T.ansAgain+'</button>'):line('sent',safe(fill(T.ansSent,{a,n:t.number})),'',true,tip)+openIt}
+ if(p.phase==='failed')return '<span class="answered fail">'+safe(fill(T.sendFailedWhy,{r:p.why||ANSWER_WHY().send_failed}))+'</span>'+(p.unknown?chat:openIt);
  return '<span class="answered open"><span class="ok" aria-hidden="true">✓</span><span>'+fillQ(p.copied===false?T.pickedRowNoCopy:T.pickedRow,p.label)+'</span></span>'+openIt;
 }
+function choiceTask(q){
+ const t=taskByKey(q.dataset.task);
+ return t?.needsYou&&!t.outside&&!data.cached&&data.bots.includes(t.bot)&&
+  aKey(t)===q.dataset.owner&&askSig(t)===q.dataset.q&&ask(t).text===JSON.parse(q.dataset.prompt)?t:null;
+}
+function offered(t,b){
+ return t&&ask(t).options.find(o=>o.label===JSON.parse(b.dataset.choice));
+}
+const choiceView=()=>JSON.stringify([ui.project,ui.tab,ui.selected,ui.workFilter,ui.scopeAllDecisions]);
 function decisionBlock(t){
  const a=ask(t);
+ const openIt='<button class="lnk" data-act="item" data-number="'+t.number+'" title="'+safe(T.openItemTip)+'"'+(data?.cached?' disabled':'')+'>'+T.openItem+' ↗</button>';
+ if(a.outside)return '<div class="dq" data-task="'+safe(t.key)+'"><p class="q2">'+safe(T.askOutside)+'</p>'+openIt+putOff.bar(t)+waitLine(t)+'</div>';
  if(a.empty)return '<div class="evl">'+storyLine(t)+'</div>';
  const ck='ctx:'+t.key,full=isOpen(ck,false),pick=answers.get(aKey(t)),who=nameOf(t.bot);
  const held=heldPick(pick),late=held&&pastLate(pick);
- let h='<div class="dq" data-task="'+safe(t.key)+'" data-q="'+safe(askSig(t))+'" data-answer="'+safe(pick?.id||'')+'"><p class="q2">'+rich(a.text||T.askNone)+'</p>';
+ let h='<div class="dq" data-view="'+safe(choiceView())+'" data-owner="'+safe(aKey(t))+'" data-prompt="'+safe(JSON.stringify(a.text))+'" data-task="'+safe(t.key)+'" data-q="'+safe(askSig(t))+'" data-phase="'+safe(pick?.phase||'')+'" data-answer="'+safe(pick?.id||'')+'"><p class="q2">'+rich(a.text||T.askNone)+'</p>';
  if(a.context)h+='<p class="ctx'+(full?' full':'')+'" data-act="ctx" title="'+safe(full?T.contextLess:T.contextMore)+'">'+rich(a.context)+'</p>';
  h+='<div class="opts" role="group" aria-label="'+safe(a.text)+'">'+a.options.map((o,i)=>{
   const on=(held||pick?.phase==='opened')&&pick.label===o.label;
   const tip=data?.answer==='send'?fill(T.pickSendTip,{o:o.label,a:who}):fill(T.pickTip,{o:o.label});
-  return '<button class="opt'+(o.recommended?' rec':'')+(on?' on':'')+(on&&held?late?' late':' going':'')+'" data-act="pick" data-i="'+i+'" data-label="'+safe(o.label)+'" aria-pressed="'+!!on+'" title="'+safe(held?T.ansHeldTip:tip)+'"'+(data?.cached||held||!answersReady?' disabled':'')+'>'+
+  return '<button class="opt'+(o.recommended?' rec':'')+(on?' on':'')+(on&&held?late?' late':' going':'')+'" data-act="pick" data-choice="'+safe(JSON.stringify(o.label))+'" data-i="'+i+'" data-label="'+safe(o.label)+'" aria-pressed="'+!!on+'" title="'+safe(held?T.ansHeldTip:tip)+'"'+(data?.cached||held||!answersReady?' disabled':'')+'>'+
    '<span class="nb" aria-hidden="true">'+(on&&held?late?'!':'<i class="spin"></i>':i+1)+'</span><span class="ol">'+safe(o.label)+'</span>'+(o.recommended?'<span class="rt">'+T.recommended+'</span>':'')+'</button>'}).join('')+'</div>';
- const openIt='<button class="lnk" data-act="item" data-number="'+t.number+'" title="'+safe(T.openItemTip)+'"'+(data?.cached?' disabled':'')+'>'+T.openItem+' ↗</button>';
- h+='<div class="dq-foot'+(pick?' has-ans p-'+pick.phase:'')+'">'+(pick?ansFoot(t,pick,openIt):(a.more?'<span>'+safe(fill(T.askMore,{n:a.more}))+'</span>':'')+openIt)+'</div>';
- return h+'</div>';
+ h+='<div '+(orca.web?'data-web-answer="'+safe(I18.t('web.answer'))+'" ':'')+'class="dq-foot'+(pick?' has-ans p-'+pick.phase:'')+'">'+(pick?ansFoot(t,pick,openIt):(a.more?'<span>'+safe(fill(T.askMore,{n:a.more}))+'</span>':'')+openIt+putOff.bar(t))+'</div>';
+ return h+waitLine(t)+'</div>';
 }
 // In a section the state it is named for goes without saying: only a state that differs keeps its tag
 // (Failed inside Needs you, Awaiting reply inside Waiting, Canceled inside Closed).
@@ -584,8 +596,8 @@ function askRow(r,settled=false){
    r.stale?'<span class="tag" title="'+safe(T.staleTip)+'">'+T.stale+'</span>':'')+'</div>';
  const line=r.body?'<div class="evl"><span class="pv">'+safe(r.body.split('\n').find(l=>l.trim())||'')+'</span></div>':'';
  return '<li class="task k-reply ask'+(settled?' settled':'')+(open?' open':'')+'" data-key="'+safe(r.key)+'" data-bot="'+safe(r.bot)+'">'+
-  '<button class="main" data-act="fx" data-fx="'+safe(k)+'" data-nav aria-expanded="'+open+'" aria-label="'+safe((r.title||'Question')+', '+(settled?T.settledTitle:'no reply'))+'">'+
-  '<span class="ic '+(settled?'ok':'warn')+'" aria-hidden="true">'+(settled?'✓':'?')+'</span><span class="ttl">'+safe(r.title||'Question')+'</span>'+
+  '<button class="main" data-act="fx" data-fx="'+safe(k)+'" data-nav aria-expanded="'+open+'" aria-label="'+safe((r.title||I18.t('event.question'))+', '+(settled?T.settledTitle:I18.t('ui.noReply')))+'">'+
+  '<span class="ic '+(settled?'ok':'warn')+'" aria-hidden="true">'+(settled?'✓':'?')+'</span><span class="ttl">'+safe(r.title||I18.t('event.question'))+'</span>'+
   '<span class="tm has-chev'+(r.long&&!settled?' long':'')+'">'+(settled?ago(r.settled.at||r.since):lasted(r.since))+'<span class="chev" aria-hidden="true">'+CHEV+'</span></span></button>'+meta+(open?'':line)+
   (open?'<div class="xbody">'+fxWrap(k,askBody(r))+'</div>':'')+'</li>';
 }
@@ -594,7 +606,7 @@ function runRow(r){
  const title=r.kind==='agent'?r.title:fill(T.workerTitle,{i:r.id});
  const line=r.wait?waitWords(r.wait):r.kind==='agent'?T.agentDetail:r.bot?fill(T.workerLine,{a:r.bot?nameOf(r.bot):''}):T.workerLineNone;
  return '<li class="task k-running loose" data-key="'+safe(r.key)+'" data-bot="'+safe(r.bot||'')+'">'+
-  '<button class="main" data-act="'+(r.bot?'bot':'none')+'" data-target="run:'+safe(r.bot||'')+'" data-nav aria-label="'+safe(title+', '+(r.wait?waitWords(r.wait):'Running'))+'">'+
+  '<button class="main" data-act="'+(r.bot?'bot':'none')+'" data-target="run:'+safe(r.bot||'')+'" data-nav aria-label="'+safe(title+', '+(r.wait?waitWords(r.wait):I18.t('work.sections.running')))+'">'+
   '<span class="ic run" aria-hidden="true"><i class="dot'+(r.wait?' held':'')+'"></i></span><span class="ttl">'+safe(title)+'</span>'+
   '<span class="tm">'+(r.at?lasted(r.at):'')+'</span></button>'+
   '<div class="meta">'+(r.bot?who(r.bot,'run:'+r.bot):'<span>'+T.noBot+'</span>')+'</div>'+
@@ -603,7 +615,7 @@ function runRow(r){
 }
 function workList(s,f){
  const open=s.tasks.filter(t=>!CLOSED.includes(t.status));
- const rows=f==='open'?open.concat(s.runningRows):f==='running'?s.tasks.filter(t=>t.axes.includes('running')).concat(s.runningRows):s.tasks.filter(t=>t.axes.includes(FILTER_AXIS[f]));
+ const rows=f==='open'?open.filter(t=>!t.putOff).concat(s.runningRows):f==='running'?s.tasks.filter(t=>t.axes.includes('running')).concat(s.runningRows):s.tasks.filter(t=>t.axes.includes(FILTER_AXIS[f]));
  return rows.map((r,i)=>({r,i})).sort((a,b)=>a.r.rank-b.r.rank||a.i-b.i).map(x=>x.r);
 }
 const rowHtml=(r,sec,showProj=false)=>r.kind?runRow(r):taskRow(r,sec,showProj);
@@ -628,65 +640,79 @@ function fitChains(){
 const GSEC={needs:{open:true,first:50,step:10},running:{open:true,first:8,step:8},waiting:{open:true,first:6,step:10},
  scheduled:{open:true,first:5,step:10},idle:{open:false,first:8,step:10}};
 // What a section starts with, from its key (scope:id; a Work group is now:g:<filter>:<group>).
-const secDef=k=>{const p=k.split(':'),id=p[p.length-1];return p[0]!=='now'?DSEC[id]:p[1]==='g'?GSEC[id]:SEC[id]};
+const secDef=k=>{const p=k.split(':'),id=p[p.length-1];return p[0]!=='now'?DSEC()[id]:p[1]==='g'?GSEC[id]:SEC()[id]};
 // Rows that changed since the last draw of the same list fade a highlight; new ones slide in.
 let lastSigs=null,lastList='';
 const sigOf=r=>[r.state,r.label,r.lastAt||'',r.running||'',r.note||'',(r.options||[]).length].join('|');
 // 0.8.0: the Running cell says what runs, by kind ("1 worker · 3 chats"), not how many items it
 // touches; it still filters to those items, and its tip gives that count.
 function runParts(s){
- const r=s.runningNow||{workers:0,chats:0},w=workerWords(r.workers,r.held,true),[n,l]=w.main.split(' ');
- return [r.workers&&{n,l,plus:w.plus,text:w.text,say:w.say},r.chats&&(l=>({n:r.chats,l,plus:'',text:r.chats+' '+l,say:r.chats+' '+l}))(r.chats===1?T.runChatOne:T.runChatMany)].filter(Boolean);
+ const r=s.runningNow||{workers:0,chats:0},w=workerWords(r.workers,r.held,true);
+ const n=r.workers-(r.held||0),chat=I18.count('chatLow',r.chats);
+ return [r.workers&&{n,key:'workerLow',plus:w.plus,text:w.text,say:w.say},r.chats&&{n:r.chats,key:'chatLow',plus:'',text:chat,say:chat}].filter(Boolean);
 }
 const runWords=(s,as='text')=>runParts(s).map(p=>p[as]).join(' · ');
+const inSentence=text=>I18.lang==='en'?text.toLowerCase():text;
+// Style the number independently while letting the catalog choose its position.
+function metric(n,label,bump){
+ const value='<span class="n'+(bump?' bump':'')+'">'+(n===null?'–':I18.number(n))+'</span>';
+ return I18.t('work.metric',{n:value,l:'<span class="l">'+safe(label)+'</span>'});
+}
 function runCell(s,f,n,bump){
- const parts=runParts(s),w=runWords(s,'say')||n+' '+T.filters.running;
+ const parts=runParts(s),w=runWords(s,'say')||I18.t('work.metric',{n:I18.number(n),l:T.filters.running});
  const tip=n===1?fill(T.runTipOne,{w}):fill(T.runTip,{w,n});
- const inner=parts.length?parts.map(({n:c,l,plus},i)=>(i?' <span class="l sep" aria-hidden="true">·</span> ':'')+'<span class="n'+(bump?' bump':'')+'">'+c+'</span> <span class="l">'+l+(plus?' <span class="plus">'+plus+'</span>':'')+'</span>').join(''):'<span class="n">'+n+'</span><span class="l">'+T.filters.running+'</span>';
+ const inner=parts.length?parts.map(({n:c,key,plus})=>
+  metric(c,I18.t('work.tally.'+key,{},c),bump)+(plus?' <span class="plus">'+safe(plus)+'</span>':'')
+ ).join(' <span class="l sep" aria-hidden="true">·</span> '):metric(n,T.filters.running,bump);
  return '<button class="sum k-running" data-act="filter" data-filter="running" aria-pressed="'+(f==='running')+'" title="'+safe(tip)+'" aria-label="'+safe(w+', '+tip)+'" data-items="'+n+'" data-nav>'+inner+'</button>';
 }
 holdPresses(nowEl);
 function drawNow(){
- if(held(nowEl,()=>{keep(()=>drawNow());syncBreath()}))return;
+ const retry=()=>{keep(()=>drawNow());syncBreath()};
+ if(held(nowEl,retry))return;
  const s=projectScope(st,ui.project);
  const allDec=!!(ui.scopeAllDecisions&&ui.workFilter==='decisions'&&data?.meta&&(st?.totalDecisions||0)>0);
  nowDrawnKey=ui.project+':'+(allDec?'all':'one')+':'+(ui.workFilter||'open');
  const src=allDec?st:s;
- const c=s.taskCounts;let f=ui.workFilter||'open';if(!FILTERS.some(([k])=>k===f))f=ui.workFilter='open';
+ const c=s.taskCounts;let f=ui.workFilter||'open';if(!FILTERS.some(k=>k===f))f=ui.workFilter='open';
  if(f!=='open'&&!(allDec?st.taskCounts[f]:c[f])){f=ui.workFilter='open';ui.scopeAllDecisions=false}
- const cells=FILTERS.map(([k])=>{const n=allDec&&k==='decisions'?st.taskCounts.decisions:c[k],l=(n===1&&T.filtersOne[k])||T.filters[k],bump=lastCounts&&lastCounts[k]!==n&&!still(),zero=!n&&k!=='open';
-  const tip=k==='open'?fill(T.filterTip.open,{n}):zero?fill(T.filterTip.zero,{l:l.toLowerCase()}):fill(T.filterTip.some,{n,l:l.toLowerCase()});
+ const cells=FILTERS.map(k=>{const n=allDec&&k==='decisions'?st.taskCounts.decisions:c[k],l=I18.t('work.filters.'+k,{},n),bump=lastCounts&&lastCounts[k]!==n&&!still(),zero=!n&&k!=='open';
+  const tip=k==='open'?fill(T.filterTip.open,{n:I18.number(n)}):zero?fill(T.filterTip.zero,{l:inSentence(l)}):fill(T.filterTip.some,{n:I18.number(n),l:inSentence(l)});
   if(k==='running'&&n)return runCell(s,f,n,bump);
-  return '<button class="sum k-'+k+(zero?' zero':'')+'" data-act="filter" data-filter="'+k+'" aria-pressed="'+(f===k)+'" title="'+safe(tip)+'"'+(zero?' disabled':'')+' data-nav><span class="n'+(bump?' bump':'')+'">'+n+'</span><span class="l">'+l+'</span></button>'}).join('');
+  return '<button class="sum k-'+k+(zero?' zero':'')+'" data-act="filter" data-filter="'+k+'" aria-pressed="'+(f===k)+'" title="'+safe(tip)+'"'+(zero?' disabled':'')+' data-nav>'+metric(n,l,bump)+'</button>'}).join('');
  lastCounts={...c};
  const list=workList(src,f);
- let html='<div class="summary" role="toolbar" aria-label="Filter tasks">'+cells+'</div>';
+ let html='<div class="summary" role="toolbar" aria-label="'+I18.t('ui.filterTasks')+'">'+cells+'</div>';
  const others=otherProjects().filter(p=>p.waiting>0),other=others[0]?.id,otherDec=others.reduce((n,p)=>n+p.waiting,0);
  const projName=pageTitle(ui.project),otherName=other?pageTitle(other):'';
  if(allDec){
-  html+='<div class="scope-bar" role="status"><span>Showing all <b>'+st.totalDecisions+'</b> '+(st.totalDecisions===1?'decision':'decisions')+' across projects</span><button type="button" data-act="scope-project">Filter to '+safe(projName)+'</button></div>';
+  html+='<div class="scope-bar" role="status"><span>'+I18.t('scope.all',{n:st.totalDecisions})+'</span><button type="button" data-act="scope-project">'+safe(I18.t('scope.filter',{a:projName}))+'</button></div>';
  }else if(data?.meta&&otherDec>0){
-  html+='<div class="scope-bar" role="status"><span><b>'+otherDec+'</b> '+(otherDec===1?'decision':'decisions')+' waiting in '+safe(others.length>1?others.length+' other projects':otherName)+'</span><span><button type="button" data-act="scope-all-dec">Show all decisions</button> · <button type="button" data-act="switch-project" data-project="'+safe(other)+'">Switch to '+safe(otherName)+'</button></span></div>';
+  html+='<div class="scope-bar" role="status"><span>'+safe(I18.t('scope.other',{n:otherDec,a:others.length>1?I18.t('scope.projects',{n:others.length}):otherName}))+'</span><span><button type="button" data-act="scope-all-dec">'+I18.t('ui.showAllDecisions')+'</button> · <button type="button" data-act="switch-project" data-project="'+safe(other)+'">'+safe(I18.t('scope.switch',{a:otherName}))+'</button></span></div>';
  }
- if(!list.length)html+='<ul class="tasks" aria-label="Tasks"><li class="empty-now">'+(f==='open'?(unreadIn(scopedBotSet())?T.notAllRead:T.nothingOpen)+' <button data-act="tab-map">'+T.seeBots+'</button>':T.nothingHere+' <button data-act="filter" data-filter="open">'+T.showOpen+'</button>')+'</li></ul>';
+ if(!list.length)html+='<ul class="tasks" aria-label="'+I18.t('ui.tasks')+'"><li class="empty-now">'+(f==='open'?(unreadIn(scopedBotSet())?T.notAllRead:T.nothingOpen)+' <button data-act="tab-map">'+T.seeBots+'</button>':T.nothingHere+' <button data-act="filter" data-filter="open">'+T.showOpen+'</button>')+'</li></ul>';
  for(const g of groups(list)){
   const def={...GSEC[g.id],title:T.sections[g.id]};
   const k='now:g:'+f+':'+g.id;
   if(ui.workTarget){const n=g.rows.findIndex(t=>t.key===ui.workTarget);if(n>=0&&n>=(ui.shown.get(k)??def.first))ui.shown.set(k,n+1)}
-  const sub=g.id==='running'?runWords(s):'';
+  const sub=g.id==='running'?runWords(s):g.id==='needs'?safe(longestWait(g.rows)):'';
   html+='<div class="grp g-'+g.id+'">'+section('now','g:'+f+':'+g.id,def,g.rows.map(r=>({key:r.key,html:rowHtml(r,g.id,allDec)})),{list:'tasks',...(sub?{sub}:{})})+'</div>';
+ }
+ if(f==='open'||f==='decisions'){
+  const later=src.tasks.filter(t=>t.putOff).sort((a,b)=>a.putOff-b.putOff);
+  if(later.length)html+=section('now','putoff',{...SEC().putoff},later.map(t=>({key:t.key,html:putOff.row(t,allDec)})),{list:'tasks later'});
  }
  if(f==='open'){
   const closed=s.tasks.filter(t=>CLOSED.includes(t.status)).sort((a,b)=>(b.lastAt||0)-(a.lastAt||0));
-  if(closed.length)html+=section('now','closed',{...SEC.closed,title:T.sections.closed},closed.map(t=>({key:t.key,html:taskRow(t,'closed')})),{list:'ctasks'});
+  if(closed.length)html+=section('now','closed',{...SEC().closed,title:T.sections.closed},closed.map(t=>({key:t.key,html:taskRow(t,'closed')})),{list:'ctasks'});
  }
  // 0.6.1: each question opens to its words, who asked whom, what happened after and the two chats.
  // Questions settled elsewhere leave the count and follow, muted, for 24 h.
  const rows=s.loose.requests.map(r=>({key:r.key,html:askRow(r)})).concat((s.settledAsks||[]).map(r=>({key:r.key,html:askRow(r,true)})));
- if(rows.length)html+=section('now','loose',{...SEC.loose,title:T.sections.loose},rows,{list:'tasks asks',count:s.loose.requests.length,
+ if(rows.length)html+=section('now','loose',{...SEC().loose,title:T.sections.loose},rows,{list:'tasks asks',count:s.loose.requests.length,
   sub:s.settledAsks?.length?s.settledAsks.length+' settled elsewhere':''});
- nowEl.innerHTML=html;
- fitChains();clampContexts();clampBodies();
+ choiceLayout.draw(nowEl,html,retry);
+ dayView.sync();fitChains();clampContexts();clampBodies();
  // Highlight what changed since the last draw of this same list (not on a filter switch or first draw).
  const sigs=new Map(list.map(r=>[r.key,sigOf(r)]));
  if(lastSigs&&lastList===f&&!still()&&!paneHidden()){
@@ -733,12 +759,16 @@ async function openItem(bot,number,copy=''){
 }
 // A press answers the question it was made on (q, label: as drawn on the button), never the one that took its place
 // meanwhile: the item asks something else, waits no more, no longer offers it, or is answered already. Then nothing goes.
-async function pick(t,label,q){
+async function pick(button){
  if(!answersReady)return;
- const opts=t?.needsYou&&askSig(t)===q?ask(t).options:[];
- const o=opts.find(x=>x.label===label)||(labelSig(label)?opts.find(x=>labelSig(x.label)===labelSig(label)):null);
+ const t=choiceTask(button.closest('.dq'));
+ const o=!button.hasAttribute('aria-disabled')&&offered(t,button);
  if(!o){toast(T.ansNotNow);return}
  if(heldPick(answers.get(aKey(t)))){toast(T.ansAlready);return} // one answer per question
+ if(t.unsure){
+  answers.set(aKey(t),shownAnswer({id:newAnswerId(),bot:t.bot,number:t.number,q:askSig(t),label:o.label,phase:'failed',reason:'unread',at:Date.now()}));
+  redrawAnswer();return;
+ }
  if(data?.answer==='send')return send(t,o.label);
  const r=await openItem(t.bot,t.number,o.label);
  if(!r.ok){toast(T.openFailed);return}
@@ -749,7 +779,6 @@ async function pick(t,label,q){
 // the item's bot: one answer per question, from whatever window (createAnswerBook in worker.mjs). Every press has
 // an id. The board reads no reply of the bot: the item's own status ends it.
 const askSig=t=>String(t.question||ask(t).text||'').replace(/\s+/g,' ').trim();
-const labelSig=s=>String(s??'').replace(/\s+/g,' ').trim();
 const newAnswerId=()=>'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 // The choice, for a screen reader: one line that stays on the page (a line redrawn with its row is not read).
 let saidLate=new Set();
@@ -760,10 +789,10 @@ async function send(t,label){
  const k=aKey(t),was=answers.get(k),again=was&&was.phase==='sent'?was.id:undefined;
  const p={id:newAnswerId(),bot:t.bot,number:t.number,q:askSig(t),label,phase:'undo',at:Date.now(),local:true};
  answers.set(k,p);mineIds.add(p.id);sayAnswer(p);redrawAnswer();
- document.querySelector('#now [data-key="'+CSS.escape(t.key)+'"] [data-act=undo],#detail [data-task="'+CSS.escape(t.key)+'"] [data-act=undo]')?.focus({preventScroll:true});
+ document.querySelector('#bot-list [data-task="'+CSS.escape(t.key)+'"] [data-act=undo],#now [data-key="'+CSS.escape(t.key)+'"] [data-act=undo],#detail [data-task="'+CSS.escape(t.key)+'"] [data-act=undo]')?.focus({preventScroll:true});
  const asks=(n,a)=>orca.plugin.request(n,a,{timeoutMs:20000});
  let r=null;
- try{r=await asks('answer',{id:p.id,bot:p.bot,number:p.number,label,q:p.q,...(again?{again}:{})})}
+ try{r=await asks('answer',{id:p.id,bot:p.bot,number:p.number,label,q:p.q,task:t.key,prompt:ask(t).text,...(again?{again}:{})})}
  // No reply: take it back, so what shows as not sent is not sent.
  catch{try{const u=await asks('answerUndo',{id:p.id});r={ok:false,reason:u?.ok?'send_failed':'unknown',answers:u?.answers}}catch{r={ok:false,reason:'unknown'}}}
  if(answers.get(k)===p)p.local=false;
@@ -771,7 +800,7 @@ async function send(t,label){
  if(!r?.ok&&(answers.get(k)===p||!answers.has(k))&&r?.reason!=='undone'){const f=shownAnswer({...p,phase:'failed',at:Date.now(),reason:r?.reason||'send_failed'});answers.set(k,f);sayAnswer(f);redrawAnswer()}
 }
 const mineIds=new Set(),endedIds=new Set();
-const shownAnswer=e=>e.phase!=='failed'?e:{...e,unknown:e.reason==='unknown',why:(ANSWER_WHY[e.reason]||ANSWER_WHY.send_failed)+(e.detail?' ('+String(e.detail).slice(0,80)+')':'')};
+const shownAnswer=e=>e.phase!=='failed'?e:{...e,unknown:e.reason==='unknown',get why(){return (ANSWER_WHY()[e.reason]||ANSWER_WHY().send_failed)+(e.detail?' ('+String(e.detail).slice(0,80)+')':'')}};
 // The worker's list, as every window shows it. rev: an older list that arrives late is not used.
 let answersRev=0;
 function syncAnswers(v,quiet=false){
@@ -820,7 +849,7 @@ function pruneAnswers(){
  let gone=false;
  for(const [k,p] of [...answers]){
   const t=st?.tasks?.find(x=>aKey(x)===k);
-  if(t?.needsYou&&askSig(t)===p.q||t?.unsure||!t&&(st?.byBot?.[p.bot]?.unreadItems||data?.part?.tasks))continue; // one that was not read says nothing
+  if((t?.needsYou||t?.putOff)&&askSig(t)===p.q||t?.unsure||!t&&(st?.byBot?.[p.bot]?.unreadItems||data?.part?.tasks))continue; // one that was not read says nothing
   if(p.phase==='sent')tellOver(p,t?.needsYou?fill(T.ansNewQ,{n:p.number}):fill(T.ansMoved,{n:p.number,s:t?t.label:'closed'}));
   answers.delete(k);if(p.id)endedIds.add(p.id);gone=true;
  }
@@ -851,23 +880,30 @@ async function restoreAnswers(){
 }
 async function openChat(el,token,whose){
  if(!token||el.disabled)return;
- el.disabled=true;const was=el.innerHTML,a=whose?nameOf(whose):'',keepLabel=el.classList.contains('ab')||el.classList.contains('sl')||el.classList.contains('pk-btn')||el.classList.contains('pk-chat');
+ el.disabled=true;const was=el.innerHTML,a=whose?nameOf(whose):'',keepLabel=el.hasAttribute('data-ubopen')||el.closest('#bot-list')||el.classList.contains('ab')||el.classList.contains('sl')||el.classList.contains('pk-btn')||el.classList.contains('pk-chat')||el.classList.contains('branch')||el.classList.contains('chat');
  try{
   const r=await orca.plugin.request('openChat',{token},{timeoutMs:15000});if(!r?.ok)throw Error();
-  const msg=r.where==='browser'?fill(T.askedChat,{a:a||'the bot'}):r.where==='remote'?(a?fill(T.openedChatRemote,{a,w:r.name||'another Orca'}):fill(T.openedRemote,{w:r.name||'another Orca'})):a?fill(T.openedChat,{a}):T.openedHere;
+  const msg=r.where==='browser'?fill(T.askedChat,{a:a||I18.t('ui.theBot')}):r.where==='remote'?(a?fill(T.openedChatRemote,{a,w:remoteName(r)}):fill(T.openedRemote,{w:remoteName(r)})):a?fill(T.openedChat,{a}):T.openedHere;
   toast(msg);if(!keepLabel)el.textContent=r.where==='remote'?msg:T.openedHere;
  }catch{toast(T.chatFailed);if(!keepLabel)el.textContent=T.chatFailed}
  finally{el.disabled=false;if(!keepLabel)setTimeout(()=>{el.innerHTML=was},2500)}
 }
 // 0.8.9, 0.15.7: open a worker in Orca (worker-open.mjs decides how) and say what that did.
+const remoteName=r=>window.BotState.safePlaceName(r?.name,I18.t('ui.anotherOrca'));
 function workerSays(r,id,bot,number){
  const rows=[...st?.active||[],...st?.attention||[],...st?.completed||[],...st?.stopped||[],...st?.resolved||[]],w=id&&rows.find(x=>x.id===id);
- const name=w?String(w.task||w.title||''):'',t=name?'“'+(name.length>48?name.slice(0,47).trimEnd()+'…':name)+'”':'the worker';
- const o=r?.where==='remote'?' on '+(r.name||'another Orca'):'',y=fill((T.workerWhy[r?.why]||T.workerWhy.failed),{t}),v={t,o,y,f:r?.folder||'worker’s'};
- if(!r?.ok)return r?.why?fill(T.workerNone,v):T.workerFailed;
- if(r.kind==='item')return fill(T.workerItem,{...v,a:nameOf(r.bot||bot),n:r.number||number});
- if(r.kind==='terminal')return o?fill(T.openedWorkerRemote,{w:r.name||'another Orca'}):T.openedWorker;
- return fill({chat:T.workerChat,behind:T.workerBehind,folder:T.workerFolder}[r.kind]||T.workerAsked,v);
+ const name=w?String(w.task||w.title||''):'',t=name?'“'+(name.length>48?name.slice(0,47).trimEnd()+'…':name)+'”':'';
+ const o=r?.where==='remote'?I18.t('ui.onA',{a:remoteName(r)}):'';
+ // A missing title or folder changes the entire sentence, including case and articles.
+ const message=key=>I18.t('work.'+key+(t?'':'.unnamed'),{t,o,f:r?.folder});
+ if(!r?.ok||r.kind==='item'){
+  const why=Object.hasOwn(T.workerWhy,r?.why)?r.why:'failed',y=message('workerWhy.'+why);
+  if(!r?.ok)return r?.why?fill(T.workerNone,{y}):T.workerFailed;
+  return fill(T.workerItem,{y,a:nameOf(r.bot||bot),n:r.number||number});
+ }
+ if(r.kind==='terminal')return o?fill(T.openedWorkerRemote,{w:remoteName(r)}):T.openedWorker;
+ if(r.kind==='folder'||r.kind==='behind')return message((r.kind==='folder'?'workerFolder':'workerBehind')+(r.folder?'':'.noFolder'));
+ return message(r.kind==='chat'?'workerChat':'workerAsked');
 }
 async function openWorker(el,dispatchId,bot,number){
  if(el.disabled)return;
@@ -889,12 +925,13 @@ function drow(o){
   '<span class="ttl">'+o.title+'</span><span class="tm'+(o.long?' long':'')+'">'+(o.time||'')+(flat?'':'<span class="chev" aria-hidden="true">'+CHEV+'</span>')+'</span><span class="aux">'+(o.aux||'')+'</span></button>'+
   (ex&&o.body?'<div class="dx">'+fxWrap(k,o.body)+'</div>':'')+'</li>';
 }
-const wkLine=w=>'<'+(w.id?'button type="button" class="wk wk-b" data-act="worker" data-id="'+safe(w.id)+'" data-bot="'+safe(w.bot)+'" data-number="'+(w.number||0)+'"'+(data?.cached?' disabled':''):'div class="wk"')+' title="'+safe(T.openWorkerTip+' · Worker '+(w.id||''))+'"><span class="wt">'+safe(w.title)+'</span><span class="ws '+safe(w.wait?'held':String(w.status||'').split(' ')[0])+'">'+safe(w.wait?waitWords(w.wait):w.status==='In progress'?'Running since '+clockText(w.start):(w.status||'')+(w.at?' · '+clockText(w.at):''))+'</span>'+(w.subject?'<span class="wsub">'+safe(w.subject)+'</span>':'')+(w.id?'</button>':'</div>');
+const wkLine=w=>'<'+(w.id?'button type="button" class="wk wk-b" data-act="worker" data-id="'+safe(w.id)+'" data-bot="'+safe(w.bot)+'" data-number="'+(w.number||0)+'"'+(data?.cached?' disabled':''):'div class="wk"')+' title="'+safe(T.openWorkerTip+' · '+I18.t('work.worker')+' '+(w.id||''))+'"><span class="wt">'+safe(w.title)+'</span><span class="ws '+safe(w.wait||w.quiet?'held':String(w.status||'').split(' ')[0])+'">'+safe(w.wait?waitWords(w.wait):w.quiet?detailChats.quietWords(w):w.status==='In progress'?I18.t('ui.runningSinceT',{t:clockText(w.start)}):I18.status(w.status||'')+(w.at?' · '+clockText(w.at):''))+'</span>'+(w.subject?'<span class="wsub">'+safe(w.subject)+'</span>':'')+(w.id?'</button>':'</div>');
 // "Worker running", "3 workers running", "2 workers running, 1 waiting on a command", "Worker waiting on a command · 15 min".
 function liveWords(ws){
- const n=ws.length,h=ws.filter(w=>w.wait),on=n-h.length;
- if(n===1)return 'Worker '+(h.length?waitWords(h[0].wait).toLowerCase():'running');
- return [on&&on+' worker'+(on>1?'s':'')+' running',h.length&&h.length+(on?'':' workers')+' '+T.held.toLowerCase()].filter(Boolean).join(', ');
+ const n=ws.length,h=ws.filter(w=>w.wait),q=ws.filter(w=>!w.wait&&w.quiet),on=n-h.length-q.length;
+ if(n===1&&q.length)return I18.t('ui.worker3')+detailChats.quietWords(q[0]);
+ if(n===1)return h.length?T.worker+' · '+waitWords(h[0].wait):I18.t('worker.running');
+ return [on&&I18.count('working',on),h.length&&I18.count('held',h.length),q.length&&q.length+' '+detailChats.quietWords(q[0])].filter(Boolean).join(', ');
 }
 // A worker's row opens that worker, as everywhere else; one from an old saved map, with no id, its item.
 const workerGo=(bot,w)=>w.id?{act:'worker',id:w.id,bot,number:w.number,tip:T.openWorkerTip}:itemGo(bot,w.number);
@@ -902,7 +939,8 @@ const workerBtn=(bot,w)=>w.id?ab('worker',T.openWorker,'data-id="'+safe(w.id)+'"
 const itemGo=(bot,n)=>({act:'item',bot,number:n,tip:fill(T.openItemOf,{a:nameOf(bot),n})});
 holdPresses(detail);
 function drawDetail(){
- if(held(detail,()=>{keep(()=>drawDetail());syncBreath()}))return;
+ const retry=()=>{keep(()=>drawDetail());syncBreath()};
+ if(held(detail,retry))return;
  const id=ui.selected;
  if(!id||!data||!data.bots.includes(id)){detail.classList.toggle('empty',!ui.setup);return}
  detail.classList.remove('empty');
@@ -910,73 +948,76 @@ function drawDetail(){
  const ex=key=>isOpen(scope+':'+key,key===target);
  detail.querySelector('.d-ico').innerHTML=avatar(id);detail.querySelector('.d-ico').classList.toggle('has-av',!!pictureKey(id));
  $('#d-title .d-name').textContent=nameOf(id);
- $('#d-title .d-open').title=data.home?.[id]?'Open '+nameOf(id)+"'s chat in Orca":'No open home chat';
+ const tree=prefsNow.botDetails==='chats';
+ $('#d-title .d-open').title=canChat(data.home?.[id])?I18.t('ui.openHomeChat3')+nameOf(id):I18.t('ui.noOpenHomeChat');
  // The bot itself first (active or idle), then its work, as on its cell.
- const subState=b.active?activeSessHtml(b.active,id):b.remote?'<i class="dot" aria-hidden="true"></i>'+safe(lastSeenText(b.remote)):'<i class="dot" aria-hidden="true"></i>'+(b.unread?T.notRead:'Idle');
+ const subState=b.active?I18.t('ui.active2')+activeSessHtml(b.active,id):b.remote?'<i class="dot" aria-hidden="true"></i>'+safe(lastSeenText(b.remote)):'<i class="dot" aria-hidden="true"></i>'+(b.unread?T.notRead:I18.t('ui.idle'));
  const fn=fullBotName(id);
  const fullTag=fn&&fn!==nameOf(id)?'<span class="mut">'+safe(fn)+'</span>':'';
  detail.querySelector('.d-sub').innerHTML='<span>'+safe(family(id))+'</span>'+fullTag+'<span class="d-act'+(b.active?' on':'')+'">'+subState+'</span>'+(b.work?'<span class="st-'+b.state+' d-work">'+safe((WORK_MARK[b.state]||'')+' '+b.work)+'</span>':'');
  const mine=list=>list.filter(r=>r.bot===id);
  const work=s.active.filter(w=>w.bot===id),items=s.inProgress.filter(i=>i.bot===id);
- const nowRows=[];
+ const nowRows=[],chatInfo=detailChats.labels(id);
  // 0.10.4: one worker can be linked to several items; each of them shows it (task.live, from state.js), while the
  // bot's worker count still counts it once.
  const liveOn=new Map(s.tasks.filter(t=>t.bot===id).map(t=>[t.item,t.live]));
  const onItem=new Set(items.flatMap(i=>(liveOn.get(i.key)||[]).map(w=>w.id||w.key)));
  for(const i of items){const ws=liveOn.get(i.key)||[],k=i.key,by=ws.length&&ws.every(w=>w.by)?ws[0].by:null;
   const agent=!ws.length&&s.agentItems?.[id]===k;
-  nowRows.push({key:k,html:drow({key:k,expanded:ex(k),ic:ws.length||agent?runDot(ws.length&&ws.every(w=>w.wait)):'',title:safe(i.title),
-   time:ws.length?lasted(Math.min(...ws.map(w=>w.start||Date.now()))):'',aux:'#'+i.number+' · '+(ws.length?safe(liveWords(ws))+(by?' · by '+safe(nameOf(by)):''):agent?safe(T.agentRunning):'In progress, no worker'),
+  nowRows.push({key:k,html:drow({key:k,expanded:ex(k),ic:ws.length||agent?runDot(ws.length&&ws.every(w=>w.wait||w.quiet)):'',title:safe(i.title),
+   time:ws.length?lasted(Math.min(...ws.map(w=>w.start||Date.now()))):'',aux:'#'+i.number+' · '+(ws.length?safe(liveWords(ws))+(by?' · '+I18.t('ui.by')+' '+safe(nameOf(by)):''):agent?safe(T.agentRunning):I18.t('ui.inProgressNoWorker')),
    bot:id,go:itemGo(id,i.number),body:ws.length?'<div class="xb">'+ws.map(wkLine).join('')+acts([itemBtn(id,i.number,fill(T.openItemN,{n:i.number})),chatBtn(id)])+'</div>':''})})}
- for(const w of work.filter(w=>!onItem.has(w.id||w.key)))nowRows.push({key:w.key,html:drow({key:w.key,expanded:ex(w.key),ic:runDot(w.wait),
-  title:safe(w.title),time:lasted(w.start),aux:'#'+w.number+' · '+safe(w.wait?liveWords([w]):'worker running'),bot:id,body:'<div class="xb">'+wkLine(w)+acts([itemBtn(id,w.number,fill(T.openItemN,{n:w.number})),chatBtn(id)])+'</div>'})});
- const run=s.running.find(r=>r.bot===id);
+ for(const w of work.filter(w=>!onItem.has(w.id||w.key)))nowRows.push({key:w.key,html:drow({key:w.key,expanded:ex(w.key),ic:runDot(w.wait||w.quiet),
+  title:safe(w.title),time:lasted(w.start),aux:'#'+w.number+' · '+safe(w.wait||w.quiet?liveWords([w]):I18.t('ui.workerRunning')),bot:id,body:'<div class="xb">'+wkLine(w)+acts([itemBtn(id,w.number,fill(T.openItemN,{n:w.number})),chatBtn(id)])+'</div>'})});
+ const run=s.running.find(r=>r.bot===id),active=chatsOf(id).find(c=>c.working&&c.token&&!c.inferred);
  // The bot's own chat: shown on the item it works on, else as a row of its own (never both).
- if(run&&!work.length&&!s.agentItems?.[id])nowRows.unshift({key:run.key,html:drow({key:run.key,expanded:false,ic:'<i class="dot" style="background:var(--mint)"></i>',title:'<span class="mut">'+safe(T.agentRunning)+'</span>',aux:'Its own chat is working',go:data.home?.[id]?{act:'chat',token:data.home[id],who:id,tip:fill(T.openChatOf,{a:nameOf(id)})}:null})});
+ if(run&&!work.length&&!s.agentItems?.[id])nowRows.unshift({key:run.key,html:drow({key:run.key,expanded:false,ic:'<i class="dot" style="background:var(--mint)"></i>',title:'<span class="mut">'+safe(T.agentRunning)+'</span>',aux:I18.t('ui.itsOwnChatIsWorking'),go:active&&canChat(active.token)?{act:'chat',token:active.token,who:id,tip:fill(T.openChatOf,{a:nameOf(id)})}:null})});
  else if(run)nowRows.forEach(r=>r.alias=run.key);
- const d=mine(s.decisions).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'▸',icCls:'',title:safe(x.title),time:ago(x.at),aux:'#'+x.number+(x.answer?' · '+safe(T.answerLabel[x.answer]):x.chat&&!x.chat.home&&x.chat.name?' · '+safe(x.chat.name):''),
+ const d=mine(s.decisions).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'▸',icCls:'',title:safe(x.title),time:ago(x.at),aux:'#'+x.number+(x.answer?' · '+safe(T.answerLabel[x.answer]):x.chat&&!x.chat.home&&x.chat.name?' · '+safe([x.chat.name,chatInfo.labels.get(x.token)].filter(Boolean).join(' · ')):''),
   body:(t=>t?decisionBlock(t):question(x))(s.tasks.find(t=>t.bot===x.bot&&t.number===x.number&&t.needsYou))})}));
+ const lt=mine(s.putOff).map(x=>drow({key:x.key,expanded:ex(x.key),ic:'◷',title:safe(x.title),time:until(x.until),aux:'#'+x.number+' · '+I18.t('later.title'),bot:id,
+  body:'<div class="xb"><p>'+safe(putOff.says(x.until))+'</p>'+acts([putOff.button(id,x.number),itemBtn(id,x.number,fill(T.openItemN,{n:x.number}))])+'</div>'}));
  const a=mine(s.attention).map(w=>{const [ic,c]=resultIcon(w.status);return {key:w.key,html:drow({key:w.key,expanded:ex(w.key),ic,icCls:c,title:safe(w.title),time:ago(w.at,w.estimated),
-  aux:'<span class="res '+w.status+'">'+w.status+'</span> · #'+w.number+(w.estimated?' · time estimated':''),bot:id,
-  body:'<div class="xb"><div class="facts">'+(w.subject?'<span>'+safe(w.subject)+'</span>':'')+'<span class="mut">Started '+safe(dateLabel(w.start)+(w.estimated?' · no end time from Orca, shown by its start':' · ended '+dateLabel(w.at))+' '+tzLabel(w.estimated?w.start:w.at))+'</span></div>'+
+  aux:'<span class="res '+safe(w.status)+'">'+safe(I18.status(w.status))+'</span> · #'+w.number+(w.estimated?' · '+I18.t('ui.timeEstimated')+'':''),bot:id,
+  body:'<div class="xb"><div class="facts">'+(w.subject?'<span>'+safe(w.subject)+'</span>':'')+'<span class="mut">'+safe(I18.t('task.start',{t:dateLabel(w.start)})+(w.estimated?' · '+I18.t('ui.noEndTimeFromOrcaShownBy')+'':' · '+I18.t('ui.ended')+' '+dateLabel(w.at))+' '+tzLabel(w.estimated?w.start:w.at))+'</span></div>'+
    acts([workerBtn(id,w),itemBtn(id,w.number,fill(T.openItemN,{n:w.number})),chatBtn(id)])+'<span class="idm">'+safe(w.id||'')+'</span></div>'})}});
  const noteBody=(x,more='')=>'<div class="xb"><p class="body-t full">'+rich(x.note||'')+'</p>'+more+acts([itemBtn(id,x.number,fill(T.openItemN,{n:x.number})),chatBtn(id)])+'</div>';
  const bl=mine(s.blocked).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'■',icCls:'fail',title:safe(x.title),time:lasted(x.since),aux:'#'+x.number+' · '+safe(x.note),bot:id,
   go:itemGo(id,x.number),body:x.note?noteBody(x):''})}));
- const rp=mine(s.replies).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'?',icCls:'warn',title:safe(x.title||'Request'),time:lasted(x.since),long:x.long,
-  aux:'→ '+(x.peer?safe(nameOf(x.peer)):'unknown')+(x.observed?(x.stale?' · stale, no reply':' · no reply'):' · #'+x.number),bot:id,
+ const rp=mine(s.replies).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'?',icCls:'warn',title:safe(x.title||I18.t('ui.request')),time:lasted(x.since),long:x.long,
+  aux:'→ '+(x.peer?safe(nameOf(x.peer)):I18.t('ui.unknown'))+(x.observed?(x.stale?' · '+I18.t('ui.staleNoReply')+'':' · '+I18.t('ui.noReply')+''):' · #'+x.number),bot:id,
   // 0.6.1: the question's own words and what happened after, never "Request msg_… · asked …".
   body:x.observed?askBody(x):(q=>q?askBody({...x,bot:q.a,peer:q.b,since:q.time,body:q.body,after:q.after,settled:q.settled}).replace('<div class="xb">','<div class="xb">'+(x.note?'<p class="facts">'+rich(x.note)+'</p>':'')):x.note?noteBody(x):'')(rawAsk(x.request))})}));
  const wt=mine(s.waiting).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'○',title:safe(x.title),time:lasted(x.since),long:x.long,aux:'#'+x.number+(x.note?' · '+safe(x.note):''),bot:id,go:itemGo(id,x.number),body:x.note?noteBody(x):''})}))
-  .concat(mine(s.scheduled).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'◷',title:safe(x.title),time:until(x.wakesAt),aux:'#'+x.number+' · wakes '+clockText(x.wakesAt),bot:id,go:itemGo(id,x.number),body:x.note?noteBody(x):''})})));
+  .concat(mine(s.scheduled).map(x=>({key:x.key,html:drow({key:x.key,expanded:ex(x.key),ic:'◷',title:safe(x.title),time:until(x.wakesAt),aux:'#'+x.number+' · '+I18.t('ui.wakes')+' '+clockText(x.wakesAt),bot:id,go:itemGo(id,x.number),body:x.note?noteBody(x):''})})));
  // 0.6.1: the same chats and workers as the cell's marks (working now or changed in the last 24 h;
  // closed and older chats left out), each a row that opens it (no fold: nothing more to show).
  const cw=livePips(id).chats.map(c=>({key:'c:'+(c.token||c.title),at:c.working?Date.now():c.at,html:drow({key:'c:'+(c.token||c.title),ic:c.working?'<i class="dot" style="background:var(--mint)"></i>':c.home?'⌂':'□',
-  title:safe(c.home?'Home chat':c.title),time:c.working?'':ago(c.at),aux:c.working?'Chat · working now':'Chat',bot:id,go:c.token?{act:'chat',token:c.token,who:id,tip:fill(T.openChatOf,{a:nameOf(id)})}:null})}))
-  .concat(workersOf(id).map(w=>({key:'cw:'+w.key,wkey:w.key,at:w.k==='run'?w.start:w.at,html:drow({key:'cw:'+w.key,ic:w.k==='run'?runDot(w.wait):w.k==='fail'?'✕':'✓',icCls:w.k==='fail'?'fail':'',
-  title:safe(w.title),time:w.k==='run'?lasted(w.start):ago(w.at,w.estimated),aux:'Worker · '+(w.wait?safe(waitWords(w.wait).toLowerCase()):w.k==='run'?'running':w.status)+' · #'+w.number,bot:id,go:workerGo(id,w)})})));
+  title:safe(c.home?I18.t('work.homeChat'):c.title),time:c.working?'':ago(c.at),aux:(chatInfo.labels.get(c.token)||I18.t('ui.chat'))+(c.working?' · '+I18.t('ui.workingNow')+'':''),bot:id,go:c.token?{act:'chat',token:c.token,who:id,tip:fill(T.openChatOf,{a:nameOf(id)})}:null})}))
+  .concat(workersOf(id).map(w=>({key:'cw:'+w.key,wkey:w.key,at:w.k==='run'?w.start:w.at,html:drow({key:'cw:'+w.key,ic:w.k==='run'?runDot(w.wait||w.quiet):w.k==='fail'?'✕':'✓',icCls:w.k==='fail'?'fail':'',
+  title:safe(w.title),time:w.k==='run'?lasted(w.start):ago(w.at,w.estimated),aux:I18.t('ui.worker3')+(w.wait?safe(inSentence(waitWords(w.wait))):w.quiet?detailChats.quietWords(w):w.k==='run'?T.sections.running:I18.status(w.status))+' · #'+w.number,bot:id,go:workerGo(id,w)})})));
  const pairPeer=ui.actPair&&ui.actPair.bot===id?ui.actPair.peer:null;
  const msgs=flows.filter(f=>(f.a===id||f.b===id)&&(!pairPeer||f.a===pairPeer||f.b===pairPeer)).map(f=>{const k='m:'+f.id;
   if(f.kind===4&&f.a==='ME'){
    const botLabel=nameOf(f.b),promptTitle=ownerText('asked',ownerName(),botLabel)+': '+(f.title||'');
    const body=f.body?'<div class="xb"><div>'+bodyText('m:'+f.id,f.body)+'</div><div class="facts"><span class="mut">'+safe(ownerText('arrow',ownerName(),botLabel))+' · '+safe(dateLabel(f.time)+' '+tzLabel(f.time))+'</span></div>'+acts([chatBtn(f.b)])+'</div>':'';
    return {key:k,at:f.time,html:drow({key:k,expanded:ex(k),ic:'<i class="dot" style="background:var(--'+hue[f.kind]+')"></i>',title:safe(promptTitle),time:ago(f.time),
-    aux:'Prompt · '+safe(ownerText('from',ownerName())),bot:id,
-    go:data.home?.[f.b]?{act:'chat',token:data.home[f.b],who:f.b,tip:fill(T.openChatOf,{a:botLabel})}:null,body})};
+    aux:I18.t('ui.prompt2')+safe(ownerText('from',ownerName())),bot:id,
+    go:canChat(data.home?.[f.b])?{act:'chat',token:data.home[f.b],who:f.b,tip:I18.t('ui.openHomeChat3')+botLabel}:null,body})};
   }
   const replies=flows.filter(r=>r.kind===3&&r.re===f.id);
   return {key:k,at:f.time,html:drow({key:k,expanded:ex(k),ic:'<i class="dot" style="background:var(--'+hue[f.kind]+')"></i>',title:safe(f.title),time:ago(f.time),
-   aux:kind[f.kind]+' · '+safe(f.a===id?'→ '+nameOf(f.b):'← '+nameOf(f.a))+(f.waiting?' · waiting for a reply':f.kind===3?'':f.answered?' · replied':' · no reply yet')+(f.inferred?' · inferred recipient':''),bot:id,
+   aux:kind()[f.kind]+' · '+safe(f.a===id?'→ '+nameOf(f.b):'← '+nameOf(f.a))+(f.waiting?' · '+I18.t('ui.waitingForAReply')+'':f.kind===3?'':f.answered?' · '+I18.t('ui.replied')+'':' · '+I18.t('ui.noReplyYet')+'')+(f.inferred?' · '+I18.t('ui.inferredRecipient')+'':''),bot:id,
    go:{act:'bot',bot:f.a===id?f.b:f.a,tip:fill(T.detailsTip,{a:nameOf(f.a===id?f.b:f.a)})},
    // 0.6.1: the message's words and its replies' words (the title is already the row).
    body:f.body||replies.length?'<div class="xb">'+(f.body?'<div>'+bodyText('m:'+f.id,f.body)+'</div>':'')+
-    (replies.length?'<div class="facts">'+replies.map(r=>'<span>↳ '+safe(nameOf(r.a))+' replied · '+safe(clockText(r.time))+(r.body?'<br><span class="mut">'+safe(r.body.slice(0,300))+'</span>':'')+'</span>').join('')+'</div>':'')+
+    (replies.length?'<div class="facts">'+replies.map(r=>'<span>↳ '+safe(nameOf(r.a))+' '+I18.t('ui.replied')+' · '+safe(clockText(r.time))+(r.body?'<br><span class="mut">'+safe(r.body.slice(0,300))+'</span>':'')+'</span>').join('')+'</div>':'')+
     '<div class="facts"><span class="mut">'+safe(nameOf(f.a))+' → '+safe(nameOf(f.b))+' · '+safe(dateLabel(f.time)+' '+tzLabel(f.time))+'</span></div>'+acts([chatBtn(f.a===id?f.b:f.a),chatBtn(id)])+'</div>':''})}});
  const done=mine(s.completed).map(w=>({key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:'✓',title:safe(w.title),time:ago(w.at,w.estimated),aux:'#'+w.number+(w.subject?' · '+safe(w.subject):''),bot:id,go:workerGo(id,w)})}));
- const stop=mine(s.stopped).map(w=>({key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:'–',title:safe(w.title),time:ago(w.at,w.estimated),aux:'Stopped · #'+w.number+' · not counted as a failure',bot:id,go:workerGo(id,w)})}));
+ const stop=mine(s.stopped).map(w=>({key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:'–',title:safe(w.title),time:ago(w.at,w.estimated),aux:I18.t('ui.stopped')+w.number+' · '+I18.t('ui.notCountedAsAFailure')+'',bot:id,go:workerGo(id,w)})}));
  const res=mine(s.resolved||[]).map(w=>{const sum=resolvedSummary([w]),rep=w.report||w.subject||'';return {key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:w.status==='Handed on'?'↻':'✓',title:safe(w.title),time:ago(w.at,w.estimated),
   aux:safe(sum)+(rep?' · '+safe(rep):''),bot:id,go:itemGo(id,w.number),
-  body:'<div class="xb"><div class="facts">'+(rep?'<span>'+safe(rep)+'</span>':'')+'<span class="mut">'+safe(sum)+' · Started '+safe(dateLabel(w.start)+(w.estimated?' · no end time from Orca, shown by its start':' · ended '+dateLabel(w.at))+' '+tzLabel(w.estimated?w.start:w.at))+'</span></div>'+
+  body:'<div class="xb"><div class="facts">'+(rep?'<span>'+safe(rep)+'</span>':'')+'<span class="mut">'+safe(sum)+' · '+I18.t('ui.started')+' '+safe(dateLabel(w.start)+(w.estimated?' · '+I18.t('ui.noEndTimeFromOrcaShownBy')+'':' · '+I18.t('ui.ended')+' '+dateLabel(w.at))+' '+tzLabel(w.estimated?w.start:w.at))+'</span></div>'+
    acts([workerBtn(id,w),itemBtn(id,w.number,fill(T.openItemN,{n:w.number})),chatBtn(id)])+'<span class="idm">'+safe(w.id||'')+'</span></div>'})}});
  // 0.6.2: the sections in the order a look needs them, each its own form:
  //   Needs attention  only when something is actionable; what waits for the owner apart from what waits
@@ -987,21 +1028,20 @@ function drawDetail(){
  //                    each event once, Show more
  let html='';
  const tagged=(t,c)=>'<span class="tag-k '+c+'">'+t+'</span> ';
- const ownerRows=d.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged('Decision','k-decision'))}));
- const botRows=rp.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged('No reply','k-reply')).replace(' · stale, no reply</span>',' · stale</span>').replace(' · no reply</span>','</span>')}))
-  .concat(a.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged('Check','k-attention'))})))
-  .concat(bl.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged('Blocked','k-blocked'))})));
- if(ownerRows.length||botRows.length){
-  html+=foldDetailSec('attention','Needs attention',ownerRows.length+botRows.length,
-   (ownerRows.length&&botRows.length?'<p class="sub-h">'+safe(ownerText('waitingFor',ownerName()))+'</p>':'')+(ownerRows.length?'<ul class="drows mine">'+ownerRows.map(r=>r.html).join('')+'</ul>':'')+
-   (botRows.length?(ownerRows.length?'<p class="sub-h">'+(rp.length&&!a.length&&!bl.length?'Waiting on another bot':rp.length?'Waiting on another bot, failed or blocked':'Failed or blocked')+'</p>':'')+'<ul class="drows">'+botRows.map(r=>r.html).join('')+'</ul>':''));
- }
- html+=foldDetailSec('now','Now',nowRows.length,nowRows.length?'<ul class="drows">'+nowRows.map(r=>r.html).join('')+'</ul>':'<p class="empty-l">'+(b.unreadItems?T.notReadLine:'Nothing in progress')+'</p>');
+ const ownerRows=d.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('ui.decision'),'k-decision'))}));
+ const botRows=rp.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('ui.noReply2'),'k-reply'))}))
+  .concat(a.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('ui.check'),'k-attention'))})))
+  .concat(bl.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('work.list.blocked'),'k-blocked'))})));
+ if(ownerRows.length)html+=foldDetailSec('attention',I18.t('work.sections.needs'),ownerRows.length,'<ul class="drows mine">'+ownerRows.map(r=>r.html).join('')+'</ul>');
+ if(lt.length)html+=foldDetailSec('putoff',I18.t('later.title'),lt.length,'<ul class="drows">'+lt.join('')+'</ul>');
+ if(tree)html+=detailChats.section(id,b,chatInfo);
+ if(botRows.length)html+=foldDetailSec('checks',I18.t('ui.needsAttention'),botRows.length,'<ul class="drows">'+botRows.map(r=>r.html).join('')+'</ul>');
+ html+=foldDetailSec('now',I18.t('work.list.now'),nowRows.length,nowRows.length?'<ul class="drows">'+nowRows.map(r=>r.html).join('')+'</ul>':'<p class="empty-l">'+(b.unreadItems?T.notReadLine:I18.t('ui.nothingInProgress'))+'</p>');
  if(wt.length){
   const k=scope+':queue',ti=wt.findIndex(r=>r.key===target);
   const shown=Math.max(ui.shown.get(k)??3,ti+1),left=wt.length-shown;
-  html+=foldDetailSec('queue','Queue',wt.length,'<ul class="drows q">'+wt.slice(0,shown).map(r=>r.html).join('')+'</ul>'+
-   (left>0?'<button class="more inline" data-act="qmore" data-sec="'+safe(k)+'">Show '+left+' more</button>':''));
+  html+=foldDetailSec('queue',I18.t('ui.queue'),wt.length,'<ul class="drows q">'+wt.slice(0,shown).map(r=>r.html).join('')+'</ul>'+
+   (left>0?'<button class="more inline" data-act="qmore" data-sec="'+safe(k)+'">'+I18.t('show.extra',{n:left})+'</button>':''));
  }
  // Activity: messages, chats and workers (sessions), completed and stopped work, newest first, each
  // event once (a worker that is also a completed row shows once, as completed).
@@ -1014,22 +1054,24 @@ function drawDetail(){
  for(const r of stop)ev.push({t:'done',at:r.at,key:r.key,html:r.html});
  for(const r of res)ev.push({t:'done',at:r.at,key:r.key,html:r.html});
  const seenK=new Set(),evs=ev.filter(e=>!seenK.has(e.key)&&seenK.add(e.key)).sort((x,y)=>(y.at||0)-(x.at||0));
- const TABS=[['all','All'],['msg','Messages'],['ses','Sessions'],['done','Completed']];
+ const TABS=[['all',I18.t('ui.all')],['msg',I18.t('ui.messages')],['ses',I18.t('ui.sessions')],['done',I18.t('ui.completed')]];
  const pick=evs.filter(e=>tab==='all'||e.t===tab),ak=scope+':act:'+tab+(pairPeer?':p:'+pairPeer:''),shownA=ui.shown.get(ak)??8;
  let day='',list='';
  for(const e of pick.slice(0,shownA)){const dl=e.at?dayLabel(e.at):'';if(dl!==day){day=dl;list+='<li class="day" aria-hidden="true">'+safe(dl)+'</li>'}list+=e.html}
  const pairLabel=pairPeer==='ME'?ownerText('arrow',ownerName(),nameOf(id)):nameOf(id)+' ↔ '+nameOf(pairPeer);
- const pairBar=pairPeer?'<div class="pair-bar"><span>Filtered to <b>'+safe(pairLabel)+'</b></span><button type="button" data-act="clear-pair">Show all</button></div>':'';
- const emptyMsg=tab==='msg'?(pairPeer==='ME'?(data?.promptsOff?'Turned off in settings':data?.promptsAvailable===false?safe(ownerText('promptsMissing',ownerName(),sourceHostText())):safe(ownerText('noPrompts',ownerName()))):pairPeer?'No messages with '+safe(nameOf(pairPeer))+' in the last 24 hours':'No messages in the last 24 hours'):'Nothing yet';
- html+=foldDetailSec('activity','Activity',evs.length,
+ const pairBar=pairPeer?'<div class="pair-bar"><span>'+I18.t('ui.filteredTo')+' <b>'+safe(pairLabel)+'</b></span><button type="button" data-act="clear-pair">'+I18.t('work.contextMore')+'</button></div>':'';
+ const emptyMsg=tab==='msg'?(pairPeer==='ME'?(data?.promptsOff?I18.t('ui.turnedOffInSettings'):data?.promptsAvailable===false?safe(ownerText('promptsMissing',ownerName(),sourceHostText())):safe(ownerText('noPrompts',ownerName()))):pairPeer?I18.t('ui.noMessagesWithAInTheLast',{a:safe(nameOf(pairPeer))}):I18.t('ui.noMessagesInTheLast24Hours')):I18.t('ui.nothingYet');
+ html+=foldDetailSec('activity',I18.t('ui.activity'),evs.length,
   '<div class="atabs" role="tablist">'+TABS.map(([k,l])=>{const n=k==='all'?evs.length:evs.filter(e=>e.t===k).length;return '<button role="tab" data-act="atab" data-tab="'+k+'" aria-selected="'+(k===tab)+'"'+(n?'':' disabled')+'>'+l+' <span class="cnt">'+n+'</span></button>'}).join('')+'</div>'+pairBar+(data?.meta?.[id]?.noPrompts&&!data.promptsOff?'<p class="empty-l">'+T.noPromptsHere+'</p>':'')+
   (pick.length?'<ul class="drows tline">'+list+'</ul>':'<p class="empty-l">'+emptyMsg+'</p>')+
-  (pick.length>shownA?'<button class="more inline" data-act="amore" data-sec="'+safe(ak)+'">Show '+Math.min(8,pick.length-shownA)+' more <span class="mut">of '+(pick.length-shownA)+'</span></button>':''));
- dBody.innerHTML=html;clampContexts();clampBodies();
+  (pick.length>shownA?'<button class="more inline" data-act="amore" data-sec="'+safe(ak)+'">'+I18.t('show.of',{n:Math.min(8,pick.length-shownA),m:pick.length-shownA})+'</button>':''));
+ dBody.style.removeProperty('max-height');
+ choiceLayout.draw(dBody,html,retry);clampContexts();clampBodies();
  // Open chat: the bot's home chat.
  const token=canChat(data.home?.[id])?data.home[id]:'',open=detail.querySelector('.d-head .chat');
- open.disabled=!token;open.textContent=token?'Open chat ↗':b.remote?'Runs on '+b.remote.where:data.cached?'Updating…':'Chat unavailable';
- open.title=token?'Open '+nameOf(id)+"'s home chat in Orca":b.remote?'Runs on '+whereText(b.remote.where):data.cached?'Saved map: the chat opens after the update':'No open home chat';
+ open.hidden=tree&&(!token||!!data.chats?.[id]?.some(c=>c[2]&&c[0]===token));
+ open.disabled=!token;open.textContent=token?I18.t('ui.openHomeChat'):b.remote?I18.t('runs.on',{a:b.remote.where}):data.cached?I18.t('ui.updating'):I18.t('ui.chatUnavailable');
+ open.title=token?I18.t('chat.of',{a:nameOf(id)}):b.remote?I18.t('runs.on',{a:whereText(b.remote.where)}):data.cached?T.chatSaved:I18.t('ui.noOpenHomeChat');
  open.dataset.token=token||'';
 }
 
@@ -1048,7 +1090,8 @@ function openDetail(id,target=null,opener=null,opts=null){
   // Open the section holding the target, and the row itself.
   ui.open.set('det:'+id+':'+target,true);
   if(target==='attention'||target.startsWith('d:')||target.startsWith('r:')||target.startsWith('w:'))ui.open.set('det:sec:attention',true);
-  if(target==='now'||target.startsWith('run:'))ui.open.set('det:sec:now',true);
+  if(target==='attention'||target.startsWith('r:')||target.startsWith('w:')||target.startsWith('i:'))ui.open.set('det:sec:checks',true);
+  if(target==='now'||target.startsWith('run:')||target.startsWith('i:')||target.startsWith('w:'))ui.open.set('det:sec:now',true);
   if(target==='queue'||target.startsWith('i:'))ui.open.set('det:sec:queue',true);
   if(target==='activity'||target.startsWith('m:'))ui.open.set('det:sec:activity',true);
  }
@@ -1065,7 +1108,7 @@ function openDetail(id,target=null,opener=null,opts=null){
  else{if(beside()||!detailAnim)syncBleed();if(!same||target)animateDetail('enter')} // the column was open already: the map makes room for this bot now
  dBody.scrollTop=0;
  if(target){
-  const secMap={attention:'.s-attention',now:'.s-now',queue:'.s-queue',activity:'.s-activity'};
+  const secMap={attention:'.s-attention,.s-checks',now:'.s-now',queue:'.s-queue',activity:'.s-activity'};
   const row=dBody.querySelector('[data-key="'+CSS.escape(target)+'"]')||(target.startsWith('run:')?dBody.querySelector('.s-now'):secMap[target]?dBody.querySelector(secMap[target]):null);
   if(row){row.scrollIntoView({block:'nearest'});if(!still()){row.classList.add('arrive');setTimeout(()=>row.classList.remove('arrive'),900)}}
  }
@@ -1076,9 +1119,10 @@ function animateDetail(cls){
  detail.classList.remove('enter','leave');void detail.offsetWidth;detail.classList.add(cls);
  setTimeout(()=>detail.classList.remove(cls),cls==='enter'?200:150);
 }
-function closeDetail(){
+function closeDetail(restore=true){
  if(!asideOn()||detailClosing)return;
  const back=ui.back,setup=ui.setup;
+ if(setup&&restore&&customView.returnToBot())return;
  if(!setup)mapReturn();setupLeaving=setup; // the settings are still there while they slide away, but nobody reads them
  const finish=()=>{
   setupLeaving=false;
@@ -1111,8 +1155,7 @@ detail.querySelector('.x').onclick=()=>closeDetail();
 // ---- One click handler for the lists ----
 function toggleSection(sec){
  const fk=sec.dataset.fold,k=fk||sec.dataset.sec;
- const def=fk?{open:true}:secDef(k);
- const open=!isOpen(k,def.open);
+ const open=fk?sec.querySelector('.fold').getAttribute('aria-expanded')!=='true':!isOpen(k,secDef(k).open);
  ui.open.set(k,open);
  if(!open&&!fk)ui.shown.delete(k);
  // Change the existing section so its height and arrow animate; a redraw only adds "+N" and more.
@@ -1133,6 +1176,8 @@ document.addEventListener('click',async e=>{
  if(!e.target.closest?.('button,a,.xbody,.dq,[data-act]')){const row=e.target.closest?.('li.task');const m=row?.querySelector(':scope>.main');if(m){m.click();return}}
  const el=e.target.closest?.('[data-act]');if(!el)return;
  const act=el.dataset.act,li=el.closest('[data-key]'),key=li?.dataset.key,bot=li?.dataset.bot;
+ if(!detailChats.current(el)){toast(I18.t('ui.noLongerAvailable'));return}
+ if(act==='branch')return detailChats.toggle(el);
  if(act==='fold')return toggleSection(el.closest('.sec'));
  if(act==='qmore'||act==='amore'){const k=el.dataset.sec;ui.shown.set(k,(ui.shown.get(k)??(act==='qmore'?3:8))+(act==='qmore'?50:8));keep(()=>drawDetail());return}
  if(act==='atab'){ui.actTab.set(ui.selected,el.dataset.tab);keep(()=>drawDetail());dBody.querySelector('.atabs [aria-selected=true]')?.focus({preventScroll:true});return}
@@ -1149,7 +1194,7 @@ document.addEventListener('click',async e=>{
  if(act==='tab-map')return tabTo('map');
  // The owner's cell: the Work tab, on what waits for the owner (including cross-project decisions so none are missed).
  if(act==='needs'){
-  ui.back=null;
+  ui.back=null;ui.day=false;
   const totalDec=st?.totalDecisions??st?.taskCounts?.decisions??0;
   ui.workFilter=totalDec?'decisions':'open';
   ui.scopeAllDecisions=!!(totalDec&&data?.meta&&otherProjectDecisions(ui.project)>0);
@@ -1157,7 +1202,7 @@ document.addEventListener('click',async e=>{
   tabTo('now');keep(()=>drawNow());
   nowEl.querySelector('.sum[aria-pressed=true]')?.focus({preventScroll:true});
   scrollTo(0,0);
-  toast(totalDec?'Showing the decisions waiting for you':unreadIn(data?.bots||[])?T.notAllRead:'Nothing waits for you');
+  toast(totalDec?I18.t('ui.showingTheDecisionsWaitingForYou'):unreadIn(data?.bots||[])?T.notAllRead:I18.t('ui.nothingWaitsForYou'));
   return;
  }
  if(act==='scope-all-dec'){ui.workFilter='decisions';ui.scopeAllDecisions=true;keep(()=>drawNow());return}
@@ -1204,7 +1249,12 @@ document.addEventListener('click',async e=>{
   // Grow in place, then sync every copy of it (the row and the details column).
   grow(el,()=>{el.classList.toggle('full',open);el.title=open?T.contextLess:T.contextMore;el.setAttribute('aria-expanded',String(open))});
   setTimeout(()=>keep(()=>{drawNow();if(ui.selected)drawDetail()}),still()?0:OPEN_MS+20);return}
- if(act==='pick'){if(!trusted(e)||el.disabled)return;await pick(task(),el.dataset.label,el.closest('.dq').dataset.q);if(ui.selected)drawDetail();return}
+ if(act==='pick'){
+  if(!trusted(e)||el.disabled)return;
+  await pick(el);if(ui.selected)drawDetail();return
+ }
+ if(act==='putoff')return putOff.press(el,e);
+ if(act==='putback')return putOff.back(el.dataset.bot,+el.dataset.number);
  if(act==='undo'){const t=task();if(t)undo(t,el.closest('.dq').dataset.answer);return}
  if(act==='again'){const t=task(),p=t&&answers.get(aKey(t));if(p&&p.id===el.closest('.dq').dataset.answer){againOn.add(p.id);render()}return}
  if(act==='item'){
@@ -1217,7 +1267,7 @@ document.addEventListener('click',async e=>{
  }
  if(act==='url'){
   if(!trusted(e))return;
-  try{const r=await orca.shell?.openExternal(el.dataset.url);if(r&&!r.opened&&r.reason)toast(T.openFailed);else toast(fill(T.openedPr,{r:el.dataset.ref||el.title.replace(/^Open | on GitHub$/g,'')||'the PR'}))}catch{toast(T.openFailed)}
+  try{const r=await orca.shell?.openExternal(el.dataset.url);if(r&&!r.opened&&r.reason)toast(T.openFailed);else toast(fill(T.openedPr,{r:el.dataset.ref||el.title.replace(/^Open | on GitHub$/g,'')||I18.t('ui.thePr')}))}catch{toast(T.openFailed)}
   return;
  }
 });
@@ -1241,10 +1291,10 @@ document.addEventListener('keydown',e=>{
  const a=document.activeElement;
  if(a?.getAttribute('role')==='tab')return;
  const scope=a?.closest?.('#now,.proj-map,.d-body');if(!scope)return;
- const onMap=scope===map,side=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0,flat=onMap&&botMap?.list;
- if(onMap&&!flat&&(side||a===map)){if(botMap?.step(side,side?0:e.key==='ArrowUp'?-1:1))e.preventDefault();return}
- if(side&&!flat)return;
- const all=[...scope.querySelectorAll(onMap?'.node .face,.gl':'[data-nav]')].filter(x=>x.offsetParent&&!x.closest('[inert]')&&getComputedStyle(x).visibility!=='hidden'&&x.tabIndex>=0);
+ const onMap=scope===map,side=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;
+ if(onMap&&(side||a===map)){if(botMap?.step(side,side?0:e.key==='ArrowUp'?-1:1))e.preventDefault();return}
+ if(side)return;
+ const all=[...scope.querySelectorAll(onMap?'.node .face,.gl':'[data-nav]')].filter(x=>x.offsetParent&&!x.disabled&&!x.closest('[inert]')&&getComputedStyle(x).visibility!=='hidden'&&x.tabIndex>=0);
  const i=all.indexOf(a.closest('[data-nav],.face,.gl'));if(i<0)return;
  const n=all[i+(side||(e.key==='ArrowDown'?1:-1))];
  if(n){e.preventDefault();n.focus()}
@@ -1295,27 +1345,27 @@ const activeChatCount=(a,id)=>{
 const activeWords=(a,id=null)=>{
  if(!a)return '';
  const cn=activeChatCount(a,id);
- return [cn&&(cn===1?T.runChat1:fill(T.runChatN,{n:cn})),a.workers&&workerWords(a.workers,a.held).say].filter(Boolean).join(' | ');
+ return [cn&&(I18.count('chat',cn)),a.workers&&workerWords(a.workers,a.held).say].filter(Boolean).join(' | ');
 };
 function lastSeenText(rem){
  if(!rem)return '';
- if(rem.unasked)return 'Not checked';
- const asOf=rem.asOf?'as of '+formatTime(rem.asOf):'';
- if(rem.cachedLive&&asOf)return 'State '+asOf;
- if(!rem.lastSeen)return 'On '+rem.where+(asOf?' · '+asOf:'');
+ if(rem.unasked)return I18.t('ui.notChecked');
+ const asOf=rem.asOf?I18.t('ui.asOfT',{t:formatTime(rem.asOf)}):'';
+ if(rem.cachedLive&&asOf)return I18.t('ui.state')+asOf;
+ if(!rem.lastSeen)return I18.t('runs.on',{a:rem.where})+(asOf?' · '+asOf:'');
  const m=Math.max(0,Math.round((Date.now()-rem.lastSeen)/60000)),t=span(m);
- return 'Last seen '+t+(t==='just now'?'':' ago')+(asOf?' · '+asOf:'');
+ return I18.t('ui.lastSeenT',{t:past(t)})+(asOf?' · '+asOf:'');
 }
 function runningWorkersOf(id){
  const ws=(st?.active||[]).filter(w=>w.bot===id).map(w=>({id:w.id||'',bot:id,number:w.number||0,at:w.start||0,title:w.title||''}));
- const us=(st?.loose?.workers||[]).filter(w=>w.bot===id).map(u=>({id:u.id||'',bot:id,number:0,at:u.at||0,title:'Worker '+u.id}));
+ const us=(st?.loose?.workers||[]).filter(w=>w.bot===id).map(u=>({id:u.id||'',bot:id,number:0,at:u.at||0,title:I18.t('ui.worker2')+u.id}));
  return ws.concat(us).sort((a,b)=>(b.at||0)-(a.at||0));
 }
 // The same in words that open nothing (the hover card's head).
 const plusHtml=w=>w.plus?' <span class="plus">'+w.plus+'</span>':'';
 const sessDot=ring=>'<i class="dot'+(ring?' held':'')+'" aria-hidden="true"></i>';
 function sessWords(cn,a){
- const w=workerWords(a.workers||0,a.held),ks=[cn&&sessDot()+safe(cn===1?T.runChat1:fill(T.runChatN,{n:cn})),a.workers&&sessDot(a.held===a.workers)+(a.held?'<span aria-hidden="true" title="'+safe(w.say)+'">'+safe(w.main)+plusHtml(w)+'</span><span class="sr">'+safe(w.say)+'</span>':safe(w.main))].filter(Boolean);
+ const w=workerWords(a.workers||0,a.held),ks=[cn&&sessDot()+safe(I18.count('chat',cn)),a.workers&&sessDot(a.held===a.workers)+(a.held?'<span aria-hidden="true" title="'+safe(w.say)+'">'+safe(w.main)+plusHtml(w)+'</span><span class="sr">'+safe(w.say)+'</span>':safe(w.main))].filter(Boolean);
  return ks.length?'<span class="ses">'+ks.map(k=>'<span class="ses-k">'+k+'</span>').join('<span class="ses-sep" aria-hidden="true">|</span>')+'</span>':'';
 }
 // 0.8.9: counted & capitalised "● 1 Chat | ● 2 Workers" / "● 2 Chats", each word a button opening Orca directly.
@@ -1326,21 +1376,22 @@ function activeSessHtml(a,id=null){
   return sessWords(cn,a);
  }
  const activeChats=chatsOf(id).filter(c=>c.working);
- const topChat=activeChats.find(c=>c.token)||chatsOf(id).find(c=>c.token);
- const chatTok=topChat?.token||data?.home?.[id]||'';
+ const topChat=activeChats.find(c=>c.token&&!c.inferred);
+ const chatTok=topChat?.token||'';
  const liveWs=runningWorkersOf(id),topW=liveWs[0]||null;
  const parts=[];
  if(cn){
-  const cLabel=cn===1?T.runChat1:fill(T.runChatN,{n:cn});
-  const tip=chatTok?(topChat?.home!==false?'Home chat':'Chat “'+topChat.title+'”')+' of '+nameOf(id)+' · '+(cn>1?cn+' active chats · open most recent':'working now · open in Orca'):(data?.cached?T.chatSaved:fill(T.noChat,{a:nameOf(id)}));
-  parts.push('<span class="ses-k"><i class="dot" aria-hidden="true"></i><button type="button" class="sl" data-act="chat" data-token="'+safe(chatTok)+'" data-who="'+safe(id)+'" title="'+safe(tip)+'"'+(chatTok?'':' disabled')+' aria-label="'+safe(cLabel)+'">'+safe(cLabel).replace(/Chat(s?)$/,'C<i class="wz">hat$1</i>')+'</button></span>');
+  const cLabel=I18.count('chat',cn);
+  const webOnly=!!orca.web&&!chatTok;
+  const tip=chatTok?I18.t('chat.active',{t:topChat?.home!==false?T.homeChat:topChat.title,a:nameOf(id),n:cn}):(webOnly?I18.t('ui.viewOnlyOnTheWebOpenIt'):(data?.cached?T.chatSaved:I18.t('ui.activeChatUnavailable')));
+  parts.push('<span class="ses-k"><i class="dot" aria-hidden="true"></i><button type="button" class="sl" data-act="chat" data-token="'+safe(chatTok)+'" data-who="'+safe(id)+'" title="'+safe(tip)+'"'+(chatTok||webOnly?'':' disabled')+' aria-label="'+safe(cLabel)+'">'+(I18.lang==='en'?safe(cLabel).replace(/Chat(s?)$/,'C<i class="wz">hat$1</i>'):safe(cLabel))+'</button></span>');
  }
  const wn=a.workers||0;
  if(wn){
-  const w=workerWords(wn,a.held),now=a.held?w.say:wn+' running';
+  const w=workerWords(wn,a.held),now=a.held?w.say:I18.t('ui.nRunning',{n:wn});
   const canOpen=!!(topW&&(topW.id||topW.number))&&!data?.cached;
-  const wTip=topW?(wn===1?'Open worker tab'+(topW.number?' (#'+topW.number+' '+topW.title+')':''):'Open most recent worker'+(topW.number?' (#'+topW.number+' '+topW.title+')':'')+' · '+now):now;
-  parts.push('<span class="ses-k">'+sessDot(a.held===wn)+'<button type="button" class="sl" data-act="worker" data-id="'+safe(topW?.id||'')+'" data-bot="'+safe(id)+'" data-number="'+(topW?.number||0)+'" title="'+safe(wTip)+'"'+(canOpen?'':' disabled')+' aria-label="'+safe(w.say)+'">'+safe(w.main).replace(/Worker(s?)$/,'W<i class="wx">or</i><i class="wy">k</i><i class="wx">e</i><i class="wy">r$1</i>')+plusHtml(w)+'</button></span>');
+  const wTip=topW?(wn===1?I18.t('ui.openWorkerTab')+(topW.number?' (#'+topW.number+' '+topW.title+')':''):I18.t('ui.openMostRecentWorker')+(topW.number?' (#'+topW.number+' '+topW.title+')':'')+' · '+now):now;
+  parts.push('<span class="ses-k">'+sessDot(a.held===wn)+'<button type="button" class="sl" data-act="worker" data-id="'+safe(topW?.id||'')+'" data-bot="'+safe(id)+'" data-number="'+(topW?.number||0)+'" title="'+safe(wTip)+'"'+(canOpen?'':' disabled')+' aria-label="'+safe(w.say)+'">'+(I18.lang==='en'?safe(w.main).replace(/Worker(s?)$/,'W<i class="wx">or</i><i class="wy">k</i><i class="wx">e</i><i class="wy">r$1</i>'):safe(w.main))+plusHtml(w)+'</button></span>');
  }
  return parts.length?'<span class="ses">'+parts.join('<span class="ses-sep" aria-hidden="true">|</span>')+'</span>':'';
 }
@@ -1348,15 +1399,15 @@ function activeSessHtml(a,id=null){
 function attentionOf(id){
  const c=st?.byBot[id]?.counts;if(!c)return null;
  const n=(k,one,many)=>c[k]?{n:c[k],text:c[k]+' '+(c[k]===1?one:many)}:null;
- const fails=(st.attention||[]).filter(w=>w.bot===id),word=fails.length&&fails.every(w=>w.status===fails[0].status)?{Failed:'Failed',Abandoned:'Abandoned',Unconfirmed:'Unconfirmed'}[fails[0].status]:'Need check';
+ const fails=(st.attention||[]).filter(w=>w.bot===id),word=fails.length&&fails.every(w=>w.status===fails[0].status)?{Failed:I18.status('Failed'),Abandoned:I18.t('event.Abandoned'),Unconfirmed:I18.t('event.Unconfirmed')}[fails[0].status]:I18.t('ui.needCheck');
  const list=[
-  c.attention&&{k:'attention',mark:'✕',text:c.attention+' '+word,tip:fails.map(w=>'#'+w.number+' '+w.title+' · '+w.status).join('\n')},
-  !isHub(id)&&c.decisions>(c.handed||0)&&(d=>({k:'decision',mark:'◆',n:d,text:d+' '+(d===1?'Decision':'Decisions')}))(c.decisions-(c.handed||0)),
-  !isHub(id)&&c.handed&&{k:'handed',mark:'◌',n:c.handed,text:c.handed+' Answered',tip:c.handed+' '+(c.handed===1?'answer':'answers')+' sent, waiting for '+nameOf(id)},
-  n('blocked','Blocked','Blocked')&&{k:'blocked',mark:'■',...n('blocked','Blocked','Blocked')},
-  n('replies','No reply','No reply')&&{k:'reply',mark:'?',...n('replies','No reply','No reply')},
-  n('waiting','Waiting','Waiting')&&{k:'waiting',mark:'○',...n('waiting','Waiting','Waiting')},
-  n('scheduled','Scheduled','Scheduled')&&{k:'scheduled',mark:'◷',...n('scheduled','Scheduled','Scheduled')}].filter(Boolean);
+  c.attention&&{k:'attention',mark:'✕',text:c.attention+' '+word,tip:fails.map(w=>'#'+w.number+' '+w.title+' · '+I18.status(w.status)).join('\n')},
+  !isHub(id)&&c.decisions>(c.handed||0)&&(d=>({k:'decision',mark:'◆',n:d,text:I18.lang==='en'?d+' '+(d===1?I18.t('ui.decision'):I18.t('ui.decisions')):I18.count('decision',d)}))(c.decisions-(c.handed||0)),
+  !isHub(id)&&c.handed&&{k:'handed',mark:'◌',n:c.handed,text:I18.t('answer.count',{n:c.handed}),tip:I18.t('answer.wait',{n:c.handed,a:nameOf(id)})},
+  n('blocked',I18.t('work.list.blocked'),I18.t('work.list.blocked'))&&{k:'blocked',mark:'■',...n('blocked',I18.t('work.list.blocked'),I18.t('work.list.blocked'))},
+  n('replies',I18.t('ui.noReply2'),I18.t('ui.noReply2'))&&{k:'reply',mark:'?',...n('replies',I18.t('ui.noReply2'),I18.t('ui.noReply2'))},
+  n('waiting',I18.t('work.wait.none'),I18.t('work.wait.none'))&&{k:'waiting',mark:'○',...n('waiting',I18.t('work.wait.none'),I18.t('work.wait.none'))},
+  n('scheduled',I18.t('work.sections.scheduled'),I18.t('work.sections.scheduled'))&&{k:'scheduled',mark:'◷',...n('scheduled',I18.t('work.sections.scheduled'),I18.t('work.sections.scheduled'))}].filter(Boolean);
  return list[0]||null;
 }
 // 0.8.9: what clicking a card's attention badge opens (1 item -> open item in Orca; else detail panel at that section).
@@ -1365,29 +1416,29 @@ function attentionTarget(id,a){
  const mine=list=>(st[list]||[]).filter(x=>x.bot===id);
  if(a.k==='attention'){
   const list=mine('attention');
-  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:'Open #'+list[0].number+' '+list[0].title+' in Orca',aria:a.text+' · open #'+list[0].number};
-  return {act:'detail',target:'attention',tip:(a.tip||a.text)+' · open details',aria:a.text+' · open details'};
+  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:I18.t('ui.openNTitleInOrca',{n:list[0].number,title:list[0].title}),aria:a.text+' · '+I18.t('ui.openNInOrca',{n:list[0].number})};
+  return {act:'detail',target:'attention',tip:(a.tip||a.text)+' · '+I18.t('ui.openDetails')+'',aria:a.text+' · '+I18.t('ui.openDetails')+''};
  }
- if(a.k==='handed')return {act:'detail',target:'attention',tip:a.tip+' · open details',aria:a.tip+' · open details'};
+ if(a.k==='handed')return {act:'detail',target:'attention',tip:a.tip+' · '+I18.t('ui.openDetails')+'',aria:a.tip+' · '+I18.t('ui.openDetails')+''};
  if(a.k==='decision'){
   const list=mine('decisions').filter(x=>x.answer!=='sent');
-  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:'Open #'+list[0].number+' '+list[0].title+' in Orca',aria:a.text+' · open #'+list[0].number};
-  return {act:'detail',target:'attention',tip:a.text+' · open details',aria:a.text+' · open details'};
+  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:I18.t('ui.openNTitleInOrca',{n:list[0].number,title:list[0].title}),aria:a.text+' · '+I18.t('ui.openNInOrca',{n:list[0].number})};
+  return {act:'detail',target:'attention',tip:a.text+' · '+I18.t('ui.openDetails')+'',aria:a.text+' · '+I18.t('ui.openDetails')+''};
  }
  if(a.k==='blocked'){
   const list=mine('blocked');
-  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:'Open #'+list[0].number+' '+list[0].title+' in Orca',aria:a.text+' · open #'+list[0].number};
-  return {act:'detail',target:'attention',tip:a.text+' · open details',aria:a.text+' · open details'};
+  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:I18.t('ui.openNTitleInOrca',{n:list[0].number,title:list[0].title}),aria:a.text+' · '+I18.t('ui.openNInOrca',{n:list[0].number})};
+  return {act:'detail',target:'attention',tip:a.text+' · '+I18.t('ui.openDetails')+'',aria:a.text+' · '+I18.t('ui.openDetails')+''};
  }
  if(a.k==='reply'){
   const list=mine('replies');
-  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:'Open #'+list[0].number+' '+list[0].title+' in Orca',aria:a.text+' · open #'+list[0].number};
-  return {act:'detail',target:list.length===1?list[0].key:'attention',tip:a.text+' · open details',aria:a.text+' · open details'};
+  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:I18.t('ui.openNTitleInOrca',{n:list[0].number,title:list[0].title}),aria:a.text+' · '+I18.t('ui.openNInOrca',{n:list[0].number})};
+  return {act:'detail',target:list.length===1?list[0].key:'attention',tip:a.text+' · '+I18.t('ui.openDetails')+'',aria:a.text+' · '+I18.t('ui.openDetails')+''};
  }
  if(a.k==='waiting'||a.k==='scheduled'){
   const list=mine(a.k==='waiting'?'waiting':'scheduled');
-  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:'Open #'+list[0].number+' '+list[0].title+' in Orca',aria:a.text+' · open #'+list[0].number};
-  return {act:'detail',target:'queue',tip:a.text+' · open queue in details',aria:a.text+' · open queue'};
+  if(list.length===1&&list[0].number&&!data?.cached)return {act:'item',number:list[0].number,tip:I18.t('ui.openNTitleInOrca',{n:list[0].number,title:list[0].title}),aria:a.text+' · '+I18.t('ui.openNInOrca',{n:list[0].number})};
+  return {act:'detail',target:'queue',tip:a.text+' · '+I18.t('ui.openQueueInDetails')+'',aria:a.text+' · '+I18.t('ui.openQueue')+''};
  }
  return null;
 }
@@ -1395,7 +1446,7 @@ function attentionTarget(id,a){
 // Chats that only changed are activity, not done work.
 function doneToday(id){
  const now=Date.now(),n=(st?.completed||[]).filter(w=>w.bot===id&&(!w.at||now-w.at<DAY)).length;
- return {n,parts:n+' worker'+(n>1?'s':'')+' finished'};
+ return {n,parts:I18.count('finished',n)};
 }
 function paintCard(box){
  const id=box.dataset.bot;if(id==='ME')return paintMe(box);
@@ -1416,21 +1467,21 @@ function paintCard(box){
  }
  att.title=tgt?tgt.tip:(a?(a.tip||a.text):'');
  if(a)att.setAttribute('aria-label',tgt?tgt.aria:a.text);else att.removeAttribute('aria-label');
- const sht=box.querySelector('.shared-tag');if(sht)sht.hidden=!!a;
+ const sht=box.querySelector('.shared-tag');if(sht){sht.hidden=!!a;sht.textContent=projectShort('shared')}
  // Row 2 (.cr3): when running, live sessions ("● Chat | ● 1 Worker"); when remote, "Last seen ..."; when idle, "IDLE".
  const d=doneToday(id);
- const stateHtml=b.active?activeSessHtml(b.active,id):b.remote?'<span class="seen-l">'+safe(lastSeenText(b.remote))+'</span>':'<span class="idle-l">'+(b.unread?T.notRead:'IDLE')+'</span>';
+ const stateHtml=b.active?activeSessHtml(b.active,id):b.remote?'<span class="seen-l">'+safe(lastSeenText(b.remote))+'</span>':'<span class="idle-l">'+(b.unread?T.notRead:I18.t('ui.idle2'))+'</span>';
  const h=stateHtml+
-  (d.n?'<button type="button" class="today" data-act="bot" data-bot="'+safe(id)+'" data-target="activity" title="'+safe(d.parts+' in the last 24 h · press to see them')+'" aria-label="'+safe(d.n+' done today: '+d.parts)+'">'+d.n+'<span class="w"> done</span><span class="w2"> today</span></button>':'');
+  (d.n?'<button type="button" class="today" data-act="bot" data-bot="'+safe(id)+'" data-target="activity" title="'+safe(I18.t('ui.aInTheLast24HPress',{a:d.parts}))+'" aria-label="'+safe(I18.t('ui.nDoneTodayA',{n:d.n,a:d.parts}))+'">'+d.n+'<span class="w"> '+I18.t('ui.done')+'</span><span class="w2"> '+I18.t('ui.today2')+'</span></button>':'');
  const r3=box.querySelector('.cr3');if(r3&&r3.dataset.h!==h){r3.innerHTML=h;r3.dataset.h=h}
- const stateWord=b.active?'active · '+activeWords(b.active,id):b.remote?lastSeenText(b.remote):b.unread?T.notRead:'idle';
- box.querySelector('.face').setAttribute('aria-label',nameOf(id)+(isHub(id)?', Coordinator':'')+', '+stateWord+(a?'. '+a.text:''));
+ const stateWord=b.active?''+I18.t('ui.active')+' · '+activeWords(b.active,id):b.remote?lastSeenText(b.remote):b.unread?T.notRead:U_STR.idle;
+ box.querySelector('.face').setAttribute('aria-label',nameOf(id)+(isHub(id)?', '+I18.t('ui.coordinator')+'':'')+', '+stateWord+(a?'. '+a.text:''));
 }
 // Its open chats (Home first; the one that works first) and its workers of the last 24 h.
 const DAY=86400000;
 
 function chatsOf(id){
- const list=(data?.chats?.[id]||[]).map(([token,title,home,at])=>({token,title,home,at:at||0,working:false})),off=waitsForLine(id);
+ const list=(data?.chats?.[id]||[]).map(([token,title,home,at],i)=>({token,title,home,at:at||0,working:false,automatic:data.chatSummary?.[id]?.automated?.includes(i)})),off=waitsForLine(id);
  const busyToks=new Set(!off&&Array.isArray(data?.busyChats?.[id])?data.busyChats[id]:[]),rest=[],extra=[],bNames=botNamesFor(id),only=list.length===1?list[0]:null;
  const other=title=>extra.push({token:null,title,home:false,at:0,working:true,agent:true});
  // 0.15.5: a working pane names its chat. One that does not goes by its title, as in older snapshots; with no title either it
@@ -1438,13 +1489,13 @@ function chatsOf(id){
  for(const p of panes.values())if(!off&&p.bot===id&&p.working){if(p.chat&&list.some(c=>c.token===p.chat))busyToks.add(p.chat);else rest.push(p)}
  for(const c of list)if(c.token&&busyToks.has(c.token))c.working=true;
  for(const p of rest){
-  const t=p.title||'';if(!t)continue;
-  const same=list.filter(c=>c.home?bNames.includes(t)||t==='Home':c.title&&c.title===t),c=same.find(c=>!c.working)||same[0];
+  const t=p.title||'';if(!t||p.chat)continue;
+  const same=list.filter(c=>c.home?bNames.includes(t)||t==='Home':c.title&&c.title===t),c=same.length===1?same[0]:null;
   if(c)c.working=true;else other(t);
  }
  const working=()=>list.filter(c=>c.working).length+extra.length;
- for(let k=working();k<busyToks.size;k++)other('Chat '+(k+1));
- if(!working()&&(rest.length||st?.byBot[id]?.active?.chat)){if(only)only.working=true;else other('A chat')}
+ for(let k=working();k<busyToks.size;k++)other(I18.t('ui.chat2')+(k+1));
+ if(!working()&&(rest.length||st?.byBot[id]?.active?.chat)){if(only&&!rest.some(p=>p.chat)){only.working=true;only.inferred=true}else other(I18.t('ui.aChat'))}
  return extra.concat(list).sort((a,b)=>Number(b.working)-Number(a.working)||(b.at||0)-(a.at||0)||Number(b.home)-Number(a.home));
 }
 function workersOf(id){
@@ -1512,8 +1563,8 @@ function workStatusLabel(t){
  else if(t.since)ref=t.since;
  const dur=ref?span(Math.max(0,Math.round((now-ref)/60000))):'';
  if(t.answer)return T.answerLabel[t.answer];
- const word=t.state==='decision'?'needs decision':t.state==='attention'?(t.label||'failed').toLowerCase():t.state==='reply'?'awaiting reply':t.wait?T.held.toLowerCase():t.state;
- return dur&&dur!=='just now'?word+' '+dur:word;
+ const word=t.state==='decision'?I18.t('needs.decision'):t.state==='attention'?t.label:t.wait?T.held:stateWord(t.state)||t.label;
+ return dur&&dur!==I18.t('time.now')?word+' '+dur:word;
 }
 function updateWorkCrumb(){
  const crumb=workStrip?.querySelector('.ws-crumb');if(!crumb)return;
@@ -1558,7 +1609,7 @@ function drawWorkStrip(){
  const chipsHtml=list.map(t=>{
   const ic=t.answer==='sent'?'◌':WS_ICON[t.state]||'·';
   const sh=data?.meta&&isSharedBot(t.bot);
-  return '<button type="button" class="ws-chip'+(t.key===hoverWorkKey?' on':'')+'" data-act="item" data-bot="'+safe(t.bot)+'" data-number="'+t.number+'" data-work-key="'+safe(t.key)+'" title="'+safe((sh?projectShort('shared')+' · ':'')+t.title+' · '+workStatusLabel(t)+' · open #'+t.number+' in Orca')+'"'+(data?.cached?' disabled':'')+'>'+
+  return '<button type="button" class="ws-chip'+(t.key===hoverWorkKey?' on':'')+'" data-act="item" data-bot="'+safe(t.bot)+'" data-number="'+t.number+'" data-work-key="'+safe(t.key)+'" title="'+safe((sh?projectShort('shared')+' · ':'')+t.title+' · '+workStatusLabel(t)+' · '+I18.t('ui.openNInOrca',{n:t.number}))+'"'+(data?.cached?' disabled':'')+'>'+
    '<span class="ws-ic s-'+safe(t.answer==='sent'?'handed':t.state)+(t.wait?' held':'')+'" aria-hidden="true">'+ic+'</span><span class="ws-t">'+safe(t.title)+'</span>'+(sh?'<span class="ws-sh">'+safe(projectShort('shared'))+'</span>':'')+'</button>';
  }).join('');
  const sig=ui.project+'|'+list.map(t=>t.key+':'+t.state+':'+(t.answer||'')+':'+(t.wait?1:'')+':'+t.title+':'+(data?.cached?1:0)).join('|');
@@ -1585,7 +1636,7 @@ workStrip?.addEventListener('focusout',e=>{
 });
 
 // ---- 0.8.9: line hover tooltip + click to open pair-filtered Activity ----
-const decWords=d=>{const s=d.filter(x=>x.answer==='sent').length,n=d.length-s;return [n&&n+' '+(n===1?'decision':'decisions')+' waiting',s&&s+' '+(s===1?'answer':'answers')+' sent, not applied yet'].filter(Boolean).join(' · ')};
+const decWords=d=>{const s=d.filter(x=>x.answer==='sent').length,n=d.length-s;return [n&&I18.count('waiting',n),s&&I18.count('pending',s)].filter(Boolean).join(' · ')};
 const edgeTip=document.createElement('div');edgeTip.className='edge-tip';edgeTip.id='edge-tip';edgeTip.setAttribute('role','tooltip');edgeTip.hidden=true;
 function pairSummary(a,b){
  const key=[a,b].sort().join('|');
@@ -1610,7 +1661,7 @@ function drawEdgeTip(){
  let head='',html='';
  if(isOwner&&msgs.length){
   const m=Math.max(0,Math.round((Date.now()-(latest.time||Date.now()))/60000)),t=span(m);
-  head='<strong>'+safe(ownerText('arrow',ownerName(),farName(bot)))+'</strong> · '+msgs.length+' '+(msgs.length===1?'prompt':'prompts')+' · '+safe(t+(t==='just now'?'':' ago'));
+  head='<strong>'+safe(ownerText('arrow',ownerName(),farName(bot)))+'</strong> · '+I18.count('prompt',msgs.length)+' · '+safe(past(t));
   html='<div class="et-h">'+head+'</div>';
   const snippet=clip80(latest.title||latest.body||'');
   if(snippet)html+='<div class="et-s">'+safe(ownerText('arrow',ownerName(),farName(bot))+': '+snippet)+'</div>';
@@ -1618,13 +1669,13 @@ function drawEdgeTip(){
  }else{
   if(msgs.length){
    const m=Math.max(0,Math.round((Date.now()-(latest.time||Date.now()))/60000)),t=span(m);
-   head='<strong>'+safe(pair)+'</strong> · '+msgs.length+' '+(msgs.length===1?'message':'messages')+' · '+safe(t+(t==='just now'?'':' ago'));
+   head='<strong>'+safe(pair)+'</strong> · '+I18.count('message',msgs.length)+' · '+safe(past(t));
   }else{
    head='<strong>'+safe(pair)+'</strong> · '+decWords(decs);
   }
   html='<div class="et-h">'+head+'</div>';
   if(latest.title)html+='<div class="et-s">'+safe(latest.title)+'</div>';
-  if(openQ)html+='<div class="et-q"><span class="et-qm" aria-hidden="true">?</span><span>Open question: '+safe(openQ.title||'Awaiting reply')+'</span></div>';
+  if(openQ)html+='<div class="et-q"><span class="et-qm" aria-hidden="true">?</span><span>'+safe(I18.t('question.open',{a:openQ.title||I18.t('state.reply')}))+'</span></div>';
  }
  edgeTip.innerHTML=html;edgeTip.dataset.edge=hoverEdge.key;
  const mv=$('#mapview');
@@ -1668,11 +1719,12 @@ function rowSigs(){const m=new Map();document.querySelectorAll('#now [data-key]'
 function keep(draw){
  const a=document.activeElement,li=a?.closest?.('[data-key]'),sec=a?.closest?.('[data-sec]');
  const fk=li?li.dataset.key+'|'+(a.dataset.act||''):a?.classList?.contains('fold')||a?.classList?.contains('more')?'sec:'+sec?.dataset.sec+'|'+a.dataset.act:a?.classList?.contains('sum')?'sum:'+a.dataset.sec:null;
- const dTop=dBody.scrollTop,y=scrollY;
+ const dTop=dBody.scrollTop,y=scrollY,inDetail=detail.contains(a),restore=ui.selected&&detailChats.remember();
  draw();
  dBody.scrollTop=dTop;if(scrollY!==y)scrollTo(0,y);
+ if(restore){restore();if(inDetail)return}
  if(!fk||document.activeElement!==document.body&&document.activeElement!==null&&document.activeElement!==a&&document.contains(a))return;
- if(document.contains(a))return;
+ if(document.contains(a)||a?.matches?.('.opt'))return;
  const [k,act]=fk.split('|');
  let el=null;
  if(k.startsWith('sec:'))el=document.querySelector('[data-sec="'+CSS.escape(k.slice(4))+'"] [data-act="'+act+'"]');
@@ -1686,7 +1738,7 @@ const BREATH=new Set(['breathe','pulse','accent','ans-spin']);
 function syncBreath(){if(still())return;for(const a of document.getAnimations?.()||[])if(BREATH.has(a.animationName)&&a.startTime!==0)try{a.startTime=0}catch{}}
 // 0.15.8: the Work list is drawn only while it shows. What changed meanwhile is simply there when the tab opens (tabTo draws it):
 // no row flashes for old news.
-function drawWork(){if(ui.tab==='now')drawNow();else{nowDrawnKey='';lastSigs=lastCounts=null;drawSelf()}}
+function drawWork(){dayView.sync();if(ui.tab==='now')drawNow();else{nowDrawnKey='';lastSigs=lastCounts=null;drawSelf()}}
 let lateRender=false; // news came in while the panel was hidden
 function render(){
  if(!data)return;
@@ -1719,37 +1771,38 @@ let rootW=0;try{new ResizeObserver(()=>{
 }).observe(document.documentElement)}catch{}
 
 // ---- Status lines ----
-let liveInfo=null,sourceInfo=null,sourceText='Reading from: checking…',stampText='';
+let liveInfo=null,sourceInfo=null,sourceText=I18.t('ui.readingFromChecking'),stampText='';
 // One quiet status in the header ("Live · 00:41"); the full update time and the source in its tooltip.
 function statusTip(){$('#live').title=[stampText,sourceText].filter(Boolean).join('\n')}
 const isLive=()=>!!liveInfo&&liveInfo.mode!=='polling';
 // The version beside the lockup: only what the worker read from orca-plugin.json, never a copy here.
 function showVersion(v){
  if(typeof v!=='string'||!/^\d+\.\d+\.\d+/.test(v))return;
- const el=$('#ver');if(el.textContent===v)return;
+ const el=$('#ver');
  el.textContent=v;el.title=fill(T.versionTip,{v});$('#brand').setAttribute('aria-label',T.lockup+' '+v);
 }
 $('#brand').setAttribute('aria-label',T.lockup);
 function sourceLine(info){
  if(!info)return;
- showVersion(info.version);
+ showVersion(info.version||$('#ver').textContent);
  if(info.live)liveInfo=info.live;
  if(info.source!==undefined)sourceInfo=info.source;
  const s=sourceInfo,l=liveInfo;
- const mode=l?' · '+l.label+(l.reason?l.mode==='polling'?' ('+l.reason+')':' · '+l.reason:''):'';
+ const why=l?.reason?(['partial','slow'].includes(l.reason)?I18.t('live.'+l.reason):l.reason):'';
+ const mode=l?' · '+(I18.t('live.'+l.mode)||l.label)+(why?l.mode==='polling'?' ('+why+')':' · '+why:''):'';
  // Polling has no way to read only the workers that changed: their states come with the 60 s read.
- const workersNote=l&&l.mode==='polling'?' · Workers every 60 s':'';
- sourceText=s?'Reading from: '+s.name+(s.origin==='auto'?' (auto)':s.origin==='setting'?' (setting)':'')+mode+workersNote+(s.note?' · '+s.note:''):'Reading from: checking…';
- const lv=$('#live');lv.classList.toggle('on',isLive());lv.querySelector('.lv').textContent=isLive()?'Live':l?'Polling':'Checking…';
+ const workersNote=l&&l.mode==='polling'?' · '+I18.t('ui.workersEvery60S')+'':'';
+ sourceText=s?I18.t('ui.readingFrom')+(s.origin==='local'&&s.name==='this Orca'?I18.t('live.local'):s.name)+(s.origin==='auto'?' ('+I18.t('ui.auto')+')':s.origin==='setting'?' ('+I18.t('ui.setting')+')':'')+mode+workersNote+(s.note?' · '+s.note:''):I18.t('ui.readingFromChecking');
+ const lv=$('#live');lv.classList.toggle('on',isLive());lv.querySelector('.lv').textContent=isLive()?I18.t('ui.live'):l?I18.t('ui.polling'):I18.t('ui.checking');
  statusTip();
  // A saved map from another Orca is not this one's: drop it.
  if(data?.cached&&s&&data.savedSource&&data.savedSource!==s.name){data=null;skeleton()}
- if(!('lastError' in info))return;
- const le=info.lastError?'Last error: '+info.lastError:'';
+ if('lastError' in info)lastErrorCode=info.lastError;
+ const le=lastErrorCode?I18.t('ui.lastError')+(lastErrorCode==='missingCommand'?I18.t('live.missing'):lastErrorCode):'';
  if(le!==lastErrorText){lastErrorText=le;drawNotices()}
 }
 // Orca takes only so much in one answer: what the worker left out of it (fit.mjs), {tasks|messages: [shown, all]}.
-const partLine=p=>T.partOf.replace('{list}',Object.entries(p).map(([k,[n,all]])=>n.toLocaleString('en-US')+' of '+all.toLocaleString('en-US')+' '+k).join(', '));
+const partLine=p=>I18.t('work.partOf',{list:Object.entries(p).map(([k,[n,all]])=>I18.t('part.'+k,{n:I18.number(n),m:I18.number(all)})||I18.number(n)+' / '+I18.number(all)).join(', ')});
 // error: the last read failed; said until one works.
 let syncFailed=false;
 function freshness(error=syncFailed){
@@ -1757,23 +1810,33 @@ function freshness(error=syncFailed){
  const outdated=error&&data&&!data.cached&&Date.now()-data.at>=1800000;
  const m=data?Math.max(0,Math.round((Date.now()-(data.savedAt||data.at))/60000)):0;
  const at=data?data.savedAt||data.at:0,hm=at?formatTime(at):'';
- $('#stamp').textContent=!data?' · no successful sync':data.cached?' · saved map, '+(m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'):' · '+hm;
- stampText=!data?'No successful sync':data.cached?'Saved map from '+dateLabel(at)+' '+tzLabel(at)+', updating':'Last update: '+dateLabel(data.at)+' '+tzLabel(data.at);
+ $('#stamp').textContent=' · '+(!data?I18.t('sync.none'):data.cached?I18.t('sync.map',{t:past(span(m))}):hm);
+ stampText=!data?I18.t('ui.noSuccessfulSync'):data.cached?I18.t('sync.saved',{t:dateLabel(at)+' '+tzLabel(at)}):I18.t('sync.last',{t:dateLabel(data.at)+' '+tzLabel(data.at)});
  statusTip();
  // A warning starts with its bot's Orca name ("web.dev #7 · …"): said with the name on its card, and only where that bot shows. On All two may have the same name: with its project.
  const named=(data?.bots||[]).map(id=>({id,name:data.meta?.[id]?.name||id,page:pageOf(id)})).sort((a,b)=>b.name.length-a.name.length),warns=[];
  for(const raw of data?.warnings||[]){
+  if(raw&&typeof raw==='object'){
+   const match=named.find(m=>m.name===raw.bot);
+   if(match&&!onPage(match.id))continue;
+   const bot=match?(ui.project==='all'&&match.page&&match.page!=='shared'?projectShort(match.page)+' ':'')+nameOf(match.id):raw.bot;
+   const at=raw.at?window.BotState.formatMonthDayTime(raw.at)+' '+tzLabel(raw.at):'';
+   const message=I18.warning({...raw,bot,at});
+   if(message)warns.push(message);
+   continue;
+  }
+  // Saved maps written before 1.2 only have a display line.
   const s=String(raw),m=named.find(m=>s.startsWith(m.name+' #')||s.startsWith(m.name+' · '));
   if(!m)warns.push(s);
   else if(onPage(m.id))warns.push((ui.project==='all'&&m.page&&m.page!=='shared'?projectShort(m.page)+' ':'')+nameOf(m.id)+s.slice(m.name.length));
  }
- noticeList=[...(error?[['err','Sync failed. Reload to retry.']]:[]),...(outdated?[['warn','Data is over 30 minutes old.']]:[]),...(data?.part?[['warn',partLine(data.part)]]:[]),...warns.map(w=>['warn',w])];
+ noticeList=[...(error?[['err',I18.t('ui.syncFailedReloadToRetry')]]:[]),...(outdated?[['warn',I18.t('ui.dataIsOver30MinutesOld')]]:[]),...(data?.part?[['warn',partLine(data.part)]]:[]),...warns.map(w=>['warn',w])];
  drawNotices();
 }
 // ---- 0.10.2 notices: one fixed line under the view tabs (see .notices in panel.html) ----
 // Sync failure, the worker's last error, stale data and the worker's warnings (those of the bots on the
 // shown page) share it. What does not fit folds into "+N more", whose list opens over the page.
-let noticeList=[],lastErrorText='',noticeSig='';
+let noticeList=[],lastErrorText='',lastErrorCode='',noticeSig='';
 const ntRow=$('#warning'),ntMore=$('#nt-more'),ntList=$('#nt-list');
 function allNotices(){return [...(lastErrorText?[['err',lastErrorText]]:[]),...noticeList]}
 function drawNotices(){
@@ -1795,14 +1858,14 @@ function fitNotices(){
  if(!items.length)return;
  const box=$('#notices').clientWidth-introWidth(true);
  // Hide from the end until the rest fits beside "+N more" (the first notice may still ellipsize).
- const moreW=n=>{ntMore.hidden=false;ntMore.textContent='+'+n+' more';return ntMore.offsetWidth+8};
+ const moreW=n=>{ntMore.hidden=false;ntMore.textContent=fill(T.moreButton,{n});return ntMore.offsetWidth+8};
  let hidden=0;
  ntRow.classList.add('measuring');
  const fits=()=>ntRow.scrollWidth<=box-(hidden?moreW(hidden):0);
  for(let i=items.length-1;i>0&&!fits();i--){items[i].hidden=true;hidden++}
  ntRow.classList.remove('measuring');
  const cut=items[0].scrollWidth>items[0].clientWidth+1;
- if(hidden||cut){ntMore.hidden=false;ntMore.textContent=hidden?'+'+hidden+' more':'Show all';ntMore.title='Show all '+items.length+' notice'+(items.length>1?'s':'')}
+ if(hidden||cut){ntMore.hidden=false;ntMore.textContent=hidden?fill(T.moreButton,{n:hidden}):I18.t('work.contextMore');ntMore.title=I18.t('allNotices',{n:items.length})}
  else ntMore.hidden=true;
 }
 // On a new install, until it is closed or a choice is made (prefsView.intro, as the note in the Usage card): what is read, and the
@@ -1810,8 +1873,8 @@ function fitNotices(){
 const ntIntro=$('#nt-intro');
 function introWidth(beside){
  if(ntIntro.hidden)return 0;
- const say=ntIntro.querySelector('.nt-say'),go=ntIntro.querySelector('.nt-go b');say.hidden=false;go.textContent='Change';if(!beside)return 0;
- if(ntIntro.offsetWidth>$('#notices').clientWidth/2){say.hidden=true;go.textContent='What is read'}return ntIntro.offsetWidth+8;
+ const say=ntIntro.querySelector('.nt-say'),go=ntIntro.querySelector('.nt-go b');say.hidden=false;go.textContent=I18.t('ui.change2');if(!beside)return 0;
+ if(ntIntro.offsetWidth>$('#notices').clientWidth/2){say.hidden=true;go.textContent=I18.t('ui.whatIsRead')}return ntIntro.offsetWidth+8;
 }
 // Closed with the keyboard, the focus goes on to the button whose menu has the same choices.
 function drawIntro(){const on=prefsView.intro&&!orca.web;if(ntIntro.hidden===!on)return;if(!on&&ntIntro.contains(document.activeElement))$('#settings').focus({preventScroll:true});ntIntro.hidden=!on;fitNotices()}
@@ -1854,7 +1917,7 @@ const {hasPrompts,withoutPrompts}=window.BotPrefs;
 function cleanCopy(){try{const k='bot-control.'+SAVED,v=JSON.parse(localStorage.getItem(k)||'null');if(hasPrompts(v))localStorage.setItem(k,JSON.stringify(withoutPrompts(v)))}catch{}}
 function dropPrompts(){
  cleanCopy();if(!data)return;
- data=withoutPrompts(data);flows=data.flows||[];if(paneHidden())lateRender=true;else render();
+ data=withoutPrompts(data);botList.changed();flows=data.flows||[];if(paneHidden())lateRender=true;else render();
 }
 function apply(snapshot,cached=false){
  const wasCached=!!data?.cached;
@@ -1876,7 +1939,7 @@ function apply(snapshot,cached=false){
 }
 function skeleton(){
  tabTo(ui.tab);
- nowEl.innerHTML='<div class="summary">'+FILTERS.map(([k,l])=>'<span class="sum zero"><span class="n">–</span><span class="l">'+l+'</span></span>').join('')+'</div>'+
+ nowEl.innerHTML='<div class="summary">'+FILTERS.map(k=>'<span class="sum zero">'+metric(null,T.filters[k],false)+'</span>').join('')+'</div>'+
   '<div class="skel" style="min-height:44px;margin-bottom:8px"></div>'.repeat(3);
  map.classList.add('loading');
  $('#stamp').textContent='';
@@ -1894,7 +1957,8 @@ const withTimeout=(p,ms)=>Promise.race([Promise.resolve(p).catch(()=>null),new P
 // filter, folds and "show more", the bot whose details are open with its scroll,
 // each tab's page scroll, and the usage range. Traces need nothing saved: their weights come from the
 // messages' own times in the saved map, so their decay simply continues.
-const UI_KEY='uiState',UI_WAIT=250,UI_TTL=12*3600000;
+// The editor tab (tab.js) keeps a view of its own: beside the side panel, neither puts its bot or tab into the other.
+const inTab=root.dataset.surface==='tab',UI_KEY=inTab?'uiState:tab':'uiState',UI_WAIT=250,UI_TTL=12*3600000;
 const uiStore={
  async get(){try{if(orca.storage?.get)return await orca.storage.get(UI_KEY)}catch{}return null},
  set(v){try{orca.storage?.set?.(UI_KEY,v)?.catch?.(()=>{})}catch{}}
@@ -1904,7 +1968,7 @@ let uiSaveT=0,uiRestoring=false,pendingUiRestore=null;
 function uiSnapshot(){
  pageScroll[ui.tab]=scrollY;
  return {v:2,at:Date.now(),project:ui.project,tab:ui.tab,filter:ui.workFilter,selected:ui.selected||null,target:ui.target||null,
-  detailScroll:ui.selected?dBody.scrollTop:0,scroll:{...pageScroll},usage:ui.usage||null,workerCards:!!ui.workerCards,
+  detailScroll:ui.selected?dBody.scrollTop:0,scroll:{...pageScroll},usage:ui.usage||null,workerCards:!!ui.workerCards,day:!!ui.day,
   open:[...ui.open].filter(([k])=>typeof k==='string').slice(-300),shown:[...ui.shown].slice(-200),actTab:[...ui.actTab].slice(-50)};
 }
 function saveUi(){if(uiRestoring)return;clearTimeout(uiSaveT);uiSaveT=setTimeout(saveUiNow,400)}
@@ -1917,14 +1981,14 @@ function restoreUi(u){
  // The tab seen last, however long ago; 'all' the very first time, and every time when the person wants it so.
  projectTo(mapPrefs.allTab==='first'||typeof u?.project!=='string'?'all':u.project,{quiet:true}); // syncPages: only while there is such a page
  if(!u)return;
- ui.workerCards=u.workerCards===true;
+ ui.workerCards=u.workerCards===true;ui.day=u.day===true;
  if(u.usage&&typeof u.usage==='object')ui.usage=u.usage;
  if(Date.now()-(u.at||0)>UI_TTL){
   for(const [k,v] of Array.isArray(u.open)?u.open:[])if(typeof k==='string'&&isWorkFold(k))ui.open.set(k,!!v);
   drawProjectTabs();return;
  }
  if(u.tab==='map'||u.tab==='now')ui.tab=u.tab;
- if(typeof u.filter==='string'&&FILTERS.some(([k])=>k===u.filter))ui.workFilter=u.filter;
+ if(typeof u.filter==='string'&&FILTERS.some(k=>k===u.filter))ui.workFilter=u.filter;
  for(const [k,v] of Array.isArray(u.open)?u.open:[])if(typeof k==='string')ui.open.set(k,!!v);
  for(const [k,v] of Array.isArray(u.shown)?u.shown:[])if(typeof k==='string'&&Number.isFinite(v))ui.shown.set(k,v);
  for(const [k,v] of Array.isArray(u.actTab)?u.actTab:[])if(typeof k==='string')ui.actTab.set(k,v);
@@ -1956,13 +2020,17 @@ async function load(force=false){
  $('#reload').disabled=true;$('#updating').hidden=false;
  try{
   orca.plugin.request('status',{},{signal:controller.signal,timeoutMs:15000}).then(s=>{if(loading)sourceLine(s)}).catch(()=>{});
-  const snapshot=await orca.plugin.request('snapshot',{force},{signal:controller.signal,timeoutMs:60000});
+  const snapshot=await orca.plugin.request('snapshot',{force,...(!orca.web&&prefsNow.listLook==='detailed'&&prefsNow.prompts==='on'?{listLook:'detailed'}:{})},{signal:controller.signal,timeoutMs:60000});
   sourceLine(snapshot);
   if(!snapshot||snapshot.error)throw Error('Unavailable');
   $('#live').style.display=snapshot.macOnly?'none':''; // nothing is read there, so there is nothing to be live
   const first=!data||data.cached,ans=snapshot.answers;delete snapshot.answers;
   if(ans)syncAnswers(ans,true);
+  if(prefsNow.listLook!=='detailed'||snapshot.promptsOff||orca.web||prefsNow.prompts!=='on')delete snapshot.lastSaid;
+  if(snapshot.putOff)putOff.take(snapshot.putOff);delete snapshot.putOff;
+  const commands=snapshot.panelCommands;delete snapshot.panelCommands;
   apply(snapshot);absorb(flows,!first);
+  if(commands||commandWaiting)takePanelCommand();
   {const v=forSaving(snapshot);if(v)saved.set(v)}
  }catch(e){if(!controller.signal.aborted){console.warn('Bot Control sync',e);freshness(true)}}
  finally{loading=false;$('#reload').disabled=false;$('#updating').hidden=true}
@@ -1997,12 +2065,44 @@ async function mail(now=false){
 }
 // Pushed by the worker the moment Orca's files change. Each change
 // edits the snapshot; render() derives the state again.
+// A command can open a fresh panel. Claim it once, only in a visible native
+// panel with live data. A command never selects an answer or sends a message.
+let nextDecisionKey='',commandWaiting=false;
+// The worker shows the side panel for a command, so an editor tab leaves it to that panel.
+async function takePanelCommand(){
+ if(orca.web||inTab)return;
+ if(paneHidden()||!data||data.cached||!st){commandWaiting=true;return}
+ commandWaiting=false;
+ const cmd=await orca.plugin.request('panelCommand',{}).catch(()=>null);
+ if(!cmd||paneHidden()||!st)return;
+ if(cmd.action==='next'){
+  const choices=st.decisions.filter(t=>!['sent','sending','undo'].includes(t.answer)&&!t.unsure&&(!cmd.project||projectOfBot(t.bot)===cmd.project));
+  if(!choices.length){toast(I18.t('ui.noWaitingDecisions'));return}
+  const chosen=choices[(choices.findIndex(t=>t.key===nextDecisionKey)+1)%choices.length];
+  nextDecisionKey=chosen.key;openDetail(chosen.bot,chosen.key);
+  requestAnimationFrame(()=>{
+   const b=dBody.querySelector('[data-key="'+CSS.escape(chosen.key)+'"] [data-act=dexpand]');
+   b?.focus({preventScroll:true});b?.scrollIntoView({block:'nearest'});
+  });
+ }else if(cmd.action==='find'||cmd.action==='usage'){
+  if(ui.setup||ui.selected)closeDetail(false);
+  tabTo('map');
+  if(cmd.action==='find'){
+   if(!mapListOn()){ui.findList=true;drawMap()}
+   $('#bot-find').focus();$('#bot-find').select();
+  }else if(prefsNow.hideUsage==='on'||prefsNow.usage==='off')openSettings('usage');
+  else {const area=$('#usage');area.tabIndex=-1;area.focus({preventScroll:true});area.scrollIntoView({block:'start'});}
+ }
+}
 function onLive(p){
  if(!p||typeof p!=='object')return;
+ if(p.command){takePanelCommand();return}
+ if('usageDetails' in p){if(typeof uWebUsageDetailsChanged==='function')uWebUsageDetailsChanged(!!p.usageDetails,p.usageDetailsGen);return}
  if(p.usage){if(p.usage==='chosen')usageChanged();else loadUsage();return}
  if(p.prefs){if(!prefsAsked)takeAnswer(p.prefs);return}
  if(p.promptsOff)dropPrompts();
  if(p.answers){syncAnswers(p.answers);return}
+ if(p.putOff){if(putOff.take(p.putOff))putOff.show();return}
  if(p.mode){liveInfo={mode:p.mode,label:p.label,reason:p.reason||''};sourceLine({live:liveInfo})}
  // Oversized post, bots that came or went: reload even if the initial snapshot had failed (data === null).
  if(p.reload){if(loading)reloadSoon=true;else load();return}
@@ -2020,7 +2120,7 @@ function onLive(p){
  takePart(p);
  if(Array.isArray(p.workers))jobs=data.workers=p.workers;
  if('unread' in p)data.unread=p.unread||undefined;
- for(const k of ['unlinked','home','chats','warnings'])if(p[k])data[k]=p[k];
+ for(const k of ['unlinked','home','chats','chatSummary','warnings'])if(p[k])data[k]=p[k];
  // 0.6.3: live flows come without the bodies the panel already has (keep: 1); keep them by id.
  if(Array.isArray(p.flows)){const had=new Map((flows||[]).map(f=>[f.id,f.body]));flows=data.flows=p.flows.map(f=>{if(!f?.keep)return f;const {keep,...g}=f;return {...g,body:had.get(f.id)||''}})}
  // While a full read runs (it can take some seconds) news still shows at once; only a saved map waits for the first read.
@@ -2043,7 +2143,7 @@ function onAgent(event){
 // (IntersectionObserver). Hidden either way, it reads nothing and draws nothing; shown again, it
 // reads at once in the background (the page and its state never went away).
 let frameHidden=false,wasHidden=null,hiddenAt=0;
-const AWAY_MS=60000; // hidden for longer than this, the worker may have rested (its LOOKING_MS): what stands here is 'Live' again once it says so. A browser page (orca.web) keeps its worker awake, and knows itself when its line is gone
+const AWAY_MS=60000; // hidden for longer than this, the worker may have rested (its LOOKING_MS): what stands here is I18.t('ui.live') again once it says so. A browser page (orca.web) keeps its worker awake, and knows itself when its line is gone
 const paneHidden=()=>document.hidden||frameHidden;
 {let w=1,seen=true;const upd=()=>{const h=w===0||!seen;if(h===frameHidden)return;frameHidden=h;if(!booted)return;visibility();dispatchEvent(new Event('bc-pane'))};
  try{new ResizeObserver(es=>{for(const e of es)w=e.contentRect.width;upd()}).observe(document.documentElement)}catch{}
@@ -2071,6 +2171,7 @@ for(const event of ['workspace.changed','workspace.created','workspace.removed']
 document.addEventListener('visibilitychange',visibility);
 layoutMode();
 function bootPanel(){
+localize();
 booted=true;
 indicator();
 // 0.8.0: the view as it was (tab, filter, folds, the open bot), then the saved map,
@@ -2084,7 +2185,10 @@ skeleton();
  // A map saved while prompts were on shows none of them when they are off, or while nobody knows.
  const off=orca.web?kept?.promptsOff:prefsNow.prompts!=='on',snap=off?withoutPrompts(kept):kept;
  if(off&&(orca.web||prefsNow.prompts==='off'))cleanCopy();
- restoreUi(u);ui.tab={bots:'map',work:'now'}[prefsNow.open]||ui.tab; // the settings: Open on
+ restoreUi(u);
+ if(prefsNow.workerCards!=='default')ui.workerCards=prefsNow.workerCards==='on';
+ if(prefsNow.usageRange!=='last')ui.usage={...ui.usage,range:prefsNow.usageRange};
+ ui.tab=prefsNow.hideWork==='on'?'map':{bots:'map',work:'now'}[prefsNow.open]||ui.tab; // the settings: Open on
  // 0.8.3: always through tabTo, which sets the buttons and the views from ui.tab (the restored one).
  tabTo(ui.tab);
  try{restoreSnap(snap)}catch(e){console.warn('Bot Control saved map',e)}

@@ -11,7 +11,7 @@ function ownerCard(box){
  b.innerHTML='<span class="me-box"><span class="av noimg"><em aria-hidden="true"></em></span><span class="me-t"><b></b></span></span><span class="me-d" hidden></span>';
  box.append(b);
  if(!orca.web&&!data?.macOnly){
-  const e=document.createElement('button');e.type='button';e.className='me-edit';e.title='Edit your name and picture';e.setAttribute('aria-label',e.title);e.innerHTML=PENCIL;
+  const e=document.createElement('button');e.type='button';e.className='me-edit';e.innerHTML=PENCIL;
   e.onclick=ev=>{ev.stopPropagation();openSettings('you')};box.append(e);
  }
  paintMe(box);return box;
@@ -29,6 +29,7 @@ function paintPhoto(av){
 // Shows the global pending-decision count below the bordered photo+name only when decisions wait; clicking opens Work.
 // 0.10.3: the line's room under the owner is kept with or without decisions (.me-wrap), so nothing moves when it comes or goes.
 function paintMe(box){
+ const e=box.querySelector('.me-edit');if(e){e.title=I18.t('ui.editYourNameAndPicture');e.setAttribute('aria-label',e.title)}
  const all=st?.totalDecisions??st?.taskCounts?.decisions??0,sent=Math.min(all,st?.totalHanded||0),n=all-sent,d=box.querySelector('.me-d');if(!d)return;
  // 0.10.4: "waiting" counts what still waits for the owner: an answer counts out when its bot has it (not at the
  // press: it may fail or be undone) and is named beside it, so it never reads as finished; one not handled in
@@ -37,13 +38,13 @@ function paintMe(box){
  if(nt&&nt.textContent!==me){nt.textContent=me;box.querySelector('.av em').textContent=firstLetter(me)}
  const truncated=!!(nt&&nt.scrollWidth>nt.clientWidth+0.5);
  if(nt){if(truncated)nt.title=me;else nt.removeAttribute('title')}
- const t=n?n+' decision'+(n>1?'s':'')+' waiting'+(sent?' · '+sent+' sent':'')+' ›':sent?sent+' answer'+(sent>1?'s':'')+' sent, not applied yet ›':'';
+ const t=n?I18.count('waiting',n)+(sent?' · '+I18.t('owner.sent',{n:sent}):'')+' ›':sent?I18.count('pending',sent)+' ›':'';
  if(d.textContent!==t)d.textContent=t;
  d.classList.toggle('on',!!n);d.classList.toggle('sent',!n&&!!sent);
  d.hidden=!t;
  box.classList.toggle('has-dec',!!n);
  const f=box.querySelector('.face');
- const actTip=n?'Show the '+n+' decision'+(n>1?'s':'')+' waiting for you in Work':sent?'Show the answers on their way in Work':'Press to see Work';
+ const actTip=n?I18.t('owner.show',{n}):sent?I18.t('ui.showTheAnswersOnTheirWayIn'):I18.t('ui.pressToSeeWork');
  const fTitle=truncated?me+' · '+actTip:actTip;
  if(f.title!==fTitle)f.title=fTitle;
  const aria=t?me+': '+t.replace(' ›',''):me;

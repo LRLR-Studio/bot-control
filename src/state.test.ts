@@ -3,6 +3,7 @@
 import { metaIn, metaOf, VIEW } from './two-projects.ts'
 import { assert, test } from 'orca/testing'
 import './state.js'
+import './lang-ko.js'
 import './layout.js'
 
 const S = (globalThis as any).BotState, B = (globalThis as any).BotLayout
@@ -193,10 +194,13 @@ test('0.5.1 item 1: every kind has a sentence, from one table of strings', () =>
   assert.equal(p({ kind: 'wait', actor: 'HELPER' }), 'Helper is waiting')
   assert.equal(p({ kind: 'done', actor: 'HELPER' }), 'Helper closed it')
   assert.equal(p({ kind: 'handoff', actor: '', to: '' }), 'Handoff')
-  // Strings live in one table; changing it changes the sentence.
-  const was = S.STRINGS.repeat
-  S.STRINGS.repeat = ' {n}번'
-  try { assert.equal(p({ kind: 'Failed', n: 2 }), 'Worker failed 2번') } finally { S.STRINGS.repeat = was }
+  // The same string table follows the selected catalog, including previously bound keys.
+  const was = S.i18n.lang
+  try {
+    S.i18n.choose('ko')
+    assert.equal(p({ kind: 'Failed', n: 2 }), '워커 실패 ×2')
+  } finally { S.i18n.choose(was) }
+  assert.equal(p({ kind: 'Failed', n: 2 }), 'Worker failed ×2')
 })
 
 test('0.5.1 items 5 and 8: Open leaves closed tasks out; running work with no task is a running row and is counted', () => {
@@ -936,4 +940,17 @@ test('forSaving: more open items than fit are stored without their details, then
   assert.equal(S.forSaving(snap(rows, { places: { HUGE: 'x'.repeat(S.SAVE_MAX) } }), NOW), null)
   // One that fits is as it was, and says nothing of parts.
   const few = S.forSaving(snap(rows.slice(0, 10)), NOW); assert.equal(few.items.length, 10); assert.equal(few.part, undefined)
+})
+
+test('usageAgents: merges byAgent alongside models when two rows belong to a renamed bot (#12)', () => {
+  const meta = { 'id-1': { id: 'id-1', name: 'Harbor', aliases: ['OldHarbor'] } }
+  const merged = S.usageAgents([
+    { bot: 'id-1', today: [100, 0, 0, 0], week: [100, 0, 0, 0], chat: 100, worker: 0, models: { 'claude-opus-5-6': { today: [100, 0, 0, 0], week: [100, 0, 0, 0] } }, byAgent: { claude: { today: [100, 0, 0, 0], week: [100, 0, 0, 0] } } },
+    { bot: 'OldHarbor', today: [300, 0, 0, 0], week: [300, 0, 0, 0], chat: 0, worker: 300, models: { 'gpt-6': { today: [300, 0, 0, 0], week: [300, 0, 0, 0] } }, byAgent: { codex: { today: [300, 0, 0, 0], week: [300, 0, 0, 0] } } }
+  ], meta)
+  assert.equal(merged.length, 1)
+  assert.equal(merged[0].bot, 'id-1')
+  assert.deepEqual(merged[0].today, [400, 0, 0, 0])
+  assert.deepEqual(merged[0].byAgent.claude.today, [100, 0, 0, 0])
+  assert.deepEqual(merged[0].byAgent.codex.today, [300, 0, 0, 0])
 })

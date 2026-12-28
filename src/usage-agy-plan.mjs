@@ -3,9 +3,9 @@
 // used. Every new session leaves an empty conversation in agy, so one is made once and resumed after.
 // The field is Antigravity's own extension: without it the name is simply empty.
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { AGY_BIN } from './paths.mjs'
 
 const DAY = 86400000, RETRY = 3600000, MAX_OUT = 1 << 20
@@ -17,6 +17,21 @@ export function normalizeGeminiPlan(value) {
   return clean ? clean.slice(0, GEMINI_PLAN_MAX).trim() : ''
 }
 const planName = tier => normalizeGeminiPlan(tier?.name).replace(/^Google AI\s+(?=\S)/i, '')
+
+// The folder agy is started in: agy may take what lies there for instructions, so it has to be this user's own, a real folder
+// (no link), and nobody else's to write in, now or before. Its name stays, because a session is resumed in the folder it was
+// made in. Throws when it is not so; then agy is not started and the plan has no name.
+export function ownFolder(path, uid = process.getuid()) {
+  const up = statSync(dirname(path))
+  if (up.uid !== uid && up.uid !== 0 || up.mode & 0o022 && !(up.mode & 0o1000)) throw Error('The temporary folder is open to others')
+  try { mkdirSync(path, { mode: 0o700 }) } catch (e) { if (e.code !== 'EEXIST') throw e }
+  const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+  try {
+    const s = fstatSync(fd)
+    if (!s.isDirectory() || s.uid !== uid || s.mode & 0o022) throw Error('The folder is not this user\'s own')
+    if (s.mode & 0o077) fchmodSync(fd, 0o700) // made by a version before 1.2
+  } finally { closeSync(fd) }
+}
 
 // Resolves {name, session, created}; never rejects. created: session/new was asked for.
 export function readAgyTier({ bin = AGY_BIN, session = '', mayCreate = true, cwd = join(tmpdir(), 'bot-control-agy'), timeout = 15000 } = {}) {
@@ -43,7 +58,7 @@ export function readAgyTier({ bin = AGY_BIN, session = '', mayCreate = true, cwd
       finish()
     }
     try {
-      mkdirSync(cwd, { recursive: true })
+      ownFolder(cwd)
       child = spawn(bin, ['acp'], { cwd, stdio: ['pipe', 'pipe', 'ignore'], shell: false })
     } catch { return finish() }
     timer = setTimeout(finish, timeout)

@@ -10,13 +10,13 @@ import { ORCA_DIR } from './paths.mjs'
 export const FILES = ['orchestration.db', 'bot-items.sqlite', 'bot-work.sqlite', 'agent-session-domain.db']
 // The number of a file is not given to another one on APFS; its birth time tells them apart where it could be.
 const idOf = path => { try { const s = statSync(path); return s.ino + '|' + s.birthtimeMs } catch { return null } }
-export function createDbFiles({ dir = ORCA_DIR, id = idOf } = {}) {
-  let ids = FILES.map(f => id(join(dir, f))), turn = 0, why = ''
+export function createDbFiles({ dir = ORCA_DIR, id = idOf, names = FILES } = {}) {
+  let ids = names.map(f => id(join(dir, f))), turn = 0, why = ''
   return {
     // Looks now. The number moves when a file was replaced, went away or came back.
     turn() {
-      const now = FILES.map(f => id(join(dir, f))), at = now.findIndex((x, i) => x !== ids[i])
-      if (at >= 0) { why = FILES[at] + (now[at] === null ? ' is gone' : ' was replaced'); ids = now; turn++ }
+      const now = names.map(f => id(join(dir, f))), at = now.findIndex((x, i) => x !== ids[i])
+      if (at >= 0) { why = names[at] + (now[at] === null ? ' is gone' : ' was replaced'); ids = now; turn++ }
       return turn
     },
     // What moved it last.

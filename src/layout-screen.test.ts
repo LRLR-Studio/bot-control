@@ -9,13 +9,13 @@ import './layout.js'
 const L = (globalThis as any).BotLayout, opt = { skip: !hasChrome && 'Chrome is not installed', timeout: 240000 }, none = (e: string[]) => assert.deepEqual(e, [])
 const snapOf = (bots: any[], raw: any, more: any = {}) => { const l = L.read(raw); return madeSnap(bots, L.classifyBots(bots, l), L.view(l, { rev: 'r' + JSON.stringify(raw || '').length, ...more })) as any }
 // What is wrong on the page shown now: names that are not in the snapshot, a name cut without a sign of it, a card out of the map, a page wider than the window.
-const BAD = `(() => { const R = map.getBoundingClientRect(), S = botControlMap.state, on = [...map.querySelectorAll('.c3')].filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden')
+const BAD = `(() => { const R = (map.hidden?document.querySelector('#bot-list'):map).getBoundingClientRect(), on = map.hidden?[...document.querySelectorAll('.bl-entry')]: [...map.querySelectorAll('.c3')].filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden')
   const t = document.body.cloneNode(true); t.querySelectorAll('script,style').forEach(e => e.remove())
   const own = window.__own = (window.__own || '') + JSON.stringify([__snap.layout, __snap.meta]).toLowerCase() // a name on the page is one of the snapshots shown so far (a name that went is kept hidden), never one the code brings along
   return { words: (t.textContent.match(/harbor|meadow|\\bsam\\b|gift cards|boat repairs|tugboat|coordinator/gi) || []).filter(w => !own.includes(w.toLowerCase())), wide: document.documentElement.scrollWidth - innerWidth,
-    out: on.map(e => [e.firstElementChild.dataset.bot || 'ME', e.firstElementChild.getBoundingClientRect()]).filter(([, r]) => r.left < -1 || r.right > innerWidth + 1 || r.top < R.top - 1 || r.bottom > R.bottom + 1).map(([id]) => id),
-    cut: on.flatMap(e => [...e.querySelectorAll('.name')]).filter(e => e.offsetWidth && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => e.textContent),
-    ids: on.map(e => e.firstElementChild.dataset.bot).filter(id => id && id !== 'ME'), errors: __errors } })()`
+    out: on.map(e => [e.dataset.row || e.firstElementChild.dataset.bot || 'ME', e.firstElementChild.getBoundingClientRect()]).filter(([, r]) => r.left < -1 || r.right > innerWidth + 1 || r.top < R.top - 1 || r.bottom > R.bottom + 1).map(([id]) => id),
+    cut: on.flatMap(e => [...e.querySelectorAll('.name,.bl-name')]).filter(e => e.offsetWidth && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => e.textContent),
+    ids: on.map(e => e.dataset.row || e.firstElementChild.dataset.bot).filter(id => id && id !== 'ME'), errors: __errors } })()`
 const pagesOf = (p: any) => p.evalJs(`[...document.querySelectorAll('.proj-tab')].map(e => e.dataset.project)`)
 async function look(p: any, name: string, want: string[]) {
   const seen = new Set<string>(), pages: string[] = await pagesOf(p)
@@ -131,11 +131,11 @@ test('pictures of one\'s own for the AIs: drawn in the place and size of the plu
   const usage = { v: 1, at: now, models: [], agents: [], totals: { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }, plans: {}, limits: ['claude', 'codex', 'antigravity'].map(lim), sources: {}, via: 'local' }
   const s = (rev: string, marks: any) => snapOf(madeBots(2), marks && { usage: { marks } }, { rev, art: { 'mark-claude': 1, 'mark-codex': 1, 'mark-gemini': 1 } })
   const marks = { claude: 'x', codex: { file: 'x', style: 'tint' }, gemini: 'x' }, art = { rev: 'one', art: { 'mark-claude': PIC(BOX), 'mark-codex': PIC(BOX), 'mark-gemini': PIC(BOX.replace('</svg>', '<path')) } }
-  const seen = `[...document.querySelectorAll('#usage .u-prov-h .ai-mark')].map(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [e.tagName.toLowerCase(), e.tagName === 'IMG' ? e.naturalWidth > 0 : c.maskImage.startsWith('url("blob:') && c.backgroundColor === getComputedStyle(document.body).color, r.width, r.height] })`, ours = ['svg', false, 13, 13]
-  const at = () => p.evalJs(`[...document.querySelectorAll('#usage .ai-mark')].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y] })`), next = async (v: any, a: any) => p.evalJs(`(async () => { __snap = ${JSON.stringify(v)}; __art = ${JSON.stringify(a)}; await load(true) })()`)
-  await p.boot(s('none', null), { art: null, usage }); await p.waitFor(`document.querySelectorAll('#usage .ai-mark').length >= 3`); assert.deepEqual(await p.evalJs(seen), [ours, ours, ours]); const places = await at()
+  const seen = `[...document.querySelectorAll('#usage .u-ag-cell .ai-mark')].map(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [e.tagName.toLowerCase(), e.tagName === 'IMG' ? e.naturalWidth > 0 : c.maskImage.startsWith('url("blob:') && c.backgroundColor === getComputedStyle(document.body).color, Math.round(r.width), Math.round(r.height)] })`, ours = ['svg', false, 11, 11]
+  const at = () => p.evalJs(`[...document.querySelectorAll('#usage .u-ag-cell .ai-mark')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)] })`), next = async (v: any, a: any) => p.evalJs(`(async () => { __snap = ${JSON.stringify(v)}; __art = ${JSON.stringify(a)}; await load(true) })()`)
+  await p.boot(s('none', null), { art: null, usage }); await p.waitFor(`document.querySelectorAll('#usage .u-ag-cell .ai-mark').length >= 3`); assert.deepEqual(await p.evalJs(seen), [ours, ours, ours]); const places = await at()
   await next(s('one', marks), art); await p.waitFor(`document.querySelector('#usage img.ai-mark')?.naturalWidth > 0`)
-  assert.deepEqual(await p.evalJs(seen), [['img', true, 13, 13], ['span', true, 13, 13], ours]); assert.deepEqual(await at(), places, 'nothing moved')
+  assert.deepEqual(await p.evalJs(seen), [['img', true, 11, 11], ['span', true, 11, 11], ours]); assert.deepEqual(await at(), places, 'nothing moved')
   await next(s('two', null), { rev: 'two', art: {} }); await p.waitFor(`!document.querySelector('#usage img.ai-mark')`); assert.deepEqual(await p.evalJs(seen), [ours, ours, ours])
 }))
 
@@ -178,7 +178,7 @@ test('each icon name draws a picture of its own, and the map says from the start
 
 test('only shared bots and no project: the map says nothing is missing; their words go by their role; the letter in the circle follows the name', opt, () => withPanel('bc-pair-', none, async p => {
   const raw = { bots: Object.fromEntries(['manager', 'ops', 'member'].map((role, i) => [madeId(i), { project: 'shared', role }])) }
-  await p.boot(snapOf(madeBots(2), raw)); assert.equal(await p.evalJs(`map.classList.contains('map-empty') || map.querySelector('.gb').dataset.empty`), '')
+  await p.boot(snapOf(madeBots(2), raw)); assert.equal(await p.evalJs(`map.classList.contains('map-empty') || map.querySelector('.map-none')?.textContent || ''`), '')
   await p.boot(snapOf(madeBots(3), raw)); assert.deepEqual(await p.evalJs(`data.bots.map(family)`), ['Shared · Admin', 'Shared · Ops', 'Shared'])
   await p.evalJs(`__live({ ownerName: 'Mina' }); 0`); await p.waitFor(`map.querySelector('.me-t b').textContent === 'Mina'`); assert.equal(await p.evalJs(`map.querySelector('.me .av em').textContent`), 'M')
 }))

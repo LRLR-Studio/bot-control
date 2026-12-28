@@ -1,3 +1,4 @@
+// 640 is the narrowest view that has map cards and their hover controls.
 // Hover card Bot -> Chat -> Worker relationship diagram (wide) and tree (narrow):
 // exact chat-worker links (unknown -> Unlinked, no guessing), status colors + text (Running, Quiet 30m+,
 // Failed, Done), multi-item #n +k badge from state.js items[], collapsed idle chats, bottom-card 0.4s
@@ -205,7 +206,7 @@ test('hover card: wide 2-col relationship graph (no Bot col) vs narrow tree, liv
     afterCards.filter(own).forEach((r: any, k: number) => mid(r).forEach((v, i) => assert.ok(Math.abs(v - mid(beforeCards.filter(own)[k])[i]) <= 1.5, r[0] + ' stays in place')))
 
     // Resize narrow while open -> switches immediately to Tree with same content
-    await p.size(600, 900) // the list (0.15.2: from 640 px)
+    await p.size(640, 900) // The narrow map still uses a tree.
     // The card stands elsewhere now, and the hover card with it: the pointer goes along, or it would rightly close.
     await sleep(60); await p.mouse('mouseMoved', ...await p.evalJs(`(() => { const r = document.getElementById('peek').getBoundingClientRect(); return [r.left + 20, r.top + 12] })()`))
     await sleep(300)
@@ -284,7 +285,7 @@ test('hover card: bottom bot card 0.4s hover + click opens Details (never chat),
 test('hover card: read-only web view hides open-chat buttons and arrows while keeping Details, and untrusted HTML tags never execute (XSS)', { skip: !hasChrome, timeout: 60000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-sec-')
   try {
-    // 1. XSS test in both graph (1200px) and tree (340px) modes
+    // 1. XSS test in both graph (1200px) and tree (640px) modes
     await p.boot(richSnapshot(now, 'xss'), { width: 1200, height: 1000 })
     await p.hover('#map .node[data-bot="id-harbor-boat"] .face')
     await p.waitFor(`document.getElementById('peek')?.hidden === false`)
@@ -301,7 +302,7 @@ test('hover card: read-only web view hides open-chat buttons and arrows while ke
     assert.equal(xssWide.scripts, 0, 'no injected script tags in graph mode')
     assert.ok(xssWide.text.includes('<img src=x onerror='), 'raw tag shown safely as text')
 
-    await p.size(340, 800)
+    await p.size(640, 800)
     await sleep(250)
     const xssNarrow = await p.evalJs(`({
       layout: document.getElementById('peek').dataset.layout,
@@ -348,7 +349,7 @@ test('hover card: with the pointer in it, workers that start and end never close
     return { open: !e.hidden && !peekShut, above: r.top < n.top, over: Math.min(r.bottom, n.bottom) - Math.max(r.top, n.top), out: Math.max(-r.top, r.bottom - innerHeight), l: r.left, t: r.top, w: r.width, h: r.height,
       cards: JSON.stringify([...document.querySelectorAll('.node[data-bot]')].map(x => { const q = x.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(v => Math.round(v * 10)) })) } })()`)
   try {
-    for (const [width, height] of [[340, 900], [340, 760], [1200, 1000], [1200, 800]]) {
+    for (const [width, height] of [[640, 900], [640, 760], [1200, 1000], [1200, 800]]) {
       const at = width + 'x' + height
       await p.boot(idle, { width, height })
       await p.evalJs(`document.querySelector('#map .node[data-bot="id-harbor-boat"] .face').scrollIntoView({ block: 'nearest' });0`)
@@ -428,7 +429,7 @@ const FOCUS = `(() => { const e = document.getElementById('peek'), a = document.
 test('hover card: the keyboard focus stays on the same chat or worker when live data draws it again; gone: inside it, open', { skip: !hasChrome, timeout: 60000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-focus-')
   try {
-    for (const width of [340, 1200]) {
+    for (const width of [640, 1200]) {
       await p.boot(pressSnap(now), { width, height: 1000 })
       // the pointer rests on the map's edge: over the map the ring does not turn (a turning ring opens no hover card)
       const edge = await p.evalJs(`(() => { const r = document.getElementById('map').getBoundingClientRect(); return [r.left + 3, Math.min(innerHeight - 8, r.bottom - 8)] })()`)
@@ -545,7 +546,7 @@ async function openMany(p: any, s: any) {
 test('hover card: up to 10 workers show; beyond it the longest ended fold into "+N done", never a running, quiet or failed one; idle chats keep theirs', { skip: !hasChrome, timeout: 90000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-many-')
   try {
-    for (const [width, height] of [[340, 844], [1200, 1000], [2128, 1400]]) {
+    for (const [width, height] of [[640, 844], [1200, 1000], [2128, 1400]]) {
       await p.boot(manySnap(now, [{ k: 'A', on: true, done: 9 }]), { width, height })
       const at = (s: string) => width + ': ' + s
       for (const [name, chats, un, shown, folds, idle] of [
@@ -571,7 +572,8 @@ test('hover card: up to 10 workers show; beyond it the longest ended fold into "
           const g = document.querySelector('#peek .pk-rel-row,#peek .pk-tree-chat'), c = g.querySelector('.pk-rel-chat,.pk-tree-cbtn'), w = g.querySelector('.pk-rel-wk,.pk-tree-wbtn')
           return { chat: see(c) && /Working|Answering/.test(c.textContent), row: !w || see(w), gap: w && c.matches('.pk-rel-chat') ? Math.abs(w.getBoundingClientRect().top - c.getBoundingClientRect().top) : 0, run: [...document.querySelectorAll('#peek [data-act="worker"]')].filter(e => !e.querySelector('.st-done,.st-failed') && !see(e)).length } })()`)
         assert.ok(first.chat && first.row && first.gap < 1, at(name) + ': the working chat first, level with its first worker ' + JSON.stringify(first))
-        if (!name.startsWith('12') && width > 340) assert.equal(first.run, 0, at(name) + ': every running worker shows at once')
+        // Only the two-column graph has room for all ten workers at once.
+        if (!name.startsWith('12') && width >= 960) assert.equal(first.run, 0, at(name) + ': every running worker shows at once')
       }
       // Newest ended first: the ones that show ended last
       const g = (await openMany(p, manySnap(now, [{ k: 'A', on: true, done: 30, run: 1 }]))).groups[0]
@@ -587,7 +589,7 @@ test('hover card: "+N done" opens all of that chat by mouse and keyboard, folds 
   const FOLD = (k: string) => `#peek .pk-done-fold[data-fold="done tok-${k}"]`
   const press = async (sel: string) => { await p.evalJs(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'nearest' });0`); await sleep(60); await p.press(sel); await sleep(150) }
   try {
-    for (const [width, height] of [[340, 844], [1200, 1000]]) {
+    for (const [width, height] of [[640, 844], [1200, 1000]]) {
       await p.boot(manySnap(now, chats()), { width, height })
       const was = await openMany(p, manySnap(now, chats())), rect = `(() => { const r = document.getElementById('peek').getBoundingClientRect(); return [r.left, r.top, r.right].map(Math.round) })()`
       const nodes = `[...document.querySelectorAll('.node')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) + '' }).join('|')`
@@ -659,7 +661,7 @@ function customWorkersSnap(now: number, chats: { k: string, on?: boolean, worker
 test('hover card: fold label says "+N ended" when Stopped is mixed in, and "+N done" when all folded are Done', { skip: !hasChrome, timeout: 60000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-ended-')
   try {
-    for (const [width, height] of [[340, 844], [1200, 1000]]) {
+    for (const [width, height] of [[640, 844], [1200, 1000]]) {
       await p.boot(customWorkersSnap(now, [{ k: 'A', on: true, workers: [['Completed', 12]] }]), { width, height })
       // All Completed folded -> +2 done
       let got = await openMany(p, customWorkersSnap(now, [{ k: 'A', on: true, workers: [['Completed', 12]] }]))
@@ -693,7 +695,7 @@ test('hover card: fold label says "+N ended" when Stopped is mixed in, and "+N d
 test('hover card: opening a fold scrolls inside the hover card so the first rows show, without scrolling the page', { skip: !hasChrome, timeout: 60000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-scroll-')
   try {
-    for (const [width, height] of [[340, 844], [1200, 1000]]) {
+    for (const [width, height] of [[640, 844], [1200, 1000]]) {
       const snap = manySnap(now, [{ k: 'A', on: true, run: 9, done: 12 }])
       await p.boot(snap, { width, height })
       // Make page taller so we can prove the page itself is never scrolled
@@ -733,7 +735,7 @@ test('hover card: opening a fold scrolls inside the hover card so the first rows
 test('hover card: Unlinked with a running worker sits above idle chats that only have ended workers', { skip: !hasChrome, timeout: 60000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-unlinked-')
   try {
-    for (const [width, height] of [[340, 844], [1200, 1000]]) {
+    for (const [width, height] of [[640, 844], [1200, 1000]]) {
       const liveUnlinked = customWorkersSnap(now, [
         { k: 'Live', on: true, workers: [['In progress', 1]] },
         { k: 'EndedOnly', workers: [['Completed', 2]] }
@@ -786,8 +788,8 @@ test('hover card: pressing the same spot again after a fold auto-scrolls closes 
     opens: __reqs.filter(r => r[0] === 'openItem' || r[0] === 'openWorker').length
   })`)
   try {
-    // Mouse at 1200 & 340: same spot without moving closes fold even after 800ms
-    for (const [w, h] of [[1200, 1000], [340, 844]]) {
+    // Mouse at 1200 & 640: same spot without moving closes fold even after 800ms
+    for (const [w, h] of [[1200, 1000], [640, 844]]) {
       let [x, y] = await openFoldAtBottom(w, h)
       await p.mouse('mouseMoved', x, y)
       await clickAt(x, y); await sleep(800)
@@ -816,15 +818,15 @@ test('hover card: pressing the same spot again after a fold auto-scrolls closes 
       await clickAt(wx, wy); await sleep(200)
       assert.equal((await state()).opens, 1, w + ': mouse after wheel opens worker normally')
     }
-    // Touch at 340: quick second tap (120ms) closes fold; late tap (600ms) opens worker row
-    let [tx, ty] = await openFoldAtBottom(340, 844)
+    // Touch at 640: quick second tap (120ms) closes fold; late tap (600ms) opens worker row
+    let [tx, ty] = await openFoldAtBottom(640, 844)
     await tapAt(tx, ty); await sleep(120)
     await tapAt(tx, ty); await sleep(200)
     let ts = await state()
     assert.equal(ts.open, false, 'touch quick double-tap closes fold')
     assert.equal(ts.opens, 0, 'touch quick double-tap opens no item')
 
-    ;[tx, ty] = await openFoldAtBottom(340, 844)
+    ;[tx, ty] = await openFoldAtBottom(640, 844)
     await p.mouse('mouseMoved', tx, ty)
     await tapAt(tx, ty); await sleep(600)
     assert.equal((await state()).hidden, false, 'touch delayed tap: peek still open')
@@ -842,12 +844,12 @@ test('hover card: pressing the same spot again after a fold auto-scrolls closes 
   } finally { await p.close() }
 })
 
-test('hover card: sticky chat header stays opaque in dark and light themes at width 340 (resting, disabled, hovered)', { skip: !hasChrome, timeout: 60000 }, async () => {
+test('hover card: sticky chat header stays opaque in dark and light themes at width 640 (resting, disabled, hovered)', { skip: !hasChrome, timeout: 60000 }, async () => {
   const now = Date.now(), p = await openPanel('bc-hover-opaque-')
   try {
     for (const theme of ['dark', 'light']) {
       const snap = manySnap(now, [{ k: 'A', on: true, run: 9, done: 5 }])
-      await p.boot(snap, { width: 340, height: 844, theme })
+      await p.boot(snap, { width: 640, height: 844, theme })
       await openMany(p, snap)
       const check = async (label: string) => {
         const res = await p.evalJs(`(() => {
@@ -877,6 +879,30 @@ test('hover card: sticky chat header stays opaque in dark and light themes at wi
       await check('hovered')
       await p.evalJs(`const c = document.querySelector('#peek .pk-tree-cbtn'); c.disabled = true; 0`)
       await check('disabled')
+    }
+    assert.deepEqual(await p.evalJs('window.__errors'), [])
+  } finally { await p.close() }
+})
+
+test('hover card: undated working chats use the local time label in both layouts', { skip: !hasChrome }, async () => {
+  const p = await openPanel('bc-hover-time-')
+  try {
+    const snap = richSnapshot(Date.now(), '1/1')
+    snap.chats['id-harbor-boat'][0][3] = 0
+    await p.boot(snap)
+    const times = { en: 'just now', ko: '방금', ja: 'たった今', 'zh-CN': '刚刚', 'zh-TW': '剛剛', es: 'ahora mismo', fr: 'à l’instant', de: 'gerade eben', pt: 'agora', ru: 'только что', tr: 'şimdi' }
+    for (const [lang, label] of Object.entries(times)) {
+      const result = await p.evalJs(`(() => {
+        I18.choose(${JSON.stringify(lang)})
+        const f = peekFacts('id-harbor-boat')
+        const time = (mode, selector) => {
+          const el = document.createElement('div')
+          el.innerHTML = peekHtml(f, mode)
+          return el.querySelector(selector)?.textContent
+        }
+        return [I18.lang, time('graph', '.pk-rel-cago'), time('tree', '.pk-tc-ago')]
+      })()`)
+      assert.deepEqual(result, [lang, label, label])
     }
     assert.deepEqual(await p.evalJs('window.__errors'), [])
   } finally { await p.close() }

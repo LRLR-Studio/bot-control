@@ -27,6 +27,16 @@ function minimalSnap(now: number) {
   }
 }
 
+// A narrow panel boots straight into the list. A hidden map or an unrelated
+// node left over from an early resize is not evidence that either bot loaded.
+function painted(width: number, bots: string[]) {
+  const list = width < 640
+  const selector = list ? '#bot-roster .bl-entry[data-row]' : '#map .node[data-bot]'
+  const key = list ? 'row' : 'bot'
+  return `!!window.__bcBoot && ${JSON.stringify(bots)}.every(id =>
+    [...document.querySelectorAll('${selector}')].some(el => el.dataset.${key} === id && el.getClientRects().length))`
+}
+
 function attachErrorCollectors(cdp: Awaited<ReturnType<typeof launchCdpChrome>>, out: string[]) {
   cdp.on('Runtime.exceptionThrown', (p: any) => {
     const desc = p?.exceptionDetails?.exception?.description || p?.exceptionDetails?.text || 'exception'
@@ -117,7 +127,7 @@ test('boot order: delayed script loads (0-150ms) and early resize/key events pro
       }
       let ready = false
       for (let t = 0; t < 150; t++) {
-        if (await cdp.evalJs('!!window.__bcBoot && document.querySelectorAll(".node").length > 0')) { ready = true; break }
+        if (await cdp.evalJs(painted(c.w, snap.bots))) { ready = true; break }
         await sleep(60)
       }
       assert.ok(ready, `panel booted on run ${i} (${c.w}px, ${c.mode})`)
@@ -194,7 +204,7 @@ test('boot order: fresh Chrome loading via real web.mjs server produces 0 consol
         await cdp.send('Page.navigate', { url: `http://127.0.0.1:${pxPort}/` })
         let ready = false
         for (let t = 0; t < 150; t++) {
-          if (await cdp.evalJs('!!window.__bcBoot && document.querySelectorAll(".node").length > 0')) { ready = true; break }
+          if (await cdp.evalJs(painted(vp.w, snap.bots))) { ready = true; break }
           await sleep(60)
         }
         assert.ok(ready, `web.mjs panel booted at ${vp.w}px`)

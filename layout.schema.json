@@ -1,0 +1,1089 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bot Control layout",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "v": {
+      "type": "integer"
+    },
+    "owner": {
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10
+        },
+        "photo": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 40,
+          "title": "Your name",
+          "description": "Override the display name from Orca. Up to 40 characters.",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "shared": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "short": {
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "left",
+              "right",
+              "top",
+              "bottom"
+            ]
+          },
+          "icon": {
+            "type": "string"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "style": {
+                    "enum": [
+                      "tint",
+                      "plain",
+                      "plate"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "light": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "line": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "head": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "tint": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "dark": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "line": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "head": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "tint": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 40
+          },
+          "match": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "maxItems": 4
+    },
+    "bots": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "manager",
+              "member",
+              "ops",
+              "remote"
+            ]
+          },
+          "order": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "was": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200
+          },
+          "seat": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "web": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50
+        },
+        "usageDetails": {
+          "type": "boolean",
+          "title": "Web usage details",
+          "description": "Allow the browser view to request minimized per-bot usage details (anonymous labels and numbers only). Off by default.",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "seats": {
+      "type": "string"
+    },
+    "otherComputers": {
+      "type": "boolean"
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "askGemini": {
+          "enum": [
+            "limits",
+            "limits and plan",
+            "no"
+          ]
+        },
+        "apiCredit": {
+          "type": "object",
+          "properties": {
+            "monthlyUsd": {
+              "type": "number"
+            },
+            "since": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "remainingFile": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "const": "auto"
+            },
+            {
+              "type": "string",
+              "pattern": "^[~/].*\\.json$"
+            }
+          ]
+        },
+        "notes": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "ends": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "marks": {
+          "type": "object",
+          "properties": {
+            "codex": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "style": {
+                      "enum": [
+                        "tint",
+                        "plain",
+                        "plate"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "claude": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "style": {
+                      "enum": [
+                        "tint",
+                        "plain",
+                        "plate"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "gemini": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "style": {
+                      "enum": [
+                        "tint",
+                        "plain",
+                        "plate"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "view": {
+          "enum": [
+            "table",
+            "timeline"
+          ],
+          "title": "Usage view",
+          "description": "Compare providers or show reset times.",
+          "default": "table"
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 200,
+          "title": "Agent order",
+          "description": "Provider IDs to place first.",
+          "default": []
+        },
+        "hidden": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 200,
+          "title": "Hidden agents",
+          "description": "Omit these provider IDs from the limits comparison.",
+          "default": []
+        },
+        "range": {
+          "enum": [
+            "last",
+            "24h",
+            "7d"
+          ],
+          "title": "Usage range",
+          "description": "Start with this period or restore the last.",
+          "default": "last"
+        },
+        "warningPercent": {
+          "enum": [
+            0,
+            5,
+            10,
+            15,
+            20,
+            25,
+            30,
+            50
+          ],
+          "title": "Low limit",
+          "description": "Highlight limits at this percentage left. Zero disables this warning.",
+          "default": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "outside": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Status bar",
+          "description": "Show local activity in the right status bar.",
+          "default": "on"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "decisions",
+              "working",
+              "stuck",
+              "limit"
+            ]
+          },
+          "maxItems": 200,
+          "title": "Status fields",
+          "description": "Choose decisions, working, stuck or limit.",
+          "default": [
+            "decisions",
+            "working"
+          ]
+        },
+        "hideZero": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Hide zero",
+          "description": "Hide the status item when all chosen counts are zero.",
+          "default": "off"
+        },
+        "project": {
+          "type": "string",
+          "maxLength": 40,
+          "title": "Project",
+          "description": "Restrict counts to a project id. Empty means all projects.",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "notifications": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Desktop notifications",
+          "description": "Alert on newly observed events. Off until enabled.",
+          "default": "off"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "decision",
+              "failure",
+              "stopped",
+              "finished",
+              "limit"
+            ]
+          },
+          "maxItems": 200,
+          "title": "Notification events",
+          "description": "Choose decision, failure, stopped, finished or limit.",
+          "default": [
+            "decision",
+            "failure"
+          ]
+        },
+        "below": {
+          "enum": [
+            10,
+            5,
+            15,
+            20,
+            25,
+            30,
+            50
+          ],
+          "title": "Low limit alert",
+          "description": "Notify at or below this percentage of remaining usage.",
+          "default": 10
+        },
+        "quiet": {
+          "type": "string",
+          "pattern": "^$|^(?:[01][0-9]|2[0-3]):[0-5][0-9]-(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Quiet hours",
+          "description": "Local time HH:MM-HH:MM. Empty disables quiet hours.",
+          "default": ""
+        },
+        "mutedBots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 200,
+          "title": "Muted bots",
+          "description": "Local bot IDs to exclude from alerts.",
+          "default": []
+        },
+        "mutedProjects": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 200,
+          "title": "Muted projects",
+          "description": "Project IDs to exclude from alerts.",
+          "default": []
+        },
+        "titles": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Show titles",
+          "description": "Include sanitised task titles in system alerts.",
+          "default": "off"
+        }
+      },
+      "additionalProperties": false
+    },
+    "look": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "enum": [
+            "auto",
+            "en",
+            "ko",
+            "ja",
+            "zh-CN",
+            "zh-TW",
+            "es",
+            "fr",
+            "de",
+            "pt",
+            "ru",
+            "tr"
+          ],
+          "title": "Language",
+          "description": "Follow Orca in the panel and the browser language on the web, or choose a language. Unsupported languages use English.",
+          "default": "auto"
+        },
+        "theme": {
+          "enum": [
+            "orca",
+            "light",
+            "dark"
+          ],
+          "title": "Theme",
+          "description": "Follow Orca or select a theme.",
+          "default": "orca"
+        },
+        "motion": {
+          "enum": [
+            "on",
+            "calm",
+            "off"
+          ],
+          "title": "Motion",
+          "description": "Reduce or stop animation.",
+          "default": "on"
+        },
+        "clock": {
+          "enum": [
+            "24h",
+            "12h"
+          ],
+          "title": "Clock",
+          "description": "Choose the clock format.",
+          "default": "24h"
+        },
+        "open": {
+          "enum": [
+            "last",
+            "bots",
+            "work"
+          ],
+          "title": "Open on",
+          "description": "Restore the last tab or start on Bots or Work.",
+          "default": "last"
+        },
+        "botView": {
+          "enum": [
+            "map",
+            "list"
+          ],
+          "title": "Bots view",
+          "description": "The default above 639 pixels.",
+          "default": "map"
+        },
+        "botDetails": {
+          "enum": [
+            "chats",
+            "tasks"
+          ],
+          "title": "Bot details",
+          "description": "Group workers by chat or start with Now.",
+          "default": "chats"
+        },
+        "timeline": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Work timeline",
+          "description": "Add a List and Timeline switch to Work: when each bot’s workers ran and what waited for you in the last 24 hours.",
+          "default": "off"
+        },
+        "putOff": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Put off decisions",
+          "description": "Leave a waiting decision out for an hour or until tomorrow, also from the status bar and alerts. In this Orca only. Nothing is sent.",
+          "default": "off"
+        },
+        "answerTimes": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Waiting times",
+          "description": "Show how long each decision has waited, and how long your answer took.",
+          "default": "off"
+        },
+        "fontSize": {
+          "enum": [
+            "normal",
+            "large",
+            "small"
+          ],
+          "title": "Text size",
+          "description": "Scale text outside the fixed map cards.",
+          "default": "normal"
+        },
+        "density": {
+          "enum": [
+            "normal",
+            "compact",
+            "roomy"
+          ],
+          "title": "Row spacing",
+          "description": "Change list and detail spacing.",
+          "default": "normal"
+        },
+        "tabOrder": {
+          "enum": [
+            "default",
+            "workFirst",
+            "usageFirst"
+          ],
+          "title": "Tab order",
+          "description": "Place Work or Usage first.",
+          "default": "default"
+        },
+        "hideWork": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Hide Work",
+          "description": "Hide the Work tab.",
+          "default": "off"
+        },
+        "hideUsage": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Hide Usage",
+          "description": "Hide the tab without changing background export. Use read.usage to stop reading.",
+          "default": "off"
+        },
+        "hiddenBots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 200,
+          "title": "Hidden bots",
+          "description": "Bot IDs to omit from Bots. Work and decisions remain available.",
+          "default": []
+        },
+        "accent": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "title": "Accent",
+          "description": "Highlight controls with a six-digit hex colour.",
+          "default": ""
+        },
+        "needsColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "title": "Decisions",
+          "description": "Colour for waiting decisions.",
+          "default": ""
+        },
+        "workingColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "title": "Working",
+          "description": "Colour for running work.",
+          "default": ""
+        },
+        "quietColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "title": "Stuck",
+          "description": "Colour for waits.",
+          "default": ""
+        },
+        "failedColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "title": "Failure",
+          "description": "Colour for failures.",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "list": {
+      "type": "object",
+      "properties": {
+        "look": {
+          "enum": [
+            "compact",
+            "first",
+            "detailed"
+          ],
+          "title": "List look",
+          "description": "Use one line, put current work first or add details.",
+          "default": "compact"
+        },
+        "folded": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 200,
+          "title": "Folded groups",
+          "description": "Group keys saved when folding a list.",
+          "default": []
+        },
+        "sort": {
+          "enum": [
+            "layout",
+            "name",
+            "recent"
+          ],
+          "title": "List order",
+          "description": "Sort within groups.",
+          "default": "layout"
+        },
+        "hideIdle": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Hide idle bots",
+          "description": "Exclude idle bots until searching.",
+          "default": "off"
+        },
+        "hideColumns": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "task",
+              "counts",
+              "time"
+            ]
+          },
+          "maxItems": 200,
+          "title": "Hidden columns",
+          "description": "Hide task, counts or time in list rows.",
+          "default": []
+        },
+        "filters": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Quick filters",
+          "description": "Show activity filters above the list.",
+          "default": "on"
+        }
+      },
+      "additionalProperties": false
+    },
+    "map": {
+      "type": "object",
+      "properties": {
+        "layout": {
+          "enum": [
+            "scatter",
+            "orbit"
+          ],
+          "title": "Map layout",
+          "description": "Arrange ungrouped bots.",
+          "default": "scatter"
+        },
+        "groupCircles": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Group circles",
+          "description": "Outline groups.",
+          "default": "on"
+        },
+        "projectAreas": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "title": "Project areas",
+          "description": "Colour project areas on All.",
+          "default": "off"
+        },
+        "allTab": {
+          "enum": [
+            "on",
+            "first",
+            "off"
+          ],
+          "title": "All projects tab",
+          "description": "Show All or open it first.",
+          "default": "on"
+        },
+        "traces": {
+          "enum": [
+            "10h",
+            "3h",
+            "day"
+          ],
+          "title": "Lines stay",
+          "description": "Fade single messages after about this long.",
+          "default": "10h"
+        },
+        "places": {
+          "enum": [
+            "file",
+            "auto"
+          ],
+          "title": "Places",
+          "description": "Use the seats file or automatic placement.",
+          "default": "file"
+        },
+        "pictures": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Bot pictures",
+          "description": "Show pictures on map cards.",
+          "default": "on"
+        },
+        "task": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Task text",
+          "description": "Show current tasks on the map.",
+          "default": "on"
+        },
+        "time": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Map times",
+          "description": "Show elapsed time on cards.",
+          "default": "on"
+        },
+        "workers": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Worker counts",
+          "description": "Show worker counts on cards.",
+          "default": "on"
+        },
+        "cardSize": {
+          "enum": [
+            "normal",
+            "small"
+          ],
+          "title": "Card size",
+          "description": "Scale the contents of bot cards.",
+          "default": "normal"
+        },
+        "tilt": {
+          "enum": [
+            "default",
+            "flat",
+            "tilted"
+          ],
+          "title": "Camera tilt",
+          "description": "Initial map angle.",
+          "default": "default"
+        },
+        "zoom": {
+          "enum": [
+            "normal",
+            "near",
+            "far"
+          ],
+          "title": "Camera zoom",
+          "description": "Initial map zoom.",
+          "default": "normal"
+        },
+        "lineWidth": {
+          "enum": [
+            "normal",
+            "thin",
+            "bold"
+          ],
+          "title": "Line width",
+          "description": "Change message line weight.",
+          "default": "normal"
+        },
+        "lineMotion": {
+          "enum": [
+            "on",
+            "calm",
+            "off"
+          ],
+          "title": "Moving messages",
+          "description": "On flies along the line. Calm highlights only the destination. Off suppresses both effects.",
+          "default": "on"
+        },
+        "workerCards": {
+          "enum": [
+            "default",
+            "on",
+            "off"
+          ],
+          "title": "Worker cards",
+          "description": "Follow the last choice or force worker cards on or off.",
+          "default": "default"
+        },
+        "quietMinutes": {
+          "enum": [
+            30,
+            10,
+            15,
+            45,
+            60,
+            90,
+            120
+          ],
+          "title": "Quiet time",
+          "description": "Minutes without worker activity before a quiet warning. This does not stop a worker or change command waits.",
+          "default": 30
+        }
+      },
+      "additionalProperties": false
+    },
+    "read": {
+      "type": "object",
+      "properties": {
+        "usage": {
+          "enum": [
+            "full",
+            "limits",
+            "off"
+          ],
+          "title": "Usage",
+          "description": "Full also reads session token records. Off stops the remaining file.",
+          "default": "full"
+        },
+        "prompts": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Your prompts",
+          "description": "Show prompt lines and allow Detailed previews.",
+          "default": "on"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

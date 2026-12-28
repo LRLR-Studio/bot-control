@@ -1,3 +1,4 @@
+// Owner and hover controls belong to the map, available from 640 px.
 // 0.10.3: the "N decisions waiting" line under the owner keeps its room with or without decisions. In 0.10.2 it
 // came and went in the flow: with decisions the maps (Manager's top edge 390 -> 412 at 1200 px in Orca),
 // Usage and, at 340-480 px, LEAD and HELPER went 22 px down; at 1200-1600 px LEAD and HELPER moved 11 px down
@@ -161,8 +162,8 @@ async function runAll() {
     const { evalJs, boot } = c
     const out: any = { counts: {}, empty: {}, saved: {}, live: {} }
     try {
-      // ---- 0, 1, 2 and 12 decisions at 340, 480, 1200, 1600, both tabs ----
-      for (const width of [340, 480, 1200, 1600]) for (const n of [0, 1, 2, 12]) {
+      // ---- 0, 1, 2 and 12 decisions at 640, 720, 1200, 1600, both tabs ----
+      for (const width of [640, 720, 1200, 1600]) for (const n of [0, 1, 2, 12]) {
         await boot(n, { width })
         const harbor = { ...(await evalJs(PLACES)), state: await evalJs(STATE) }
         await evalJs(`document.getElementById('ptab-meadow').click()`); await atRest(evalJs, PLACES)
@@ -170,7 +171,7 @@ async function runAll() {
         out.counts[width + ':' + n] = { harbor, meadow }
       }
       // ---- With none: nothing shows, nothing to press or Tab to, and the owner's lines start at its box ----
-      for (const width of [340, 1200]) {
+      for (const width of [640, 1200]) {
         await boot(0, { width })
         const g = await evalJs(`(() => { const box = document.querySelector('#map .me-box').getBoundingClientRect(), face = document.querySelector('#map .me-face'), fr = face.getBoundingClientRect();
           // Where the line is with decisions: the 22 px under the box.
@@ -194,7 +195,7 @@ async function runAll() {
         out.empty[width] = g
       }
       // ---- Saved map, then live: 0 -> 2 and 2 -> 0 decisions; nothing moves on the way ----
-      for (const width of [340, 1200]) for (const [sv, lv] of [[0, 2], [2, 0]]) {
+      for (const width of [640, 1200]) for (const [sv, lv] of [[0, 2], [2, 0]]) {
         await boot(lv, { width, saved: sv, motion: true, settle: 800 })
         const before = { ...(await evalJs(PLACES)), state: await evalJs(STATE) }
         await evalJs(WATCH)
@@ -205,7 +206,7 @@ async function runAll() {
         out.saved[width + ':' + sv + '>' + lv] = { before, after: { ...(await evalJs(PLACES)), state: await evalJs(STATE) }, frames }
       }
       // ---- Live changes while looking: 0 -> 1 -> 12 -> 0, on each tab, motion on ----
-      for (const width of [340, 1200]) for (const tab of ['harbor', 'meadow']) {
+      for (const width of [640, 1200]) for (const tab of ['harbor', 'meadow']) {
         await boot(0, { width, motion: true, settle: 1500 })
         if (tab === 'meadow') { await evalJs(`document.getElementById('ptab-meadow').click()`); await sleep(200) }
         await atRest(evalJs, PLACES)
@@ -229,9 +230,9 @@ async function runAll() {
 
 const strip = (p: any) => { const { state, n, ...rest } = p; return rest }
 
-test('0.10.3 Owner decisions: 0, 1, 2 or 12 decisions move nothing (Owner, LEAD, HELPER, the map, Usage) at 340, 480, 1200 and 1600, either tab', skip, async () => {
+test('0.10.3 Owner decisions: 0, 1, 2 or 12 decisions move nothing (Owner, LEAD, HELPER, the map, Usage) at 640, 720, 1200 and 1600, either tab', skip, async () => {
   const { counts } = await runAll()
-  for (const width of [340, 480, 1200, 1600]) for (const tab of ['harbor', 'meadow']) {
+  for (const width of [640, 720, 1200, 1600]) for (const tab of ['harbor', 'meadow']) {
     const ref = counts[width + ':0'][tab]
     assert.equal(ref.state.shown, false, `${width} ${tab}: no line with none`)
     assert.equal(ref.state.project, tab)
@@ -247,7 +248,7 @@ test('0.10.3 Owner decisions: 0, 1, 2 or 12 decisions move nothing (Owner, LEAD,
 
 test('0.10.3 Owner decisions: with none the room under Owner shows nothing, takes no press and no Tab stop', skip, async () => {
   const { empty } = await runAll()
-  for (const width of [340, 1200]) {
+  for (const width of [640, 1200]) {
     const g = empty[width]
     assert.equal(g.state.shown, false, width + ': nothing shows')
     assert.deepEqual(g.hits, [false, false, false, false], width + ': a point in the room is not the Owner button')

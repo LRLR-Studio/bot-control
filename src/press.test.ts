@@ -37,7 +37,7 @@ for (const [place, o] of Object.entries(PLACES)) test('press: ' + place + ': a p
   const begin = async (width: number) => { await p.boot(work(now), { width }); await p.evalJs(o.go + ';0'); await p.waitFor(`document.querySelector(${JSON.stringify(o.sel)})`); await sleep(500); await clear(p) }
   const count = () => p.evalJs(o.n)
   try {
-    for (const width of [340, 1200]) for (const [name, next] of [['same data', work(now)], ['one more item, another order', work(now, 4, true)]] as [string, any][]) for (const by of ['mouse', 'Space']) {
+    for (const width of [place === 'chip' ? 640 : 340, 1200]) for (const [name, next] of [['same data', work(now)], ['one more item, another order', work(now, 4, true)]] as [string, any][]) for (const by of ['mouse', 'Space']) {
       const at = [width, name, by].join(', ')
       await begin(width)
       if (by === 'mouse') { const [x, y] = await down(p, o.sel); await live(p, next); await sleep(40); await up(p, x, y) }
@@ -74,7 +74,7 @@ test('press: the keyboard focus stays on the same work chip when the strip is dr
   const now = Date.now(), p = await openPanel('bc-press-focus-')
   const on = () => p.evalJs(`document.activeElement?.dataset?.number || document.activeElement?.id || 'lost'`), CHIP = PLACES.chip.sel
   try {
-    for (const width of [340, 1200]) {
+    for (const width of [640, 1200]) { // chips belong to the map
       await p.boot(work(now), { width }); await p.evalJs(`document.querySelector('${CHIP}').focus();0`); await sleep(100)
       const card = await p.evalJs(`hoverWorkKey`)
       for (const [name, s] of [['one more', work(now, 4)], ['another order', work(now, 4, true)], ['fewer', work(now, 2)]] as [string, any][]) {

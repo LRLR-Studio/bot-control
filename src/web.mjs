@@ -9,7 +9,8 @@
 // Who may read, checked on every request:
 // - the TCP peer of the loopback connection is not a process of this OS user (lsof cannot see the
 //   root Tailscale system extension's socket, it can see ours): a process of this user that forges the
-//   Tailscale headers is refused; other accounts on this Mac cannot be told apart from Tailscale;
+//   Tailscale headers is refused; other accounts on this Mac cannot be told apart from Tailscale
+//   (docs/what-it-reads.md tells the user so);
 // - Host is this Mac's MagicDNS name (DNS rebinding); X-Forwarded-Proto is https;
 // - Tailscale-User-Login is the login of this Mac's own Tailscale user (Serve deletes any
 //   incoming copy and sets it from WhoIs), no funnel header; X-Forwarded-For (also set by Serve) is
@@ -32,13 +33,14 @@ import { networkInterfaces } from 'node:os'
 import { extname } from 'node:path'
 import { cleanPlans } from './plans.mjs'
 import { LSOF_BIN, TAILSCALE_BINS } from './paths.mjs'
+import { ALLOWED_REASONS, SAFE_REASONS } from './usage-agents.mjs'
 import './state.js'
 import './layout.js'
 const { safePlaceName } = globalThis.BotState
 
 export const WEB_HOST = '127.0.0.1'
 export const WEB_PORT = 47632
-export const READ_REQUESTS = ['status', 'snapshot', 'messages', 'usage', 'saved', 'art', 'plans']
+export const READ_REQUESTS = ['status', 'snapshot', 'messages', 'usage', 'usageBot', 'saved', 'art', 'plans']
 export const ACTION_REQUESTS = ['openChat', 'openItem', 'openWorker', 'answer', 'answerUndo', 'answers', 'webState', 'webOpen', 'prefs', 'setPrefs', 'layoutForm', 'setLayout', 'setPicture', 'undoLayout', 'setOwnerName']
 export const COOKIE = '__Host-bc-web'
 export const CSRF_HEADER = 'x-bot-control-csrf'
@@ -63,7 +65,7 @@ const MIME = {
 }
 // The only files a browser may fetch, besides "/" (panel.html with the bridge). Never the worker,
 // tests, the layout file or its pictures (they come as answers), the manifest or anything outside src/.
-export const STATIC = /^\/(?:state\.js|prefs\.js|panel-owner\.js|panel-settings\.js|panel-setup\.js|panel-setup-bots\.js|panel-picture\.js|palette\.js|layout\.js|panel-projects\.js|map-layout\.js|map-open-seats\.js|map-open\.js|map-scene\.js|map-fit\.js|map-draw\.js|map3d\.js|panel\.js|panel-arrival\.js|panel-usage\.js|panel-map\.js|panel-tabs\.js|panel-hover\.js|web\.js|plans\.mjs|web\.css|assets\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]+\.(?:png|jpg|svg))$/
+export const STATIC = /^\/(?:i18n\.js|lang-(?:en|ko|ja|zh-CN|zh-TW|es|fr|de|pt|ru|tr)\.js|state\.js|prefs\.js|panel-owner\.js|panel-settings\.js|panel-setup\.js|panel-setup-bots\.js|panel-picture\.js|palette\.js|layout\.js|panel-projects\.js|map-layout\.js|map-open-seats\.js|map-open\.js|map-scene\.js|map-fit\.js|map-draw\.js|map3d\.js|panel\.js|panel-choices\.js|panel-detail\.js|panel-arrival\.js|panel-later\.js|day-rows\.js|panel-day\.js|usage-logos\.js|panel-usage\.js|list-rows\.js|list-looks\.js|panel-list\.js|panel-map\.js|panel-tabs\.js|panel-hover\.js|web\.js|plans\.mjs|web\.css|assets\/(?:[a-z0-9_-]+\/)?[a-z0-9_-]+\.(?:png|jpg|svg))$/
 export const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
@@ -183,8 +185,9 @@ export function deviceNotes(list, id = null) {
 const SNAPSHOT_KEYS = ['schema', 'at', 'bots', 'meta', 'layout', 'icons', 'remoteBots', 'unread', 'part', 'promptsAvailable', 'promptsOff', 'items', 'workers', 'unlinked', 'home', 'chats', 'warnings', 'panes',
   'flows', 'asks', 'answer', 'busy', 'busyChats', 'source', 'live', 'lastError', 'version', 'ownerName', 'error', 'answers', 'v', 'savedAt', 'savedSource']
 const LIVE_KEYS = ['mode', 'label', 'reason', 'reload', 'usage', 'ownerName', 'bots', 'meta', 'icons', 'busy', 'busyChats', 'unread', 'items', 'workers', 'unlinked', 'home', 'chats', 'warnings', 'flows', 'answers', 'promptsOff']
-const USAGE_KEYS = ['at', 'only', 'from24h', 'hour0', 'from7d', 'models', 'agents', 'totals', 'limits', 'plans', 'credit', 'sources', 'via', 'sourceName', 'partial', 'missing']
-const HELD_KEYS = new Set(['inbox', 'asks', 'v', 'rolling', 'today', 'day0', 'hourNow'])
+const USAGE_KEYS = ['at', 'only', 'from24h', 'hour0', 'from7d', 'models', 'byAgent', 'agents', 'totals', 'limits', 'plans', 'providers', 'unconnected', 'credit', 'sources', 'via', 'sourceName', 'partial', 'missing']
+const USAGE_BOT_KEYS = ['bot', 'range', 'at', 'from24h', 'hour0', 'from7d', 'total', 'grandTotal', 'share', 'split', 'totals', 'hours', 'days', 'byAgent', 'models', 'chats', 'workers', 'unmatched', 'missing']
+const HELD_KEYS = new Set(['lastSaid', 'chatSummary', 'inbox', 'asks', 'v', 'rolling', 'today', 'day0', 'hourNow'])
 const META_KEYS = ['id', 'name', 'display', 'project', 'group', 'role', 'side', 'icon', 'remote', 'order', 'aliases', 'seat', 'noPrompts']
 // An answer's phases and the reasons it was not sent, as createAnswerBook names them.
 const ANSWER_PHASES = ['undo', 'sending', 'sent', 'failed'], ANSWER_REASONS = ['not_open', 'no_option', 'send_failed', 'unknown', 'closed']
@@ -226,6 +229,16 @@ export function createWebView({ log = () => {}, secret = randomBytes(32) } = {})
   } : null
   // The fields the snapshot and the live posts share.
   function shared(out) {
+    if (Array.isArray(out.warnings)) out.warnings = out.warnings.map(w => {
+      if (typeof w === 'string') return noPaths(w)
+      if (!isObj(w) || !['waiting','quiet','held','details','workspace','layout','inbox','remaining','write','items','chats','itemsSaved','chatsSaved','layoutEmpty','layoutSaved','assets','projects','skipped','odd'].includes(w.key)) return null
+      const fields = {key:w.key}
+      for (const k of ['n','id','at']) if (Number.isSafeInteger(w[k])) fields[k]=w[k]
+      if (typeof w.bot==='string') fields.bot=noPaths(w.bot)
+      if (w.key==='odd') fields.key='layout'
+      if (w.key==='write') Object.assign(fields,{file:'remaining-usage.json',code:'—'})
+      return fields
+    }).filter(Boolean)
     if ('meta' in out) out.meta = mapObj(out.meta, m => isObj(m) ? pick(m, META_KEYS) : null)
     if ('layout' in out) out.layout = globalThis.BotLayout.cleanView(out.layout)
     if ('items' in out) out.items = rows(out.items, r => [...r.slice(0, 5), alias(r[5]), ...r.slice(6)])
@@ -251,20 +264,92 @@ export function createWebView({ log = () => {}, secret = randomBytes(32) } = {})
       out.panes = rows(out.panes, p => [p[0], paneName(p[1]), !!p[2], paneTitle(s, p[0], p[3]), ...(alias(p[4]) ? [alias(p[4])] : [])])
     }
     if ('source' in out) out.source = source(out.source)
-    if ('remoteBots' in out && isObj(out.remoteBots)) out.remoteBots = mapObj(out.remoteBots, rb => isObj(rb) ? { ...rb, ...(rb.where !== undefined ? { where: safePlaceName(rb.where, 'the other Orca') } : {}) } : rb)
+    if ('remoteBots' in out && isObj(out.remoteBots)) out.remoteBots = mapObj(out.remoteBots, rb => isObj(rb) ? { ...rb, ...(rb.where !== undefined ? { where: safePlaceName(rb.where, '') } : {}) } : rb)
     if ('live' in out) out.live = liveInfo(out.live)
     if ('lastError' in out) out.lastError = noPaths(out.lastError)
     return out
   }
+  const cleanPace = p => isObj(p) ? pick(p, ['runsOut', 'exhausted', 'hoursLeft', 'beforeResetHours', 'hoursToReset', 'ratePerHour']) : null
+  const cleanLimit = l => {
+    const o = pick(l, ['provider', 'window', 'label', 'minutes', 'used', 'left', 'resetsAt', 'at', 'stale', 'source', 'notStarted'])
+    if (l.pace !== undefined) o.pace = cleanPace(l.pace)
+    return o
+  }
+  const cleanMoney = m => isObj(m) ? pick(m, ['kind', 'used', 'limit', 'remaining', 'currency', 'start', 'resetsAt', 'day', 'estimate', 'label', 'stale']) : null
+  const cleanProvider = p => {
+    const o = pick(p, ['id', 'name', 'plan', 'connected', 'fetching', 'unreadable', 'readAt', 'source'])
+    if (p.reason) o.reason = SAFE_REASONS.has(p.reason) || ALLOWED_REASONS.has(p.reason) ? p.reason : 'Could not read'
+    if (isObj(p.accounts)) o.accounts = pick(p.accounts, ['count', 'active'])
+    if (isObj(p.running)) o.running = pick(p.running, ['chats', 'workers'])
+    if (Array.isArray(p.limits)) o.limits = p.limits.filter(isObj).map(cleanLimit)
+    if (p.money !== undefined) o.money = cleanMoney(p.money)
+    return o
+  }
+  const cleanByAgent = list => list.filter(isObj).map(a => {
+    const o = pick(a, ['id', 'today', 'week', 'u', 'hours', 'days'])
+    if (Array.isArray(a.models)) o.models = a.models.filter(isObj).map(m => pick(m, ['id', 'today', 'week', 'u', 'hours', 'days']))
+    return o
+  })
   function usage(u) {
     if (!isObj(u)) return null
     const out = only(u, USAGE_KEYS, 'usage')
-    if (Array.isArray(out.limits)) out.limits = out.limits.filter(isObj).map(l => pick(l, ['provider', 'window', 'used', 'left', 'resetsAt', 'at', 'stale', 'source', 'notStarted']))
-    if (Array.isArray(out.agents)) out.agents = out.agents.filter(isObj).map(a => pick(a, ['bot', 'today', 'week', 'chat', 'worker', 'models']))
+    if (Array.isArray(out.limits)) out.limits = out.limits.filter(isObj).map(cleanLimit)
+    if (Array.isArray(out.providers)) out.providers = out.providers.filter(isObj).map(cleanProvider)
+    if (Array.isArray(out.unconnected)) out.unconnected = out.unconnected.filter(isObj).map(x => pick(x, ['id', 'name']))
+    if (Array.isArray(out.agents)) out.agents = out.agents.filter(isObj).map(a => pick(a, ['bot', 'today', 'week', 'chat', 'worker', 'models', 'byAgent']))
     if (Array.isArray(out.models)) out.models = out.models.filter(isObj).map(m => pick(m, ['id', 'provider', 'hours', 'days']))
+    if (Array.isArray(out.byAgent)) out.byAgent = cleanByAgent(out.byAgent)
     if (isObj(out.credit)) out.credit = pick(out.credit, ['used', 'limit', 'start', 'resetsAt'])
     if ('sourceName' in out && out.sourceName !== undefined) out.sourceName = safePlaceName(out.sourceName, 'the other Orca')
     if (isObj(out.sources)) out.sources = pick(out.sources, ['claude', 'codex', 'antigravity', 'opencode'])
+    return out
+  }
+  const cleanModelList = l => Array.isArray(l) ? l.filter(isObj).map(m => pick(m, ['id', 'tokens'])) : []
+  const WORKER_STATUSES = new Set(['In progress', 'Completed', 'Failed', 'Stopped', 'Abandoned'])
+  // Web usageBot minimization: anonymous labels + numeric totals only. Past chat titles, worker task
+  // titles, side-chat titles, raw dispatch/session ids, paths and secrets never leave to the browser.
+  // Only a bot's live Home chat keeps its aliased token so the already-permitted Mac link still works.
+  function usageBot(d) {
+    if (!isObj(d)) return null
+    const out = only(d, USAGE_BOT_KEYS, 'usageBot')
+    if (isObj(out.split)) out.split = pick(out.split, ['chat', 'worker', 'unmatched'])
+    if (Array.isArray(out.byAgent)) out.byAgent = cleanByAgent(out.byAgent)
+    if (Array.isArray(out.models)) out.models = out.models.filter(isObj).map(m => pick(m, ['id', 'agent', 'tokens', 'u', 'hasKinds']))
+    if (Array.isArray(out.chats)) {
+      let sideN = 0
+      out.chats = out.chats.filter(isObj).map(c => ({
+        title: c.home ? 'Home' : 'Chat ' + (++sideN),
+        home: !!c.home,
+        deleted: !!c.deleted,
+        agents: Array.isArray(c.agents) ? c.agents.filter(a => typeof a === 'string') : [],
+        tokens: Number(c.tokens) || 0,
+        u: Array.isArray(c.u) ? c.u.slice(0, 4).map(x => Number(x) || 0) : [0, 0, 0, 0],
+        lastAt: Number(c.lastAt) || 0,
+        token: c.home && !c.deleted ? alias(c.token) : null,
+        models: cleanModelList(c.models)
+      }))
+    }
+    if (Array.isArray(out.workers)) {
+      let workerN = 0
+      out.workers = out.workers.filter(isObj).map(w => ({
+        dispatchId: null,
+        bot: null,
+        number: 0,
+        title: 'Worker ' + (++workerN),
+        status: WORKER_STATUSES.has(w.status) ? w.status : '',
+        startedByChat: w.startedByChat === 'Home' ? 'Home' : '',
+        estimated: !!w.estimated,
+        agents: Array.isArray(w.agents) ? w.agents.filter(a => typeof a === 'string') : [],
+        tokens: Number(w.tokens) || 0,
+        u: Array.isArray(w.u) ? w.u.slice(0, 4).map(x => Number(x) || 0) : [0, 0, 0, 0],
+        lastAt: Number(w.lastAt) || 0,
+        models: cleanModelList(w.models)
+      }))
+    }
+    if (isObj(out.unmatched)) out.unmatched = {
+      ...pick(out.unmatched, ['tokens', 'u', 'sessions', 'agents', 'lastAt']),
+      models: cleanModelList(out.unmatched.models)
+    }
     return out
   }
   const info = o => isObj(o) ? { ...pick(o, ['version', 'ownerName', 'error']), ...('source' in o ? { source: source(o.source) } : {}), ...('live' in o ? { live: liveInfo(o.live) } : {}), ...('lastError' in o ? { lastError: noPaths(o.lastError) } : {}) } : null
@@ -273,6 +358,7 @@ export function createWebView({ log = () => {}, secret = randomBytes(32) } = {})
     snapshot: s => snapshot(s, true),
     saved: s => snapshot(s, false),
     usage,
+    usageBot,
     plans: p => isObj(p) ? { plans: isObj(p.plans) ? cleanPlans(p.plans) : null } : null,
     art: a => isObj(a) && isObj(a.art) ? { rev: String(a.rev), art: mapObj(a.art, p => pick(p, ['type', 'data'])) } : null,
     messages: m => isObj(m) ? shared(pick(m, ['changed', 'live', 'error', 'flows', 'items', 'part'])) : null
@@ -300,9 +386,9 @@ const cookies = h => {
 }
 const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
-// The page: panel.html as Orca shows it, with the bridge (web.css, web.js) put in before its scripts.
+// The page: panel.html as Orca shows it, with the bridge after local catalogs and before state.js.
 export function webPage(html) {
-  const tag = '<script src="./state.js"></script>' // the first of the panel's scripts
+  const tag = '<script src="./state.js"></script>' // after the locale catalogs and before state initialization
   if (!html.includes(tag)) throw Error('panel.html changed: no state.js script tag')
   return html.replace(tag, '<link rel="stylesheet" href="./web.css"><script src="./web.js"></script>' + tag)
 }
@@ -312,6 +398,7 @@ export function webPage(html) {
 // parseDevices() gives (or plain names); nothing listed lets nobody in. info(): {version, live} for the hello event.
 export function createWebServer({
   host = WEB_HOST, port = WEB_PORT, handlers = {}, identity, peer = p => lsofPeer(p), devices = () => [],
+  allowUsageBot = () => false, usageDetailsGen = null, usageBotLimit = 10, usageBotWindowMs = 10000,
   info = () => ({}), chatIds = () => ({}), log = () => {}, src = SRC, maxClients = SSE_MAX, now = Date.now,
   beatMs = BEAT_MS, maxBacklog = BACKLOG_MAX, bodyMs = BODY_MS
 }) {
@@ -331,6 +418,29 @@ export function createWebServer({
   const refused = new Map()
   const files = new Map()
   const stats = {}
+  const usageBotHits = []
+  const usageBotActive = new Set()
+  let usageBotInFlight = 0
+  let usageGen = 0
+  let lastUsageAllowed = !!allowUsageBot()
+  let lastExtUsageGen = typeof usageDetailsGen === 'function' ? Number(usageDetailsGen()) : 0
+  const abortUsageBot = () => { for (const ac of [...usageBotActive]) { try { ac.abort() } catch {} } usageBotActive.clear() }
+  const syncUsageState = (forceBroadcast = false, explicitAllowed = undefined) => {
+    const cur = explicitAllowed === undefined ? !!allowUsageBot() : !!explicitAllowed
+    const ext = typeof usageDetailsGen === 'function' ? Number(usageDetailsGen()) : lastExtUsageGen
+    const changed = cur !== lastUsageAllowed || ext !== lastExtUsageGen
+    if (changed) {
+      lastUsageAllowed = cur
+      lastExtUsageGen = ext
+      usageGen++
+      abortUsageBot()
+    }
+    if ((changed || forceBroadcast) && clients.size) {
+      const f = frame('usageDetails', { on: lastUsageAllowed, gen: usageGen })
+      for (const c of [...clients.keys()]) push(c, f)
+    }
+    return { allowed: lastUsageAllowed, gen: usageGen }
+  }
   // The first refusal for a reason is logged at once, the ones after it together every 10 minutes: how many, and which
   // files. Only paths this server knows and files it has are named, a few and cut short, the rest as "other"; never a
   // header value, cookie, query or address.
@@ -430,6 +540,7 @@ export function createWebServer({
   // A beat the page can see (an SSE comment is not), and the access check again.
   function pulse() {
     saidLater()
+    syncUsageState()
     const f = frame('ping', {})
     for (const [res, { req }] of [...clients]) {
       push(res, f)
@@ -482,7 +593,8 @@ export function createWebServer({
       if (method !== 'GET') return refuse(res, 405, 'method')
       if (!sameOrigin(req, ok.origin)) return refuse(res, 403, 'origin')
       const sid = sessionOf(req) || randomBytes(18).toString('base64url')
-      return send(res, 200, { csrf: mac('csrf:' + sid), boot, readOnly: true, ...(full(ok.device) ? { busy: true } : {}), ...view.info(info()) }, 'application/json; charset=utf-8',
+      const ud = syncUsageState()
+      return send(res, 200, { csrf: mac('csrf:' + sid), boot, readOnly: true, usageDetails: ud.allowed, usageDetailsGen: ud.gen, ...(full(ok.device) ? { busy: true } : {}), ...view.info(info()) }, 'application/json; charset=utf-8',
         { 'set-cookie': `${COOKIE}=${sid}.${mac('sid:' + sid)}; Path=/; Secure; HttpOnly; SameSite=Strict` })
     }
     if (path === '/api/events') {
@@ -518,12 +630,35 @@ export function createWebServer({
       const name = typeof body?.name === 'string' ? body.name : ''
       // Read-only is "only what is listed": a request added to the panel later is refused until it is.
       if (!READ_REQUESTS.includes(name) || !Object.hasOwn(handlers, name) || typeof handlers[name] !== 'function') return refuse(res, 403, 'read_only')
+      // Web per-bot usage details are opt-in and off by default: refuse before calling the worker so no files open.
+      let usageStartGen = 0
+      if (name === 'usageBot') {
+        const st = syncUsageState()
+        if (!st.allowed) return refuse(res, 403, 'usage_details_off')
+        usageStartGen = st.gen
+        const t = now()
+        while (usageBotHits.length && t - usageBotHits[0] >= usageBotWindowMs) usageBotHits.shift()
+        if (usageBotInFlight >= 2 || usageBotHits.length >= usageBotLimit) return refuse(res, 429, 'rate_limited')
+        usageBotHits.push(t)
+      }
       const ac = new AbortController()
       res.on('close', () => { if (!res.writableFinished) ac.abort() })
       let out
+      if (name === 'usageBot') { usageBotInFlight++; usageBotActive.add(ac) }
       try { out = await handlers[name](body.input && typeof body.input === 'object' ? body.input : {}, { signal: ac.signal, panel: { id: 'web', surface: 'panel', contributionId: 'bot-control' } }) }
       catch { out = { error: true } }
+      finally { if (name === 'usageBot') { usageBotInFlight = Math.max(0, usageBotInFlight - 1); usageBotActive.delete(ac) } }
       if (res.destroyed) return
+      // Re-check right before sending: turning usageDetails off (or off->on) mid-flight must discard late results.
+      if (name === 'usageBot') {
+        const endSt = syncUsageState()
+        if (!endSt.allowed || endSt.gen !== usageStartGen || ac.signal.aborted) {
+          return refuse(res, 403, 'usage_details_off')
+        }
+        if (out && typeof out === 'object' && (out.missing === 'disabled' || out.missing === 'off' || out.missing === 'limits')) {
+          return refuse(res, 403, 'usage_details_off')
+        }
+      }
       const reply = view.reply(name, out)
       // 0.15.4: a Mac may open a bot's Home chat in its own Orca, by an orca://bot/<bot id> link the page makes (web.js).
       // It gets the ids of the bots that have one; any other device (a phone) gets none. Nothing is opened from here.
@@ -574,11 +709,13 @@ export function createWebServer({
       for (const c of [...clients.keys()]) push(c, f)
     },
     get clients() { return clients.size },
+    syncUsageDetails(on) { return syncUsageState(true, on) },
     // Ends the open live streams (the device list changed): each page reconnects and is checked again.
-    drop(reason) { const f = frame('bye', { reason }); for (const c of [...clients.keys()]) end(c, f) },
+    drop(reason) { abortUsageBot(); const f = frame('bye', { reason }); for (const c of [...clients.keys()]) end(c, f) },
     // Says goodbye to open pages (so they can tell a stop from a network drop), then closes.
     close(reason = 'stopping') {
       clearInterval(beat)
+      abortUsageBot()
       const f = frame('bye', { reason })
       for (const c of [...clients.keys()]) end(c, f)
       server.closeAllConnections?.()
@@ -588,10 +725,11 @@ export function createWebServer({
 }
 
 // Identity, read again after a minute (a device taken out of the tailnet loses its open page), and at once
-// when a request comes from an address it does not know yet (at most once a minute).
+// when a request comes from an address it does not know yet (at most once a minute). A read that fails or brings nothing
+// leaves no identity: the one before it counts no more, and everybody is refused until it can be read.
 export function cachedIdentity(read = readTailscaleIdentity, { now = Date.now, ttl = 60000 } = {}) {
   let value = null, at = 0, inflight = null
-  const load = () => (inflight ??= Promise.resolve(read()).then(v => { value = v; at = now(); return v }, () => value).finally(() => { inflight = null }))
+  const load = () => (inflight ??= Promise.resolve(read()).then(v => value = v || null, () => value = null).then(v => { at = now(); return v }).finally(() => { inflight = null }))
   const get = async () => (!value || now() - at > ttl ? load() : value)
   get.refresh = () => (now() - at > 60000 ? load() : Promise.resolve(value))
   return get

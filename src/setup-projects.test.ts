@@ -21,7 +21,7 @@ test('from no file, two projects with bots are made with the mouse only', skip, 
     assert.equal(await p.evalJs(`document.activeElement.querySelector('b').textContent`), name)
   }
   const v = s.json(); assert.deepEqual(v.projects.map((x: any) => [x.name, x.side, x.color.light]), [['Harbor', 'left', '#00595a'], ['Meadow', 'right', '#00699b']]); assert.deepEqual(Object.keys(v.bots), ['HARBOR-GIFT', 'HARBOR-BOAT', 'MEADOW-LAN'].map(id))
-  assert.deepEqual(await p.evalJs(`PROJECT_LIST.length + '|' + [...document.querySelectorAll('.proj-tab .logo-name')].map(e => e.textContent)`), '3|All,Harbor,Meadow'); assert.equal(await p.evalJs(`document.querySelector('.s-of').textContent`), '2 of 4')
+  assert.deepEqual(await p.evalJs(`PROJECT_LIST.length + '|' + [...document.querySelectorAll('.proj-tab .logo-name')].map(e => e.textContent)`), '3|All,Harbor,Meadow'); assert.equal(await p.evalJs(`document.querySelector('.s-of').innerText`), '2 / 4')
 }))
 
 test('the same with keys only; Enter in the name keeps it, Escape goes back one page', skip, () => withSetup('bc-proj-keys-', {}, async ({ p, s, settled }) => {

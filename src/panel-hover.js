@@ -261,9 +261,9 @@ const namesGone=()=>{const now=chatNames(),had=[...peek.querySelectorAll('[data-
 // A chat that is no longer among the chats at work: idle now, or not there any more (then there is nothing to press).
 function settleChat(e,to){
  const s=e.querySelector('.pk-rel-cst,.pk-tc-badge'),here=chatNames().has(e.dataset.token);
- if(s){s.classList.remove('working','answering');s.classList.add('idle');s.lastChild.data=here?'Idle':'Unavailable'}
+ if(s){s.classList.remove('working','answering');s.classList.add('idle');s.lastChild.data=here?I18.t('ui.idle'):I18.t('ui.unavailable')}
  const ago=e.querySelector('.pk-rel-cago,.pk-tc-ago,.d'),t=to?.querySelector('.pk-rel-cago,.pk-tc-ago,.d');if(ago&&t)ago.textContent=t.textContent;
- e.disabled=!here;e.title=here?'Open chat in Orca':T.chatNone;
+ e.disabled=!here;e.title=here?I18.t('ui.openChatInOrca'):T.chatNone;
 }
 const setHtml=(el,html)=>{if(el.innerHTML!==html)el.innerHTML=html};
 function patchPeek(next){
@@ -276,7 +276,7 @@ function patchPeek(next){
   if(e.dataset.k==='details')continue;
   if(!to&&e.dataset.act==='chat'){settleChat(e,next.querySelector('[data-k="'+CSS.escape(e.dataset.k)+'"]'));continue}
   if(!to){ // it left the lists: its work here is over
-   const s=e.querySelector('.pk-wk-st');if(s&&!/st-(done|failed)/.test(s.className)){s.className='pk-wk-st st-done';s.textContent='Ended';e.querySelector('.pk-wdot').className='pk-wdot st-done';if(e.dataset.relStatus)e.dataset.relStatus='done'}
+   const s=e.querySelector('.pk-wk-st');if(s&&!/st-(done|failed)/.test(s.className)){s.className='pk-wk-st st-done';s.textContent=I18.t('ui.ended2');e.querySelector('.pk-wdot').className='pk-wdot st-done';if(e.dataset.relStatus)e.dataset.relStatus='done'}
    continue;
   }
   setHtml(e,to.innerHTML);
@@ -367,7 +367,11 @@ function quietItemNumsFor(id){
  const out=new Set();
  const names=new Set([id,data?.meta?.[id]?.name,...botNamesFor(id)].filter(Boolean).map(s=>String(s).toUpperCase()));
  for(const raw of data?.warnings||[]){
-  const m=/^(.+?)\s+#(\d+)\s*·\s*Worker quiet for 30m+/i.exec(String(raw));
+  if(raw&&typeof raw==='object'){
+   if(['held','quiet'].includes(raw.key)&&names.has(String(raw.bot).toUpperCase()))out.add(Number(raw.id));
+   continue;
+  }
+  const m=/^(.+?)\s+#(\d+)\s*·\s*Worker quiet for \d+m\+/i.exec(String(raw));
   if(m&&names.has(m[1].toUpperCase()))out.add(Number(m[2]));
  }
  return out;
@@ -425,20 +429,20 @@ function peekFacts(id){
   const run=w.k==='run',fail=w.k==='fail';
   const isQuiet=run&&(!!w.quiet||(w.number&&quietNums.has(w.number))||(w.items||[]).some(it=>quietNums.has(it.number)));
   const state=isQuiet?'quiet':w.wait?'held':run?'running':fail?'failed':'done';
-  const stateLabel=w.wait?waitWords(w.wait):isQuiet?'Quiet 30m+':run?'Running':fail?(w.status||'Failed'):(w.status==='Stopped'?'Stopped':'Done');
+  const stateLabel=w.noReport?I18.status(w.status)+' · '+I18.t('ui.noReport'):w.wait?waitWords(w.wait):isQuiet?detailChats.quietWords(w):run?I18.t('work.sections.running'):fail?I18.status(w.status||'Failed'):(w.status==='Stopped'?I18.status('Stopped'):I18.t('state.done'));
   const ownItems=Array.isArray(w.items)&&w.items.length?w.items:[];
   const itemsBadge=ownItems.length?'#'+ownItems[0].number+(ownItems.length>1?' +'+(ownItems.length-1):''):(w.number?'#'+w.number:'');
   const model=typeof w.model==='string'&&w.model.trim()?w.model.trim():'';
   const elapsed=w.wait?'':run?(w.start?lasted(w.start):''):(w.at?ago(w.at,w.estimated):'');
   const subNote=run?stepOf(w):(w.subject!==w.task&&w.subject||'');
   const key='worker '+(w.id||w.number);const btn=run||w.id?{key,act:'worker',id:w.id||'',bot:id,number:w.number||0,disabled:!(w.id||w.number)||saved}:{key,act:'item',bot:id,number:w.number||0,disabled:!w.number||saved};
-  const tip=(w.task?w.title+'\n':'')+(run||w.id?T.openWorkerTip+(w.id?' (Worker '+w.id+')':''):'Open #'+w.number+' in Orca');
-  const rec={key:w.key,id:w.id||'',title:w.task||w.title||'Agent running',state,stateLabel,wait:w.wait||null,itemsBadge,model,elapsed,subNote,at:run?(w.start||now):(w.at||0),btn,tip};
+  const tip=(w.task?w.title+'\n':'')+(run||w.id?T.openWorkerTip+(w.id?' ('+I18.t('work.workerTitle',{i:w.id})+')':''):I18.t('ui.openNInOrca',{n:w.number}));
+  const rec={key:w.key,id:w.id||'',title:w.task||w.title||I18.t('work.agentRunning'),state,stateLabel,wait:w.wait||null,itemsBadge,model,elapsed,subNote,at:run?(w.start||now):(w.at||0),btn,tip};
   const chat=matchChatFor(w);
   if(chat)byChat.get(chat).push(rec);else unlinked.push(rec);
  }
  for(const u of loose){
-  unlinked.push({key:u.key,id:u.id||'',title:fill(T.workerTitle,{i:u.id}),state:u.wait?'held':'running',stateLabel:u.wait?waitWords(u.wait):'Running',wait:u.wait,itemsBadge:'Unlinked',
+  unlinked.push({key:u.key,id:u.id||'',title:fill(T.workerTitle,{i:u.id}),state:u.wait?'held':'running',stateLabel:u.wait?waitWords(u.wait):I18.t('work.sections.running'),wait:u.wait,itemsBadge:I18.t('ui.unlinked'),
    model:typeof u.model==='string'&&u.model.trim()?u.model.trim():'',elapsed:u.at&&!u.wait?lasted(u.at):'',subNote:'',at:u.at||now,
    btn:{key:'worker '+u.id,act:'worker',id:u.id,bot:id,number:0,disabled:saved},tip:T.openWorkerTip});
  }
@@ -448,11 +452,11 @@ function peekFacts(id){
  const activeChats=[],idleChats=[];
  for(const c of chats){
   const ws=sortWorkers(byChat.get(c)||[]);
-  const name=c.home?(T.homeChat||'Home chat'):(c.title||'Chat');
+  const name=c.home?(T.homeChat||I18.t('work.homeChat')):(c.title||I18.t('ui.chat'));
   const hasLive=hasLiveWorker(ws);
   if(c.working||ws.some(w=>!w.folded)){
    const chatState=c.working?(ws.length?'working':'answering'):(hasLive?'working':'idle');
-   const chatStateLabel=chatState==='answering'?'Answering':chatState==='working'?'Working':'Idle';
+   const chatStateLabel=chatState==='answering'?I18.t('ui.answering'):chatState==='working'?I18.t('ui.chatWorking'):I18.t('ui.idle');
    const latestAt=Math.max(c.at||0,...ws.map(w=>w.at||0));
    activeChats.push({chat:c,name,token:c.token||'',working:!!c.working,live:!!c.working||hasLive,chatState,chatStateLabel,at:c.at||0,latestAt,workers:ws});
   }else{
@@ -473,9 +477,9 @@ const pkRow=(dot,t,d,sub,tip='',btn=null,readOnly=false)=>{
  }
  return '<li class="pk-r">'+inner+'</li>';
 };
-const pkMore=n=>n>0?'<li class="pk-more">+'+n+' more</li>':'';
+const pkMore=n=>n>0?'<li class="pk-more">'+fill(T.askMore,{n})+'</li>':'';
 function peekHeaderState(a,id){
- return sessWords(activeChatCount(a,id),a)||'Working';
+ return sessWords(activeChatCount(a,id),a)||I18.t('ui.working');
 }
 function peekWorkerInner(w,readOnly){
  const interactive=!readOnly;
@@ -501,62 +505,63 @@ function peekWorkerRow(w,cls,attrs,readOnly){
 const chatFoldKey=c=>'done '+(c.token||c.name);
 function peekDoneFold(workers,key,cls,readOnly,li='',attrs=''){
  const more=workers.filter(w=>w.folded);if(!more.length)return '';
- const word=more.some(w=>w.stateLabel==='Stopped')?'ended':'done';
+ const word=more.some(w=>w.stateLabel===I18.status('Stopped'))?I18.t('ui.ended'):I18.t('ui.done');
  return '<li'+(li?' class="'+li+'"':'')+'><details class="pk-done-fold" data-fold="'+safe(key)+'"'+attrs+'><summary data-k="'+safe(key)+'"><span class="arr" aria-hidden="true">▶</span><span>+'+more.length+' '+word+'</span></summary>'+
   '<ul class="pk-done-list">'+more.map(w=>'<li>'+peekWorkerRow(w,cls,'',readOnly)+'</li>').join('')+'</ul></details></li>';
 }
+const peekChatTime=c=>c.at?ago(c.at):c.working?safe(I18.t('time.now')):'';
 function peekGraphBody(activeChats,unlinked,id,saved,readOnly){
  let rowsHtml='';
  const relWorkers=(ws,cid,key)=>{
   const rel=(n,s)=>' data-rel-worker="'+cid+'-'+n+'" data-rel-parent="'+cid+'" data-rel-status="'+s+'"';
   return ws.map((w,wi)=>w.folded?'':'<li>'+peekWorkerRow(w,'pk-rel-wk',rel('w'+wi,w.state),readOnly)+'</li>').join('')+peekDoneFold(ws,key,'pk-rel-wk',readOnly,'',rel('done','done'));
  };
- const unlinkedHtml=unlinked.length?'<div class="pk-rel-row"><div class="pk-rel-unlinked" data-rel-chat="unlinked" data-rel-dashed="1"><b>Unlinked</b><span>No linked chat</span></div><ul class="pk-rel-workers">'+relWorkers(unlinked,'unlinked','done unlinked')+'</ul></div>':'';
+ const unlinkedHtml=unlinked.length?'<div class="pk-rel-row"><div class="pk-rel-unlinked" data-rel-chat="unlinked" data-rel-dashed="1"><b>'+I18.t('ui.unlinked')+'</b><span>'+I18.t('ui.noLinkedChat')+'</span></div><ul class="pk-rel-workers">'+relWorkers(unlinked,'unlinked','done unlinked')+'</ul></div>':'';
  const unlinkedLive=unlinked.length>0&&hasLiveWorker(unlinked);
  let placedUnlinked=!unlinkedHtml;
  activeChats.forEach((c,ci)=>{
   if(!placedUnlinked&&unlinkedLive&&!c.live){rowsHtml+=unlinkedHtml;placedUnlinked=true}
   const cid='c'+ci;
-  const chatTime=c.at?ago(c.at):(c.working?'now':'');
+  const chatTime=peekChatTime(c);
   const chatInner='<div class="pk-rel-ctop"><span class="t pk-rel-cname">'+safe(c.name)+'</span>'+(!readOnly&&c.token?'<span class="pk-arr" aria-hidden="true">↗</span>':'')+'</div>'+
    '<div class="pk-rel-csub"><span class="pk-rel-cst '+c.chatState+'"><i class="sdot" aria-hidden="true"></i>'+safe(c.chatStateLabel)+'</span>'+(chatTime?'<span class="pk-rel-cago">'+chatTime+'</span>':'')+'</div>';
   const chatBtn=c.token?{act:'chat',token:c.token,who:id}:{act:'chat',token:'',who:id,disabled:true};
-  const chatTip=c.token?'Open chat in Orca':(saved?T.chatSaved:T.chatNone);
+  const chatTip=c.token?I18.t('ui.openChatInOrca'):(saved?T.chatSaved:T.chatNone);
   const chatEl=!readOnly
    ?'<button type="button" class="pk-rel-chat pk-btn" data-rel-chat="'+cid+'" '+pkBtnAttrs(chatBtn,chatTip)+'>'+chatInner+'</button>'
    :'<div class="pk-rel-chat" data-rel-chat="'+cid+'">'+chatInner+'</div>';
   const workersHtml=c.workers.length
    ?relWorkers(c.workers,cid,chatFoldKey(c))
-   :'<li><div class="pk-rel-direct" data-rel-worker="'+cid+'-direct" data-rel-parent="'+cid+'" data-rel-status="answering"><b>Answering directly</b> <span>(no worker)</span></div></li>';
+   :'<li><div class="pk-rel-direct" data-rel-worker="'+cid+'-direct" data-rel-parent="'+cid+'" data-rel-status="answering"><b>'+I18.t('ui.answeringDirectly')+'</b> <span>'+I18.t('ui.noWorker')+'</span></div></li>';
   rowsHtml+='<div class="pk-rel-row">'+chatEl+'<ul class="pk-rel-workers">'+workersHtml+'</ul></div>';
  });
  if(!placedUnlinked)rowsHtml+=unlinkedHtml;
- return '<div class="pk-rel-heads"><span>Chats</span><span>Workers</span></div>'+
+ return '<div class="pk-rel-heads"><span>'+I18.t('work.list.headings.2')+'</span><span>'+I18.t('work.list.headings.3')+'</span></div>'+
   '<div class="pk-rel-graph"><svg class="pk-rel-svg" aria-hidden="true"></svg><div class="pk-rel-rows">'+rowsHtml+'</div></div>';
 }
 function peekTreeBody(activeChats,unlinked,id,saved,readOnly){
  const chatSvg='<span class="pk-chat-ico" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M2 3h10v6.5H6L3 12V9.5H2z"/></svg></span>';
- const countLbl=activeChats.length?(activeChats.length+(activeChats.length===1?' chat':' chats')):(unlinked.length+' unlinked');
+ const countLbl=activeChats.length?(I18.count('chatLow',activeChats.length)):(I18.t('ui.nUnlinked',{n:unlinked.length}));
  const branch=(ws,key)=>ws.map(w=>w.folded?'':'<li class="pk-tree-branch">'+peekWorkerRow(w,'pk-tree-wbtn','',readOnly)+'</li>').join('')+peekDoneFold(ws,key,'pk-tree-wbtn',readOnly,'pk-tree-branch');
- const unlinkedHtml=unlinked.length?'<div class="pk-tree-chat unlinked"><div class="pk-tree-unlinked-h"><span>Unlinked</span><span class="sub">No linked chat</span></div><ul class="pk-tree-branches">'+branch(unlinked,'done unlinked')+'</ul></div>':'';
+ const unlinkedHtml=unlinked.length?'<div class="pk-tree-chat unlinked"><div class="pk-tree-unlinked-h"><span>'+I18.t('ui.unlinked')+'</span><span class="sub">'+I18.t('ui.noLinkedChat')+'</span></div><ul class="pk-tree-branches">'+branch(unlinked,'done unlinked')+'</ul></div>':'';
  const unlinkedLive=unlinked.length>0&&hasLiveWorker(unlinked);
  let placedUnlinked=!unlinkedHtml;
- let html='<div class="pk-sec-lbl"><span>Active chats &amp; workers</span><span>'+countLbl+'</span></div><div class="pk-tree-list">';
+ let html='<div class="pk-sec-lbl"><span>'+I18.t('ui.activeChatsWorkers')+'</span><span>'+countLbl+'</span></div><div class="pk-tree-list">';
  for(const c of activeChats){
   if(!placedUnlinked&&unlinkedLive&&!c.live){html+=unlinkedHtml;placedUnlinked=true}
-  const chatTime=c.at?ago(c.at):(c.working?'now':'');
+  const chatTime=peekChatTime(c);
   const chatInner=chatSvg+'<span class="t pk-tc-name">'+safe(c.name)+'</span>'+
    '<span class="pk-tc-badge '+c.chatState+'"><i class="sdot" aria-hidden="true"></i>'+safe(c.chatStateLabel)+'</span>'+
    (chatTime?'<span class="pk-tc-ago">'+chatTime+'</span>':'')+
    (!readOnly&&c.token?'<span class="pk-arr" aria-hidden="true">↗</span>':'');
   const chatBtn=c.token?{act:'chat',token:c.token,who:id}:{act:'chat',token:'',who:id,disabled:true};
-  const chatTip=c.token?'Open chat in Orca':(saved?T.chatSaved:T.chatNone);
+  const chatTip=c.token?I18.t('ui.openChatInOrca'):(saved?T.chatSaved:T.chatNone);
   const chatEl=!readOnly
    ?'<button type="button" class="pk-tree-cbtn pk-btn" '+pkBtnAttrs(chatBtn,chatTip)+'>'+chatInner+'</button>'
    :'<div class="pk-tree-cbtn">'+chatInner+'</div>';
   const branches=c.workers.length
    ?branch(c.workers,chatFoldKey(c))
-   :'<li class="pk-tree-branch"><div class="pk-tree-direct"><b>Answering directly</b> <span>(no worker)</span></div></li>';
+   :'<li class="pk-tree-branch"><div class="pk-tree-direct"><b>'+I18.t('ui.answeringDirectly')+'</b> <span>'+I18.t('ui.noWorker')+'</span></div></li>';
   html+='<div class="pk-tree-chat">'+chatEl+'<ul class="pk-tree-branches">'+branches+'</ul></div>';
  }
  if(!placedUnlinked)html+=unlinkedHtml;
@@ -564,33 +569,33 @@ function peekTreeBody(activeChats,unlinked,id,saved,readOnly){
 }
 function peekHtml({id,bot:b,waits,open,activeChats,idleChats,unlinked,resolved,home,saved,readOnly},mode='tree'){
  const waitWho=t=>{const c=t.chip;if(!c)return t.note?safe(t.note):safe(t.label);const who=c.bot?nameOf(c.bot):'';return safe([who,c.when].filter(Boolean).join(' · '))};
- const state=b.active?peekHeaderState(b.active,id):b.remote?safe(lastSeenText(b.remote)):b.unread?T.notRead:'Idle';
+ const state=b.active?peekHeaderState(b.active,id):b.remote?safe(lastSeenText(b.remote)):b.unread?T.notRead:I18.t('ui.idle');
  const fn=fullBotName(id);
  const fnLine=fn&&fn!==nameOf(id)?'<span class="pk-fn" title="'+safe(fn)+'">'+safe(fn)+'</span>':'';
  const hasGraph=activeChats.length>0||unlinked.length>0;
  let h='<div class="pk-h">'+avatar(id)+'<div class="pk-n"><b>'+safe(nameOf(id))+'</b>'+fnLine+'<span class="pk-st"><span class="pk-fam">'+safe(family(id))+'</span><span class="pk-sep" aria-hidden="true">·</span><span class="pk-val '+(b.active?'w-run':'')+'">'+state+'</span></span></div></div>';
  let body='';
  if(b.remote&&!hasGraph&&!idleChats.length&&!home){
-  body+='<p class="pk-k">Location</p><p class="pk-e">Runs on '+safe(whereText(b.remote.where))+'. Open its chat in Orca on '+safe(whereText(b.remote.where))+'.</p>';
+  body+='<p class="pk-k">'+I18.t('ui.location')+'</p><p class="pk-e">'+safe(I18.t('remote.help',{a:whereText(b.remote.where)}))+'</p>';
  }else{
   if(!hasGraph){
-   if(!b.unread)body+='<p class="pk-e">No active chats or workers right now.</p>';
+   if(!b.unread)body+='<p class="pk-e">'+I18.t('ui.noActiveChatsOrWorkersRightNow')+'</p>';
   }else if(mode==='graph'){
    body+=peekGraphBody(activeChats,unlinked,id,saved,readOnly);
   }else{
    body+=peekTreeBody(activeChats,unlinked,id,saved,readOnly);
   }
   if(idleChats.length){
-   const idleLbl=idleChats.length+(idleChats.length===1?' idle chat':' idle chats');
+   const idleLbl=I18.count('idleChat',idleChats.length);
    // Chats whose ended workers are folded come first and are all listed.
    const shown=Math.max(5,idleChats.filter(c=>c.workers.length).length);
    const idleRows=idleChats.slice(0,shown).map(c=>{
     const d=c.at?ago(c.at):'',done=peekDoneFold(c.workers,chatFoldKey(c),'pk-tree-wbtn',readOnly,'pk-idle-done');
     if(!readOnly&&c.token){
-     return '<li><button type="button" class="pk-idle-row pk-btn" '+pkBtnAttrs({act:'chat',token:c.token,who:id},'Open chat in Orca')+'><span class="t">'+safe(c.name)+'</span>'+(d?'<span class="d">'+d+'</span>':'')+'<span class="pk-arr" aria-hidden="true">↗</span></button></li>'+done;
+     return '<li><button type="button" class="pk-idle-row pk-btn" '+pkBtnAttrs({act:'chat',token:c.token,who:id},I18.t('ui.openChatInOrca'))+'><span class="t">'+safe(c.name)+'</span>'+(d?'<span class="d">'+d+'</span>':'')+'<span class="pk-arr" aria-hidden="true">↗</span></button></li>'+done;
     }
     return '<li class="pk-idle-row"><span class="t">'+safe(c.name)+'</span>'+(d?'<span class="d">'+d+'</span>':'')+'</li>'+done;
-   }).join('')+(idleChats.length>shown?'<li class="pk-more">… and '+(idleChats.length-shown)+' more</li>':'');
+   }).join('')+(idleChats.length>shown?'<li class="pk-more">'+fill(T.askMore,{n:idleChats.length-shown})+'</li>':'');
    body+='<details class="pk-idle-fold" data-fold="idle"><summary data-k="idle"><span class="arr" aria-hidden="true">▶</span><span>'+idleLbl+'</span></summary><ul class="pk-idle-list">'+idleRows+'</ul></details>';
   }
  }
@@ -598,15 +603,15 @@ function peekHtml({id,bot:b,waits,open,activeChats,idleChats,unlinked,resolved,h
   body+='<p class="pk-k">'+T.peekResolved+'</p><ul>'+resolved.slice(0,3).map(w=>{
    const sum=resolvedSummary([w]),rep=w.report||w.subject||'';
    const sub='<span class="w-res">'+safe(rep||w.title)+'</span>';
-   const tip=[sum,rep,w.id?T.openWorkerTip+' (Worker '+w.id+')':w.number?'Open #'+w.number+' in Orca':''].filter(Boolean).join(' · ');
+   const tip=[sum,rep,w.id?T.openWorkerTip+' ('+I18.t('work.workerTitle',{i:w.id})+')':w.number?I18.t('ui.openNInOrca',{n:w.number}):''].filter(Boolean).join(' · ');
    return pkRow('',safe(sum),ago(w.at,w.estimated),sub,tip,{key:'worker '+(w.id||w.number),act:w.id?'worker':'item',id:w.id||'',bot:id,number:w.number||0,disabled:!(w.id||w.number)||saved},readOnly);
   }).join('')+pkMore(resolved.length-3)+'</ul>';
  }
- if(waits.length)body+='<p class="pk-k">'+T.peekWaits+'</p><ul>'+waits.slice(0,3).map(t=>pkRow('s-'+t.state,'#'+t.number+' '+safe(t.title),t.since||t.lastAt?lasted(t.since||t.lastAt):'','<span class="st-'+t.state+'">'+safe(t.label)+'</span> · '+waitWho(t),(t.note?t.note+'\n':'')+'Open #'+t.number+' in Orca',{act:'item',bot:id,number:t.number,disabled:saved},readOnly)).join('')+pkMore(waits.length-3)+'</ul>';
- if(!b.remote||open.length)body+='<p class="pk-k">'+T.peekOpen+' <span class="n">'+open.length+'</span></p>'+(open.length?'<ul>'+open.slice(0,4).map(t=>pkRow('s-'+t.state,'#'+t.number+' '+safe(t.title),t.lastAt?ago(t.lastAt):'','<span class="st-'+t.state+'">'+safe(t.label)+'</span>','Open #'+t.number+' in Orca',{act:'item',bot:id,number:t.number,disabled:saved},readOnly)).join('')+pkMore(open.length-4)+'</ul>':'<p class="pk-e">'+(b.unreadItems?T.notReadLine:T.peekNoOpen)+'</p>');
+ if(waits.length)body+='<p class="pk-k">'+T.peekWaits+'</p><ul>'+waits.slice(0,3).map(t=>pkRow('s-'+t.state,'#'+t.number+' '+safe(t.title),t.since||t.lastAt?lasted(t.since||t.lastAt):'','<span class="st-'+t.state+'">'+safe(t.label)+'</span> · '+waitWho(t),(t.note?t.note+'\n':'')+I18.t('ui.openNInOrca',{n:t.number}),{act:'item',bot:id,number:t.number,disabled:saved},readOnly)).join('')+pkMore(waits.length-3)+'</ul>';
+ if(!b.remote||open.length)body+='<p class="pk-k">'+T.peekOpen+' <span class="n">'+open.length+'</span></p>'+(open.length?'<ul>'+open.slice(0,4).map(t=>pkRow('s-'+t.state,'#'+t.number+' '+safe(t.title),t.lastAt?ago(t.lastAt):'','<span class="st-'+t.state+'">'+safe(t.label)+'</span>',I18.t('ui.openNInOrca',{n:t.number}),{act:'item',bot:id,number:t.number,disabled:saved},readOnly)).join('')+pkMore(open.length-4)+'</ul>':'<p class="pk-e">'+(b.unreadItems?T.notReadLine:T.peekNoOpen)+'</p>');
  h+='<div class="pk-scroll">'+body+'</div>';
- const footLeft=readOnly&&!canChat(home)?(b.remote?'<span>Runs on '+safe(b.remote.where)+'</span>':''):(home?'<button type="button" class="pk-chat" data-k="home" data-act="chat" data-token="'+safe(home)+'" data-who="'+safe(id)+'">Open chat ↗</button>':b.remote?'<span>Runs on '+safe(b.remote.where)+'</span>':'<button type="button" class="pk-chat" disabled>'+safe(saved?'Updating…':'No open chat')+'</button>');
- h+='<div class="pk-foot">'+footLeft+'<button type="button" class="pk-det" data-k="details" data-act="bot" data-bot="'+safe(id)+'">Details</button></div>';
+ const footLeft=readOnly&&!canChat(home)?(b.remote?'<span>'+safe(I18.t('runs.on',{a:b.remote.where}))+'</span>':''):(home?'<button type="button" class="pk-chat" data-k="home" data-act="chat" data-token="'+safe(home)+'" data-who="'+safe(id)+'">'+I18.t('ui.openHomeChat')+'</button>':b.remote?'<span>'+safe(I18.t('runs.on',{a:b.remote.where}))+'</span>':'<button type="button" class="pk-chat" disabled>'+safe(saved?I18.t('ui.updating'):I18.t('ui.noOpenChat'))+'</button>');
+ h+='<div class="pk-foot">'+footLeft+'<button type="button" class="pk-det" data-k="details" data-act="bot" data-bot="'+safe(id)+'">'+I18.t('work.details')+'</button></div>';
  return h;
 }
 

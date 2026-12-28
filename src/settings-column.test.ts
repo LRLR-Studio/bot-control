@@ -30,6 +30,14 @@ test('one at a time: a bot takes the place of the settings and the settings that
     assert.equal(await p.evalJs(`document.querySelector('.d-body').offsetWidth > 0`), true)
     await settings(p); await sleep(300); assert.deepEqual(await p.evalJs(UP), [true, '', true, 'true']); assert.equal(await p.evalJs('__slides'), 1)
     assert.equal(await p.evalJs(`[...document.querySelectorAll('.d-head, .d-body')].some(e => e.offsetWidth > 0)`), false, 'nothing of the bot is left')
+    // Closing settings over a bot restores that bot in the same column.
+    await p.press('#settings', 0, .5, .5); await sleep(300)
+    assert.deepEqual(await p.evalJs(UP), [false, 'id-harbor-gift', true, 'false']); assert.equal(await p.evalJs('__slides'), 1)
+    assert.equal(await p.evalJs(`document.querySelector('.d-body').offsetWidth > 0`), true)
+    // Only settings opened from the map can slide shut to the empty column.
+    await p.press('#detail .d-head .x', 0, .5, .5); await sleep(500)
+    assert.deepEqual(await p.evalJs(UP), [false, '', false, 'false'])
+    await settings(p); await sleep(300); assert.deepEqual(await p.evalJs(UP), [true, '', true, 'true'])
     // Pressed again while it still closes: it stays.
     await p.press('#settings', 0, .5, .5); await sleep(40); await p.press('#settings', 0, .5, .5); await sleep(500); assert.deepEqual(await p.evalJs(UP), [true, '', true, 'true'])
     await p.press('#settings', 0, .5, .5); await sleep(500); assert.deepEqual(await p.evalJs(UP), [false, '', false, 'false'])

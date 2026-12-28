@@ -128,3 +128,14 @@ test('what a stopped worker left half written goes with a later write, an hour l
   await s.form(); assert.ok(s.has(old[0]), 'not by looking'); assert.equal((await s.set(rename_('Store'))).ok, true)
   assert.deepEqual(s.list(), ['layout.json', 'layout.by-hand.json', young, link, folder, ...others].sort())
 }))
+
+test('locale wording: undo operation follows the existing stack without exposing the raw edit',()=>withSide({'layout.json':HAND},{},async s=>{
+ const f=await s.form()
+ const r=await s.set(rename_('Résumé {a}'))
+ assert.equal(r.form.undoOp,'project')
+ assert.equal(r.form.undo,'Shop renamed')
+ const back=await s.ask('undoLayout',{rev:r.form.rev})
+ assert.equal(back.form.undoOp,undefined)
+ assert.equal(back.form.rev,f.rev)
+ assert.equal(s.text(),HAND)
+}))

@@ -15,9 +15,9 @@ const { normalizeOwnerName } = globalThis.BotState, { NAMES, read, rowsOf, entri
 const seatedSides = seats => { const keys = Object.keys(seats?.spheres || {}); return Object.entries(NAMES).filter(([n]) => keys.some(k => k.startsWith(n + ':'))).map(([, name]) => name) }
 const strings = v => (Array.isArray(v) ? v : []).filter(t => typeof t === 'string')
 // What the settings show, out of the file's own content; the reader's sense of it for everything that has a default.
-function formOf({ state, raw, rev, undo }, now, bots) {
+function formOf({ state, raw, rev, undo, undoOp }, now, bots) {
   const l = read(raw), rows = new Map(rowsOf(raw).projects.map(p => [p.id, p])), seated = seatedSides(now.view.seats), meta = classifyBots(bots, l), art = Object.values(now.art).reduce((n, a) => n + Buffer.byteLength(a.data, 'base64'), 0)
-  return { state, rev, undo, names: l.owner.names, photo: 'owner' in now.art, shared: typeof raw.shared?.name === 'string' ? l.shared.title : '', seats: !!now.view.seats, more: l.more, room: Math.max(0, ART_MAX - art),
+  return { state, rev, undo, ...(undoOp ? {undoOp} : {}), names: l.owner.names, photo: 'owner' in now.art, shared: typeof raw.shared?.name === 'string' ? l.shared.title : '', seats: !!now.view.seats, more: l.more, room: Math.max(0, ART_MAX - art),
     // The bots with an entry of their own, and the name on the card it gives them, or ''. The others join a project by their name. null: the bots are not known yet.
     own: bots && Object.fromEntries([...entriesOf(bots, l)].map(([id, e]) => [id, e.label && meta[id].display === e.label ? e.label : ''])), read: { askGemini: l.usage.askGemini, otherComputers: l.otherComputers },
     projects: l.projects.map(p => { const { row, groups } = rows.get(p.id), side = NAMES[p.side]; return { id: p.id, name: p.title, short: typeof row.short === 'string' ? row.short : '', match: strings(row.match), side, seated: seated.includes(side),
@@ -28,7 +28,7 @@ function formOf({ state, raw, rev, undo }, now, bots) {
 
 // handle(name, answer): makes a request known; named(): reads the name again and tells every window; service().entries(): the bots of the last read;
 // service().relayout(): the last read with the file as it is now; changed(): the file was written.
-export function createLayoutSide({ orca, handle, named, dir, file, ready = Promise.resolve(), service, changed = () => {}, deps }) {
+export function createLayoutSide({ orca, handle, named, dir, file, ready = Promise.resolve(), service, saveName, changed = () => {}, deps }) {
   const about = () => { const bots = service().entries(); return bots && { bots, seated: seatedSides(file.read().view.seats) } }
   const writer = createLayoutWriter({ dir, storage: orca.storage, file, about, deps }), form = () => formOf(writer.look(), file.read(), service().entries())
   const drawn = () => { const { layout, meta, icons } = service().relayout() || {}; return { layout, meta, icons } }
@@ -44,7 +44,9 @@ export function createLayoutSide({ orca, handle, named, dir, file, ready = Promi
   handle('setOwnerName', async input => {
     if (typeof input?.name !== 'string') return { ok: false, why: 'failed' }
     const name = normalizeOwnerName(input.name)
+    if (saveName) return saveName(name, input.rev)
     try { await orca.settings.set('ownerName', name) } catch { return { ok: false, why: 'failed' } }
     return { ok: true, ownerName: await named() }
   })
+  return writer
 }

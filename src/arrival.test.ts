@@ -10,7 +10,7 @@ const FRAME = 40 // two frames, and a little; on a busy Mac frames come late, th
 // In the page: Orca's side (say, write, find) and a record of every frame.
 const PLAY = `(() => {
   const PLAYED = window.PLAYED = { t0: performance.now(), log: [], frames: [], reads: 0, wait: 150, box: [], n: 0 }, now = () => performance.now() - PLAYED.t0
-  const pulse = botControlMap.pulse; botControlMap.pulse = (a, b, s, m, shine) => { const l = pulse(a, b, s, m, shine); PLAYED.log.push({ k: shine ? 'shine' : 'line', b, at: now(), start: (s || performance.now()) - PLAYED.t0, lands: typeof l === 'number' ? l - PLAYED.t0 : l }); return l }
+  const pulse = window.botControlMap?.pulse; if(pulse) botControlMap.pulse = (a, b, s, m, shine) => { const l = pulse(a, b, s, m, shine); PLAYED.log.push({ k: shine ? 'shine' : 'line', b, at: now(), start: (s || performance.now()) - PLAYED.t0, lands: typeof l === 'number' ? l - PLAYED.t0 : l }); return l }
   const live = x => { Object.assign(__snap, x); __live({ mode: 'files', label: 'Live', ...x }) }
   // A bot's chat works (Orca's event), and later rests.
   PLAYED.say = (b, on = true) => { const p = __snap.panes.find(p => p[0] === b); p[2] = on; PLAYED.log.push({ k: on ? 'signal' : 'rest', b, at: now() }); __on['agent.status.changed']({ paneKey: p[1], state: on ? 'working' : 'done' }) }
@@ -19,9 +19,9 @@ const PLAY = `(() => {
   PLAYED.find = () => { if (!PLAYED.box.length) return; const f = [...PLAYED.box.splice(0), ...__snap.flows]; live({ flows: f }) } // the worker posts it
   PLAYED.live = live
   window.__messages = async a => { PLAYED.reads++; await new Promise(r => setTimeout(r, PLAYED.wait)); PLAYED.find(); return { changed: false, live: true } }
-  const words = b => map.querySelector('.node[data-bot="' + b + '"] .cr3').textContent
-  ;(function frame() { const on = [...map.querySelectorAll('.node.active')].map(e => e.dataset.bot), shownTab = (document.querySelector('#sum-map b')?.textContent || 0) * 1
-    PLAYED.frames.push({ at: now(), on, shownTab, state: botControlState.activeBots.slice(), chats: botControlState.runningNow.chats, comets: botControlMap.state.comets, words: Object.fromEntries(on.map(b => [b, words(b)])) }); requestAnimationFrame(frame) })()
+  const words = b => map.hidden ? document.querySelector('[data-row="' + b + '"]').textContent : map.querySelector('.node[data-bot="' + b + '"] .cr3').textContent
+  ;(function frame() { const on = map.hidden ? [...document.querySelectorAll('.bl-dot.bl-on')].map(e=>e.closest('[data-row]').dataset.row) : [...map.querySelectorAll('.node.active')].map(e => e.dataset.bot), shownTab = (document.querySelector('#sum-map b')?.textContent || 0) * 1
+    PLAYED.frames.push({ at: now(), on, shownTab, state: botControlState.activeBots.slice(), chats: botControlState.runningNow.chats, comets: window.botControlMap?.state.comets||0, words: Object.fromEntries(on.map(b => [b, words(b)])) }); requestAnimationFrame(frame) })()
   return 0 })()`
 const snap = () => {
   const s: any = team(Date.now())
@@ -120,7 +120,7 @@ test('arrival: motion off, the list at 340, polling and a full read under way', 
   await start(p, { motion: false }); await js(p, `PLAYED.write(PLAYED.msg('${MGR}', '${DEV}')); PLAYED.say('${DEV}'); await wait(500)`)
   let r = await got(p); assert.ok(first(r, DEV)! - ev(r, 'signal', DEV).at <= FRAME, 'motion off: at once')
   await start(p, { width: 340 }); await js(p, `PLAYED.write(PLAYED.msg('${MGR}', '${DEV}')); PLAYED.say('${DEV}'); await wait(500)`)
-  r = await got(p); assert.ok(first(r, DEV)! - ev(r, 'signal', DEV).at <= FRAME, 'the list: at once'); assert.equal(await p.evalJs('botControlMap.state.list'), true)
+  r = await got(p); assert.ok(first(r, DEV)! - ev(r, 'signal', DEV).at <= FRAME, 'the list: at once'); assert.equal(await p.evalJs('map.hidden'), true)
   await start(p); await js(p, `loading = true; PLAYED.write(PLAYED.msg('${MGR}', '${DEV}')); PLAYED.say('${DEV}'); await wait(1300); loading = false`)
   say('during a full read', lands(await got(p), DEV))
   await start(p); await js(p, `liveInfo = { mode: 'polling', label: 'Polling' }; window.__messages = async () => { PLAYED.reads++; await wait(300); const f = [...PLAYED.box.splice(0), ...__snap.flows]; return { changed: true, flows: f } }
