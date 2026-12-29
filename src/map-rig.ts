@@ -25,7 +25,12 @@ class El {
   append(...a: any[]) { for (const x of a) if (x instanceof El) { x.remove(); this.kids.push(x); x.up = this } }
   insertBefore(e: any, b: any) { e.remove(); this.kids.splice(b ? this.kids.indexOf(b) : this.kids.length, 0, e); e.up = this }
   replaceChildren(...a: any[]) { this.kids = []; this.append(...a) }
-  set innerHTML(v: string) { this.html = v; if (!this.isHost) return; const b = new El(); b.className = 'gb'; b.append(new El('canvas')); this.kids = []; this.append(new El('canvas'), b, new El(), new El()) }
+  set innerHTML(v: string) {
+    this.html = v
+    // Worker cards write their title and subtitle into the second and third children.
+    if (this.tag === 'button' && v === '<i></i><b></b><em></em>') this.replaceChildren(new El('i'), new El('b'), new El('em'))
+    if (!this.isHost) return
+    const b = new El(); b.className = 'gb'; b.append(new El('canvas')); this.kids = []; this.append(new El('canvas'), b, new El(), new El()) }
   get innerHTML() { return this.html || '' }
   get textContent() { return this.txt } set textContent(v: any) { this.txt = String(v) }
   setAttribute(k: string, v: any) { this[k] = v } getAttribute(k: string) { return this[k] } removeAttribute() {}

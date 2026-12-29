@@ -94,7 +94,7 @@ Panel changes and file edits share the same file. A browser stores only its own 
 | Motion | On, Calm, Off | always |
 | Clock | 24-hour, 12-hour | always |
 | Open on | Where I was, Bots, Work | always |
-| Usage view | Table compares agents. Timeline shows their limits over time. Switching keeps the range and selected bot. | unless Usage is off |
+| Usage view | Table compares agents. Timeline shows their limits over time. Expand an agent in either local view to compare saved accounts. Switching views keeps the range and selected bot. | unless Usage is off |
 | Bot details | Chats groups workers by chat. Tasks starts with the work in Now. Both put decisions first. | always |
 | Work timeline | Off, On: a List and Timeline switch in Work, for the last 24 hours | always |
 | Put off decisions | Off, On: fold a decision away for an hour or until tomorrow, in this Orca only | in Orca, not in a browser |
@@ -106,7 +106,7 @@ Panel changes and file edits share the same file. A browser stores only its own 
 | All projects tab | On, Open first, Off | with two or more projects |
 | Lines stay | About 10 hours, About 3 hours, A day: how long the line of a single message can be seen | always |
 | Places | Fixed, from your file; Automatic | with a `seats` file |
-| Usage | Limits and tokens, Limits only, Off | always |
+| Usage | Choose **Limits and tokens** to count tokens across all local AI sessions or **Limits only** to skip session files. Both show available credits in local Codex details. **Off** also stops updates to `remaining-usage.json`. | always |
 | Your prompts | Show, Off | always |
 | Gemini limits | Limits, Limits and plan, Off | unless Usage is off |
 | Bots on paired computers | On, Off | always |

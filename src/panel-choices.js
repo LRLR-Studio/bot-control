@@ -9,6 +9,12 @@ const choiceLayout=(()=>{
  const near=(x,y)=>spot&&Math.max(Math.abs(x-spot.x),Math.abs(y-spot.y))<=slop;
  const atSpot=()=>document.elementFromPoint(spot.x,spot.y)?.closest('.opt');
  const changed=b=>(b||spot.button)&&!same(spot.button,b);
+ // A decision without choices has no option row to pin. Its original-item
+ // button can be replaced in place when the same UID changes owners.
+ function original(target){
+  const b=target?.closest?.('.dq [data-act=item]');
+  return b&&JSON.stringify([b.dataset.bot,b.dataset.number,b.closest('.dq').dataset.task]);
+ }
  const focused=area=>area.contains(document.activeElement)&&document.activeElement.matches('.opt,[data-reselect],.dq [data-act=undo]');
  const inside=(r,x,y)=>r.left<=x&&x<r.right&&r.top<=y&&y<r.bottom;
  const box=el=>el.getBoundingClientRect();
@@ -25,6 +31,8 @@ const choiceLayout=(()=>{
   // A heading or a gap can become an answer while the mouse is still.
   // Keep that hit separately from the decision area held during movement.
   const button=e.target.closest?.('.opt');
+  const item=original(e.target);
+  if(near(e.clientX,e.clientY)&&spot.item&&spot.item!==item)return;
   if(spot&&(spot.blocked||changed(button))){
    // Crossing onto another control is different from sliding along the
    // answer that displaced the original target, even on a wide button.
@@ -35,7 +43,7 @@ const choiceLayout=(()=>{
     return;
    }
   }
-  spot={button,x:e.clientX,y:e.clientY};
+  spot={button,item,x:e.clientX,y:e.clientY};
   if(track?.target!==e.target)watch(e.target);
   if(block)pointer={block};
   else if(pointer){
@@ -149,7 +157,7 @@ const choiceLayout=(()=>{
    if(same(button,track.button)||distance<Math.max(slop,size?box(size).height/2:slop))return;
   }
   const heading=target?.closest('#detail .s-attention .mine [data-act=dexpand]');
-  spot={button,x:spot.x,y:spot.y,scrolling:true,heading,key:heading?.closest('[data-key]')?.dataset.key};
+  spot={button,item:original(target),x:spot.x,y:spot.y,scrolling:true,heading,key:heading?.closest('[data-key]')?.dataset.key};
   const block=target?.closest('.dq');
   if(block)pointer={block};
   watch(target);
@@ -228,6 +236,7 @@ const choiceLayout=(()=>{
  function moved(e){
   if(!e.detail)return false;
   const x=e.clientX,y=e.clientY,b=e.target.closest?.('.opt');
+  if(near(x,y)&&spot.item&&spot.item!==original(e.target))return true;
   if(near(x,y)&&(spot.blocked&&b||changed(b)))return true;
   for(const [area,p] of pending){
    if(!area.contains(e.target))continue;
@@ -249,7 +258,7 @@ const choiceLayout=(()=>{
   e.preventDefault();e.stopImmediatePropagation();
   // Releasing the old rows may itself uncover a different answer. Reject
   // repeated presses here until the user points elsewhere or scrolls it away.
-  if(e.detail)spot={button:spot?.button,x:e.clientX,y:e.clientY,blocked:true};
+  if(e.detail)spot={button:spot?.button,item:spot?.item,x:e.clientX,y:e.clientY,blocked:true};
   pointer=null;resetTrack();
   if(document.activeElement.matches('.opt,[data-reselect]'))document.activeElement.blur();
   release();toast(T.ansNotNow);say(T.ansNotNow);

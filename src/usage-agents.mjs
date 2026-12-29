@@ -6,6 +6,50 @@ import { computePace } from './usage-pace.mjs'
 const DAY_MIN = 1440
 const HOUR = 3600000
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const normEmail = v => typeof v === 'string' ? v.trim().toLowerCase() : ''
+const normStr = v => typeof v === 'string' ? v.trim() : ''
+
+// In-memory-only explicit identity conflict check between an active section and a reading's
+// usageMetadata (normalized email, subject, organizationUuid, and internal metadata conflicts).
+// Never logs, serializes, or returns any identifier.
+export function hasIdentityConflict(sec, secActive, reading) {
+  if (!isObj(reading)) return false
+  const who = isObj(reading.usageMetadata?.readingAccount) ? reading.usageMetadata.readingAccount : null
+  const metaAcct = isObj(reading.usageMetadata?.account) ? reading.usageMetadata.account : null
+  if (!who && !metaAcct) return false
+
+  const whoId = who && 'accountId' in who
+    ? (typeof who.accountId === 'string' && who.accountId ? who.accountId : who.accountId === null ? null : undefined)
+    : undefined
+  const acctId = metaAcct && 'id' in metaAcct
+    ? (typeof metaAcct.id === 'string' && metaAcct.id ? metaAcct.id : metaAcct.id === null ? null : undefined)
+    : undefined
+  if (whoId !== undefined && acctId !== undefined && whoId !== acctId) return true
+
+  const readEmails = [normEmail(who?.email), normEmail(metaAcct?.email)].filter(Boolean)
+  if (readEmails.length > 1 && readEmails[0] !== readEmails[1]) return true
+  const readSubjects = [normStr(who?.subject), normStr(metaAcct?.subject)].filter(Boolean)
+  if (readSubjects.length > 1 && readSubjects[0] !== readSubjects[1]) return true
+  const readOrgs = [normStr(who?.organizationUuid), normStr(metaAcct?.organizationUuid)].filter(Boolean)
+  if (readOrgs.length > 1 && readOrgs[0] !== readOrgs[1]) return true
+
+  if (!isObj(sec)) return false
+  let secEmail = '', secSubject = '', secOrg = ''
+  if (secActive === null) {
+    secEmail = normEmail(sec.currentAccount?.email || sec.systemDefaultEmail || sec.systemDefault?.email)
+    secSubject = normStr(sec.currentAccount?.subject || sec.systemDefault?.subject)
+    secOrg = normStr(sec.systemDefaultOrganizationUuid || sec.systemDefault?.organizationUuid)
+  } else if (typeof secActive === 'string' && secActive) {
+    const acc = Array.isArray(sec.accounts) ? sec.accounts.find(a => a?.id === secActive) : null
+    secEmail = normEmail(acc?.email)
+    secSubject = normStr(acc?.subject)
+    secOrg = normStr(acc?.organizationUuid)
+  }
+  if (secEmail && readEmails.some(e => e !== secEmail)) return true
+  if (secSubject && readSubjects.some(s => s !== secSubject)) return true
+  if (secOrg && readOrgs.some(o => o !== secOrg)) return true
+  return false
+}
 
 export const PRIMARY_ORDER = ['claude', 'codex', 'antigravity', 'opencode']
 export const KNOWN_PROVIDERS = [
@@ -44,8 +88,54 @@ export const WINDOW_LABELS = {
 }
 
 const WIN_RANK = { session: 0, 'gemini-5h': 0, weekly: 1, 'gemini-weekly': 1, fableWeekly: 2, monthly: 2, '3p-5h': 3, '3p-weekly': 4 }
+const DEFAULT_WIN_MINUTES = { session: 300, 'gemini-5h': 300, '3p-5h': 300, weekly: 10080, 'gemini-weekly': 10080, fableWeekly: 10080, '3p-weekly': 10080 }
 const STANDARD_WINDOWS = ['session', 'weekly', 'fableWeekly', 'monthly']
 const PLAN_MAX = 40
+
+// Classifies a limit window into its provider's main quota pool ('primary') vs an optional/separate
+// model pool ('extra', such as Antigravity's third-party Claude & GPT 3p pool or Claude's Fable pool).
+// Primary pool includes BOTH short (5-hour) and long (weekly/monthly) windows of the provider's own models.
+export function limitPool(provider, window, label = '', group = '') {
+  const p = String(provider || '').trim().toLowerCase()
+  const w = String(window || '').trim()
+  const l = String(label || '').trim()
+  const g = String(group || '').trim()
+  if (p === 'antigravity' || p === 'gemini') {
+    if (w === 'gemini-5h' || w === 'gemini-weekly') return 'primary'
+    if (w === '3p-5h' || w === '3p-weekly') return 'extra'
+    if (/^(?:3p(?:[-_]|$)|third[-_ ]?party|claude|gpt|codex|openai|extra[-_]|additional[-_])/i.test(w)) return 'extra'
+    if (/(?:\b3p\b|third[- ]?party|\bclaude\b|\bgpt\b|\bcodex\b|\bopenai\b)/i.test(l + ' ' + g)) return 'extra'
+    return 'primary'
+  }
+  if (p === 'claude') {
+    if (w === 'fableWeekly' || /^(?:fable|extra[-_]|additional[-_])/i.test(w)) return 'extra'
+    return 'primary'
+  }
+  if (/^(?:3p[-_]|extra[-_]|additional[-_]|code[-_]?review)/i.test(w)) return 'extra'
+  return 'primary'
+}
+
+// Normalizes raw Antigravity bucket keys/names/groups into canonical window ids (gemini-5h, gemini-weekly,
+// 3p-5h, 3p-weekly) when clearly matching generic pool windows, while preserving distinct model sub-bucket
+// keys (e.g. gemini-pro vs gemini-flash) so different Gemini models never collapse into one another.
+function normalizeAgyBucketKey(rawKey, rawName, rawGroup, minutes) {
+  const key = String(rawKey || '').trim()
+  if (key === 'gemini-5h' || key === 'gemini-weekly' || key === '3p-5h' || key === '3p-weekly') return key
+  const hay = [key, String(rawName || ''), String(rawGroup || '')].join(' ').toLowerCase()
+  const is3p = /\b3p\b|third[- ]?party|\bclaude\b|\bgpt\b|\bcodex\b|\bopenai\b/.test(hay)
+  const isGem = /\bgemini\b/.test(hay)
+  const is5h = /5\s*h|five[-_ ]?hour/.test(hay) || minutes === 300
+  const isWk = /week|7\s*d/.test(hay) || minutes === 10080
+  if (is3p && is5h) return '3p-5h'
+  if (is3p && isWk) return '3p-weekly'
+  if (is3p) return key
+  // Preserve distinct model sub-buckets (e.g. gemini-pro, gemini-flash, gemini-2.5-pro).
+  if (/^gemini[-_](?!5h$|weekly$|five|week|7d$)/i.test(key)) return key
+  if (Object.hasOwn(WINDOW_LABELS, key)) return key
+  if (isGem && is5h) return 'gemini-5h'
+  if (isGem && isWk) return 'gemini-weekly'
+  return key
+}
 
 // Strips control chars, emails (including TLD-less), Unix & Windows paths, UUIDs, API/org keys and
 // long hex tokens from any provider text before it can leave.
@@ -110,7 +200,12 @@ export function normalizeAgentKey(raw) {
   return base.replace(/[^\w-]/g, '').slice(0, 32)
 }
 
-export function windowLabel(window, rawName = '') {
+export function windowLabel(window, rawName = '', minutes = null) {
+  if (window === 'session' && Number(minutes) > 0 && Number(minutes) !== 300) {
+    const mins = Number(minutes)
+    if (mins % 60 === 0) return `${mins / 60}-hour`
+    return `${mins}m`
+  }
   if (typeof window === 'string' && Object.hasOwn(WINDOW_LABELS, window)) return WINDOW_LABELS[window]
   const clean = sanitizeText(rawName || '', 48)
   if (clean) return clean.replace(/\bFive Hour\b/i, '5-hour').replace(/\bClaude and GPT\b/i, 'Claude & GPT')
@@ -180,10 +275,39 @@ export function isRateLimitEntry(key, val) {
     Array.isArray(val.buckets) || 'prepaidBalance' in val || 'apiSpend' in val
 }
 
+function hasSharedAuth(sec) {
+  if (!isObj(sec)) return false
+  if (sec.systemDefault?.hasAuth === true || !!sec.systemDefaultEmail) return true
+  const cur = sec.currentAccount
+  if (!isObj(cur)) return false
+  return cur.identityKnown === true
+    || (typeof cur.subject === 'string' && !!cur.subject.trim())
+    || (typeof cur.email === 'string' && !!cur.email.trim())
+    || (typeof cur.authMethod === 'string' && !!cur.authMethod.trim())
+}
+
+// Resolves a provider section's active account id consistently across usage-accounts.mjs and
+// usage-agents.mjs: returns a validated managed id string, null for a verified shared/system-default
+// sign-in, or undefined when signed out, malformed, or absent from an explicit accounts array.
+export function resolveActiveAccountId(section, { requireAccounts = false } = {}) {
+  if (!isObj(section)) return undefined
+  const hasAccounts = section.accounts !== undefined
+  if (hasAccounts && !Array.isArray(section.accounts)) return undefined
+  if (requireAccounts && !hasAccounts) return undefined
+  const id = section.activeAccountId
+  if (typeof id === 'string') {
+    if (!id || id.trim() !== id || id === 'default' || id.includes('|')) return undefined
+    if (hasAccounts) return section.accounts.some(a => a?.id === id) ? id : undefined
+    return id
+  }
+  if (id === null) return hasSharedAuth(section) ? null : undefined
+  return undefined
+}
+
 function accountSummary(section) {
   if (!isObj(section)) return null
   const list = Array.isArray(section.accounts) ? section.accounts : []
-  const hasSys = section.systemDefault?.hasAuth === true || !!section.systemDefaultEmail
+  const hasSys = hasSharedAuth(section)
   const id = section.activeAccountId
   if (!list.length) return hasSys ? { count: 1, active: 1 } : null
   const idx = typeof id === 'string' && id ? list.findIndex(a => a?.id === id) : -1
@@ -237,22 +361,52 @@ function extractMoney(id, reading) {
   return null
 }
 
-function parseWindowObj(provider, windowKey, obj, at, stale, rawName = '') {
-  if (!isObj(obj) || !Number.isFinite(obj.usedPercent)) return null
+function sanitizeWindowKey(rawKey, fallback = 'limit') {
+  const key = String(rawKey || '').trim()
+  if (!key) return fallback
+  if (Object.hasOwn(WINDOW_LABELS, key)) return key
+  const cleaned = sanitizeText(key, 48)
+  if (!cleaned || cleaned !== key.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 48).trim()) {
+    return fallback
+  }
+  return cleaned
+}
+
+const isGeminiModelSubBucket = w => /^gemini[-_](?!5h$|weekly$|five|week|7d$)/i.test(String(w || '').trim())
+const agyCycleOf = l => {
+  if (l.window === 'gemini-5h') return '5h'
+  if (l.window === 'gemini-weekly') return 'weekly'
+  const mins = Number(l.minutes) || 0
+  if (mins > 0 && mins <= 360) return '5h'
+  if (mins >= 1440) return 'weekly'
+  const text = `${l.window || ''} ${l.label || ''}`
+  if (/5\s*h|five[-_ ]?hour/i.test(text)) return '5h'
+  if (/week|7\s*d/i.test(text)) return 'weekly'
+  return null
+}
+
+function parseWindowObj(provider, windowKey, obj, at, stale, rawName = '', fallbackKey = 'limit', rawGroup = '') {
+  if (!isObj(obj) || typeof obj.usedPercent !== 'number' || !Number.isFinite(obj.usedPercent)) return null
+  if (obj.usedPercent < 0 || obj.usedPercent > 100) return null
   const minutes = Number(obj.windowMinutes) > 0 ? Number(obj.windowMinutes) : null
-  const window = provider === 'codex' && windowKey === 'session' && minutes >= 20 * DAY_MIN ? 'monthly' : windowKey
-  const used = Math.max(0, Math.min(100, Number(obj.usedPercent)))
-  const resetsAt = Number.isFinite(obj.resetsAt) && obj.resetsAt > 0 ? Number(obj.resetsAt) : null
+  const safeKey = sanitizeWindowKey(windowKey, fallbackKey)
+  const normKey = provider === 'antigravity' ? normalizeAgyBucketKey(safeKey, rawName, rawGroup, minutes) : safeKey
+  const window = provider === 'codex' && normKey === 'session' && minutes >= 20 * DAY_MIN ? 'monthly' : normKey
+  const used = obj.usedPercent
+  const resetsAt = typeof obj.resetsAt === 'number' && Number.isFinite(obj.resetsAt) && obj.resetsAt > 0 ? obj.resetsAt : null
+  const label = windowLabel(window, rawName, minutes)
   return {
     provider,
     window,
-    label: windowLabel(window, rawName),
+    rawWindow: safeKey,
+    pool: limitPool(provider, window, rawName || label, rawGroup),
+    label,
     minutes,
     used,
     left: 100 - used,
     resetsAt,
     at,
-    stale: !!stale,
+    stale: !!stale || !(at > 0),
     source: 'orca'
   }
 }
@@ -261,40 +415,47 @@ export function extractReadingLimits(provider, reading) {
   if (!isObj(reading)) return []
   const at = Number.isFinite(reading.updatedAt) && reading.updatedAt > 0 ? Number(reading.updatedAt) : 0
   const stale = reading.status !== 'ok'
-  const out = [], seen = new Set()
+  const byWin = new Map()
+  // Deterministic merge on duplicate identical window keys: keep fresher, else tighter (higher used / lower left)
+  // so output never depends on input array order.
   const push = item => {
-    if (!item || seen.has(item.window)) return
-    seen.add(item.window)
-    out.push(item)
+    if (!item) return
+    const prev = byWin.get(item.window)
+    if (!prev) { byWin.set(item.window, item); return }
+    if (prev.stale && !item.stale) { byWin.set(item.window, item); return }
+    if (!prev.stale && item.stale) return
+    if (item.used > prev.used) byWin.set(item.window, item)
   }
 
-  // Buckets first when present and populated (e.g. Antigravity 4 buckets, Copilot buckets).
+  // Buckets first when present and populated (e.g. Antigravity buckets, Gemini CLI Flash/Pro buckets, Copilot buckets).
   if (Array.isArray(reading.buckets) && reading.buckets.length) {
     for (let i = 0; i < reading.buckets.length; i++) {
       const b = reading.buckets[i]
-      if (!isObj(b) || !Number.isFinite(b.usedPercent)) continue
+      if (!isObj(b) || typeof b.usedPercent !== 'number' || !Number.isFinite(b.usedPercent)) continue
       const key = typeof b.id === 'string' && b.id.trim() ? b.id.trim()
         : typeof b.windowName === 'string' && b.windowName.trim() ? b.windowName.trim()
         : `bucket-${i + 1}`
-      push(parseWindowObj(provider, key, b, at, stale, typeof b.name === 'string' ? b.name : (typeof b.windowName === 'string' ? b.windowName : '')))
+      const rawName = typeof b.name === 'string' && b.name.trim() ? b.name : (typeof b.windowName === 'string' ? b.windowName : '')
+      const rawGroup = typeof b.group === 'string' ? b.group : ''
+      push(parseWindowObj(provider, key, b, at, stale, rawName, `bucket-${i + 1}`, rawGroup))
     }
   }
 
-  // Standard windows (skip top-level antigravity summary windows when buckets already provided all breakdown rows).
-  if (!(provider === 'antigravity' && out.length)) {
+  // Standard windows (skip top-level antigravity/gemini summary windows when buckets already provided breakdown rows).
+  if (!((provider === 'antigravity' || provider === 'gemini') && byWin.size)) {
     for (const w of STANDARD_WINDOWS) {
       if (isObj(reading[w])) push(parseWindowObj(provider, w, reading[w], at, stale))
     }
   }
 
   // Unknown window keys on an unfamiliar provider: any object field with numeric usedPercent.
-  if (!out.length) {
+  if (!byWin.size) {
     for (const [k, v] of Object.entries(reading)) {
       if (STANDARD_WINDOWS.includes(k) || k === 'usageMetadata' || k === 'extraUsage' || k === 'prepaidBalance' || k === 'apiSpend') continue
-      if (isObj(v) && Number.isFinite(v.usedPercent)) push(parseWindowObj(provider, k, v, at, stale))
+      if (isObj(v) && typeof v.usedPercent === 'number' && Number.isFinite(v.usedPercent)) push(parseWindowObj(provider, k, v, at, stale))
     }
   }
-  return out
+  return [...byWin.values()]
 }
 
 // Parses all providers from `orca account list --json` (excluding Claude & Codex's active-account
@@ -335,16 +496,18 @@ export function parseAllProviders(result, { claudeEntry, codexEntry, claudePlan,
       const okStatus = reading?.status === 'ok'
       const fetching = reading?.status === 'fetching'
       const connected = !!entry
+      const mismatched = !!(connected && entry?.mismatched)
       out[id] = {
         id,
         name: providerDisplayName(id),
-        plan: connected ? ((id === 'claude' ? claudePlan : codexPlan) || entry?.plan || '') : '',
+        plan: connected && !mismatched ? ((id === 'claude' ? claudePlan : codexPlan) || entry?.plan || '') : '',
         status: typeof reading?.status === 'string' ? reading.status : (connected ? 'ok' : 'unavailable'),
         connected,
         fetching: connected && fetching && !limits.length,
-        unreadable: connected && !okStatus && !fetching,
-        reason: connected && !okStatus ? sanitizeReason(reading) : '',
-        readAt: connected ? at : 0,
+        unreadable: connected && !mismatched && !okStatus && !fetching,
+        mismatched,
+        reason: connected && !mismatched && !okStatus ? sanitizeReason(reading) : (connected && fetching ? 'Loading…' : ''),
+        readAt: connected && !mismatched ? at : 0,
         source: 'orca',
         accounts: acc,
         limits,
@@ -357,24 +520,62 @@ export function parseAllProviders(result, { claudeEntry, codexEntry, claudePlan,
     try {
       const sec = result?.[id]
       const acc = accountSummary(sec)
+      const hasSec = isObj(sec) && (sec.accounts !== undefined || Object.hasOwn(sec, 'activeAccountId'))
+      const secActive = hasSec ? resolveActiveAccountId(sec) : undefined
       if (!isObj(reading)) {
-        const hasAuth = !!acc?.count || (id === 'antigravity' && !!result?.antigravity?.activeAccountId)
+        const hasAuth = hasSec ? secActive !== undefined : !!acc?.count
         out[id] = {
           id, name: providerDisplayName(id), plan: '', status: 'unavailable',
-          connected: hasAuth, fetching: false, unreadable: false, reason: '', readAt: 0, source: 'orca',
+          connected: hasAuth, fetching: false, unreadable: false, mismatched: false, reason: '', readAt: 0, source: 'orca',
           accounts: acc, limits: [], money: null
         }
         continue
       }
       const status = typeof reading.status === 'string' ? reading.status : 'unavailable'
+      const failKind = normalizeKind(reading.usageMetadata?.failureKind)
+      const cfgFlag = rl[id + 'AuthConfigured'] === true || rl[id + 'ApiKeyConfigured'] === true || rl[id + 'CookieConfigured'] === true || rl[id + 'PlanApiKeyConfigured'] === true
+      const hasAuth = cfgFlag || (hasSec ? secActive !== undefined : !!acc?.count)
+      const isFetching = status === 'fetching'
+      const explicitSignedOut = (status === 'unavailable' && DISCONNECTED_KINDS.has(failKind)) || (hasSec && secActive === undefined && !cfgFlag)
+
+      // Reject readings belonging to a different account than the active one (including shared null vs individual id).
+      // For shared logins (secActive === null), require explicit null account metadata on the reading instead of guessing.
+      const who = reading.usageMetadata?.readingAccount
+      const metaAcct = reading.usageMetadata?.account
+      const readingAccId = isObj(who) && 'accountId' in who
+        ? (typeof who.accountId === 'string' && who.accountId ? who.accountId : who.accountId === null ? null : undefined)
+        : (isObj(metaAcct) && 'id' in metaAcct
+          ? (typeof metaAcct.id === 'string' && metaAcct.id ? metaAcct.id : metaAcct.id === null ? null : undefined)
+          : undefined)
+      const idMismatch = secActive === null
+        ? readingAccId !== null
+        : (readingAccId !== undefined && readingAccId !== secActive)
+      const mismatched = !explicitSignedOut && (
+        (hasSec && secActive !== undefined && idMismatch)
+        || hasIdentityConflict(hasSec ? sec : null, secActive, reading)
+      )
+
+      if (explicitSignedOut) {
+        out[id] = {
+          id, name: providerDisplayName(id), plan: '', status,
+          connected: false, fetching: false, unreadable: false, mismatched: false, reason: '', readAt: 0, source: 'orca',
+          accounts: acc, limits: [], money: null
+        }
+        continue
+      }
+      if (mismatched) {
+        out[id] = {
+          id, name: providerDisplayName(id), plan: '', status,
+          connected: true, fetching: isFetching, unreadable: false, mismatched: true, reason: isFetching ? 'Loading…' : '', readAt: 0, source: 'orca',
+          accounts: acc, limits: [], money: null
+        }
+        continue
+      }
+
       const limits = extractReadingLimits(id, reading)
       const money = extractMoney(id, reading)
       const at = Number.isFinite(reading.updatedAt) && reading.updatedAt > 0 ? Number(reading.updatedAt) : 0
-      const failKind = normalizeKind(reading.usageMetadata?.failureKind)
-      const cfgFlag = rl[id + 'AuthConfigured'] === true || rl[id + 'ApiKeyConfigured'] === true || rl[id + 'CookieConfigured'] === true || rl[id + 'PlanApiKeyConfigured'] === true
-      const hasAuth = cfgFlag || !!acc?.count || (id === 'antigravity' && !!result?.antigravity?.activeAccountId)
-      const isFetching = status === 'fetching'
-      const signedOut = (status === 'unavailable' && (DISCONNECTED_KINDS.has(failKind) || (!hasAuth && !limits.length && !money)))
+      const signedOut = (status === 'unavailable' && (!hasAuth && !limits.length && !money))
         || (isFetching && !hasAuth && !limits.length && !money)
       const connected = status === 'ok' || limits.length > 0 || !!money || !signedOut
       const fetching = connected && isFetching && !limits.length && !money
@@ -387,6 +588,7 @@ export function parseAllProviders(result, { claudeEntry, codexEntry, claudePlan,
         connected,
         fetching,
         unreadable,
+        mismatched: false,
         reason: fetching ? 'Loading…' : unreadable ? sanitizeReason(reading) : '',
         readAt: at,
         source: 'orca',
@@ -397,7 +599,7 @@ export function parseAllProviders(result, { claudeEntry, codexEntry, claudePlan,
     } catch {
       out[id] = {
         id, name: providerDisplayName(id), plan: '', status: 'error',
-        connected: true, fetching: false, unreadable: true, reason: 'Could not read',
+        connected: true, fetching: false, unreadable: true, mismatched: false, reason: 'Could not read',
         readAt: 0, source: 'orca', accounts: null, limits: [], money: null
       }
     }
@@ -410,27 +612,83 @@ export function sortProviders(list) {
   return [...list].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name))
 }
 
-// Finds the matching points array in `orca-usage-readings.json` series for (provider, accountId, window).
-// Normalizes Orca kebab-case provider keys (e.g. `opencode-go`, `mistral-vibe`) to match camelCase provider ids.
-export function seriesPointsFor(series, provider, accountId, window) {
+const MULTI_ACCOUNT_PROVIDERS = new Set(['claude', 'codex', 'antigravity'])
+
+function seriesEntryFor(series, provider, accountId, window, { host = 'local', source = 'orca', pool } = {}) {
   if (!isObj(series) || !provider || !window) return null
+  if (source && source !== 'orca') return null
   const wantProv = normalizeAgentKey(provider) || provider
-  // When an active accountId is known (string or null -> 'default'), match strictly that account only.
-  const targetAccount = typeof accountId === 'string' && accountId ? accountId : (accountId === null ? 'default' : '')
-  if (targetAccount) {
-    for (const [k, s] of Object.entries(series)) {
-      const [, p, acc, w] = k.split('|')
-      if ((p === provider || normalizeAgentKey(p) === wantProv) && acc === targetAccount && w === window && Array.isArray(s?.points)) return s.points
-    }
-    return null
-  }
-  // For providers without an account selector in Orca, only use a series if there is unambiguously one account.
+  // Unattributed `default` history entries in `orca-usage-readings.json` carry no principal id,
+  // so shared/system-default logins (`accountId === null`) must NEVER adopt on-disk `default` series
+  // to overwrite current readings or compute pace. Only stable non-default managed account ids match.
+  if (accountId === null) return null
+  const targetAccount = typeof accountId === 'string' && accountId ? accountId : ''
+  if (targetAccount === 'default') return null
+  if (!targetAccount && MULTI_ACCOUNT_PROVIDERS.has(wantProv)) return null
   const matches = []
   for (const [k, s] of Object.entries(series)) {
-    const [, p, , w] = k.split('|')
-    if ((p === provider || normalizeAgentKey(p) === wantProv) && w === window && Array.isArray(s?.points)) matches.push(s.points)
+    const parts = k.split('|')
+    if (parts.length !== 4) continue
+    const [entryHost, p, acc, w] = parts
+    if (host && entryHost !== host) continue
+    if (acc === 'default' || (s?.source && s.source !== source) || (pool && s?.pool && s.pool !== pool)) continue
+    if (!(p === provider || normalizeAgentKey(p) === wantProv) || w !== window || !Array.isArray(s?.points)) continue
+    if (targetAccount && acc !== targetAccount) continue
+    matches.push({ points: s.points, windowMinutes: Number(s?.windowMinutes) > 0 ? Number(s.windowMinutes) : null })
   }
   return matches.length === 1 ? matches[0] : null
+}
+
+// Finds the matching points array in `orca-usage-readings.json` series for (host, provider, accountId, window).
+// Normalizes Orca kebab-case provider keys (e.g. `opencode-go`, `mistral-vibe`) to match camelCase provider ids.
+// Never mixes histories across different hosts or reading sources (e.g. `agy` vs `orca`), and withholds pace
+// (returns null) whenever the host/source match is missing or ambiguous.
+export function seriesPointsFor(series, provider, accountId, window, opts = {}) {
+  return seriesEntryFor(series, provider, accountId, window, opts)?.points || null
+}
+
+// Decide the cycle before applying the reset tolerance. A nearby reset may
+// already have passed, and the newest reading may belong to the next window.
+// null withholds a disputed window from all consumers, including alerts.
+function reconcileCycle(l, entry, minutes, now) {
+  if (!entry?.points.length || !l.at || l.stale || !l.resetsAt || now - l.at > 12 * HOUR ||
+      (entry.windowMinutes && minutes && entry.windowMinutes !== minutes)) return l
+  const tolerance = 10 * 60000
+  let newest = null, ended = 0, conflict = false
+  for (const point of entry.points) {
+    if (!Array.isArray(point)) continue
+    const [time, used, reset] = point
+    if (!Number.isFinite(time) || !Number.isFinite(used) || !Number.isFinite(reset) || used < 0 || used > 100) continue
+    const at = time > 1e12 ? time : time * 1000
+    const resetsAt = reset > 1e12 ? reset : reset * 1000
+    if (at <= l.at || at > now || resetsAt <= at || (minutes && resetsAt - at > minutes * 60000 + tolerance)) continue
+    if (resetsAt <= now && Math.abs(resetsAt - l.resetsAt) <= tolerance) ended = Math.max(ended, resetsAt)
+    if (!newest || at > newest.at) {
+      newest = { at, used, resetsAt }
+      conflict = false
+    } else if (at === newest.at && (used !== newest.used || resetsAt !== newest.resetsAt)) conflict = true
+  }
+  if (!newest) return l
+  if (conflict) return null
+  const { at, used, resetsAt } = newest
+  const close = Math.abs(resetsAt - l.resetsAt) <= tolerance
+  if (resetsAt <= now) return null
+  if (ended || l.resetsAt <= now) {
+    // Only a complete new window observed after the previous reset can
+    // replace the old reading. Never carry its deadline or burn rate over.
+    const boundary = ended || l.resetsAt
+    const start = resetsAt - minutes * 60000
+    if (!minutes || !entry.windowMinutes || close || start < boundary || start > at) return null
+    return { ...l, at, used, left: 100 - used, resetsAt }
+  }
+  if (!close) {
+    // A full window starting near the pending reset is not proof that it
+    // already happened. Wait for another reading rather than alerting.
+    const start = resetsAt - minutes * 60000
+    return minutes && Math.abs(start - l.resetsAt) <= tolerance ? null : l
+  }
+  // Keep non-exhausted live readings authoritative within the same cycle.
+  return used === 100 ? { ...l, used, left: 0, at, resetsAt } : l
 }
 
 // Builds the final connected providers list + unconnected summary list, attaching pace, agy quotas,
@@ -439,6 +697,7 @@ export function buildProviderViews({
   parsed = {},
   previous = {},
   accountKeys = {},
+  sharedObs = {},
   series = null,
   accountIds = {},
   agyLimits = [],
@@ -482,18 +741,35 @@ export function buildProviderViews({
     const accounts = cur?.accounts || sameAccountPrev?.accounts || null
 
     if (id === 'antigravity') {
-      const byWin = new Map(limits.map(l => [l.window, l]))
-      for (const l of agyLimits || []) {
-        if (!l?.window) continue
-        byWin.set(l.window, { ...l, label: windowLabel(l.window), stale: !!l.stale })
+      const signedOut = accountsOk && cur && !cur.connected && !cur.limits?.length
+      if (!signedOut) {
+        const byWin = new Map(limits.map(l => [l.window, l]))
+        // Preserve original raw bucket key -> normalized live limit mapping so a raw-key series entry
+        // (e.g. `slot-x` whose live bucket normalized to `3p-5h` extra) never resurrects as a primary limit.
+        const byRawWin = new Map()
+        for (const l of limits) if (l.rawWindow) byRawWin.set(l.rawWindow, l)
+        const hasLiveOk = cur?.status === 'ok' && limits.length > 0
+        for (const l of agyLimits || []) {
+          if (!l?.window) continue
+          const prevLim = byWin.get(l.window) || byRawWin.get(l.window)
+          // Never overwrite a non-stale Orca account-list reading with an older or series-file fallback.
+          if (prevLim && !prevLim.stale && (l.fromSeries || l.stale || (prevLim.at > 0 && l.at > 0 && l.at < prevLim.at))) continue
+          // Do not inject already-expired series-file ghosts for absent windows when live Orca returned ok buckets.
+          if (l.fromSeries && hasLiveOk && !prevLim && l.resetsAt && l.resetsAt <= now) continue
+          const targetWin = prevLim ? prevLim.window : l.window
+          const label = prevLim?.label || windowLabel(targetWin)
+          const pool = prevLim ? prevLim.pool : limitPool(id, targetWin, label)
+          const markStale = !!l.stale || ((!!cur?.mismatched || !!cur?.unreadable || !!cur?.fetching || (hasLiveOk && !prevLim)) && !!l.fromSeries)
+          byWin.set(targetWin, { ...l, window: targetWin, rawWindow: prevLim?.rawWindow || l.rawWindow || l.window, label, pool, stale: markStale })
+        }
+        limits = [...byWin.values()]
+        const srcs = new Set(limits.map(l => l.source || 'orca'))
+        if (srcs.has('agy') && srcs.has('orca')) source = 'orca+agy'
+        else if (srcs.has('agy')) source = 'agy'
+        if (geminiPlan) plan = geminiPlan
+        const maxAt = Math.max(readAt, ...limits.map(l => l.at || 0))
+        if (maxAt > 0) readAt = maxAt
       }
-      limits = [...byWin.values()]
-      const srcs = new Set(limits.map(l => l.source || 'orca'))
-      if (srcs.has('agy') && srcs.has('orca')) source = 'orca+agy'
-      else if (srcs.has('agy')) source = 'agy'
-      if (geminiPlan) plan = geminiPlan
-      const maxAt = Math.max(readAt, ...limits.map(l => l.at || 0))
-      if (maxAt > 0) readAt = maxAt
     }
 
     if (id === 'opencode' && credit && Number.isFinite(credit.used) && credit.limit > 0) {
@@ -514,7 +790,7 @@ export function buildProviderViews({
     }
 
     // If a previously working provider of the SAME account cannot be read now, keep its last known values dimmed with reason & readAt.
-    if (!limits.length && !money && sameAccountPrev && (sameAccountPrev.limits?.length || sameAccountPrev.money)) {
+    if (!limits.length && !money && !cur?.mismatched && (!accountsOk || cur?.unreadable || cur?.fetching) && sameAccountPrev && (sameAccountPrev.limits?.length || sameAccountPrev.money)) {
       limits = (sameAccountPrev.limits || []).map(l => ({ ...l, stale: true }))
       if (sameAccountPrev.money) money = { ...sameAccountPrev.money, stale: true }
       readAt = sameAccountPrev.readAt || readAt
@@ -528,27 +804,57 @@ export function buildProviderViews({
       if (id === 'claude' || id === 'codex') plan = ''
     }
 
-    // Mark stale limits and attach pace from series history.
+    // Mark stale limits, reconcile strictly newer valid same-cycle local history observations, and attach pace.
     const acctId = Object.hasOwn(accountIds, id) ? accountIds[id] : undefined
-    limits = limits.map(l => {
-      const stale = !!l.stale || !!(l.resetsAt && l.resetsAt < now) || (l.at > 0 && now - l.at > 12 * HOUR)
-      const pts = seriesPointsFor(series, id, acctId, l.window)
-      const pace = computePace(pts, { now, resetsAt: l.resetsAt, left: l.left, stale })
+    limits = limits.map(raw => {
+      const limSource = raw.source || 'orca'
+      const limMinutes = Number(raw.minutes) > 0 ? Number(raw.minutes) : (DEFAULT_WIN_MINUTES[raw.window] || null)
+      const pool = raw.pool || limitPool(id, raw.window, raw.label)
+      const entry = seriesEntryFor(series, id, acctId, raw.rawWindow || raw.window, { host: 'local', source: limSource, pool })
+      const l = reconcileCycle(raw, entry, limMinutes, now)
+      if (!l) return null
+      const { used, left } = l, at = l.at || readAt || 0
+      const stale = !!l.stale || !!(l.resetsAt && l.resetsAt <= now) || (at > 0 && now - at > 12 * HOUR)
+      let paceEntry = entry
+      // For shared logins (`accountId === null`), use ONLY verified in-memory observations recorded
+      // for the same concrete principal key (`sys:...`) once >= 2 observations exist; never adopt
+      // unattributed on-disk `default` history or cross-principal observations.
+      if (!paceEntry && acctId === null && limSource === 'orca' && typeof curKey === 'string' && curKey.startsWith('sys:')) {
+        const obsWrap = sharedObs[id]
+        const obsWin = obsWrap && obsWrap.accountKey === curKey ? obsWrap.windows?.[l.window] : null
+        if (obsWin?.points?.length >= 2) paceEntry = obsWin
+      }
+      const pace = computePace(paceEntry?.points || null, { now, resetsAt: l.resetsAt, left, stale, windowMinutes: limMinutes, seriesWindowMinutes: paceEntry?.windowMinutes || null, at: at || null })
+      const label = l.label || windowLabel(l.window, '', limMinutes)
       return {
         provider: id,
         window: l.window,
-        label: l.label || windowLabel(l.window),
+        pool,
+        label,
         minutes: l.minutes || null,
-        used: l.used,
-        left: l.left,
+        used,
+        left,
         resetsAt: l.resetsAt || null,
         notStarted: !!l.notStarted,
-        at: l.at || readAt || 0,
+        at,
         stale,
-        source: l.source || 'orca',
+        source: limSource,
         pace
       }
-    }).sort((a, b) => (WIN_RANK[a.window] ?? 9) - (WIN_RANK[b.window] ?? 9) || a.window.localeCompare(b.window))
+    }).filter(Boolean)
+
+    // A disputed core may have disappeared during cycle reconciliation.
+    // Only demote Gemini models covered by a surviving, fresh core.
+    if (id === 'antigravity') {
+      const core5h = limits.some(l => l.window === 'gemini-5h' && !l.stale)
+      const coreWeekly = limits.some(l => l.window === 'gemini-weekly' && !l.stale)
+      for (const l of limits) {
+        if (!isGeminiModelSubBucket(l.window)) continue
+        const cycle = agyCycleOf(l)
+        if (cycle === '5h' ? core5h : cycle === 'weekly' ? coreWeekly : core5h || coreWeekly) l.pool = 'extra'
+      }
+    }
+    limits.sort((a, b) => (a.pool === 'extra' ? 1 : 0) - (b.pool === 'extra' ? 1 : 0) || (WIN_RANK[a.window] ?? 9) - (WIN_RANK[b.window] ?? 9) || a.window.localeCompare(b.window))
 
     const isConnected = !!(cur?.connected || limits.length || money || hasTok || hasRun || (sameAccountPrev && sameAccountPrev.connected))
     const name = cur?.name || sameAccountPrev?.name || providerDisplayName(id)

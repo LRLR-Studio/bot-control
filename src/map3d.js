@@ -43,7 +43,7 @@ function create(host, hooks) {
   let raf = 0, last = 0, frames = 0, fresh = true
   let byHand = false // turned with the mouse or the keys since the whole view or a group was last asked for
   let orbit = true, tilt = PITCH, goal = null, goalA = 0, allCards = !!hooks.cards?.(), reach = {}, base = 1, covered = 0, past = 0, asideP = null, leant = 0 // orbit: the whole project is in view; covered, past: px of the map from the details' left side on, and from their right side on; asideP: where their bot stood when a hand took it; leant: how far left the map went last
-  let aimed = null // on an open page, what the camera went to: () => where it has to be for it now
+  let aimed = null // where the camera went, and which bot it followed there
   let all = [], out = new Set(), splitFor = '', tried = new Map() // everyone, before some newcomers went to a second circle of their group (out: these), what that was worked out for, and the seats tried for it: they are the same at every size
   let near = null // with another layout: the bot whose details are open and that the map stood near, until it stands there again (stay)
   let drag = null, dragEnd = -1e9, quiet = 0, wants = []
@@ -251,7 +251,10 @@ function create(host, hooks) {
     if (lost || grew && (model.open || split())) { measure(); want(); if (grew) rests(); if (V.unmeasured) return }
     base = frame.base; if (!gliding) V.b = base; turns()
     if (!model.open && !lost && placed && ['t', 'q', 'aside', ...frame.t ? ['base'] : []].some(k => frame[k] !== was[k])) { stand(); for (const n of V.list) for (const l of n.leaves) if (l.o) { l.o = beside(n, l.raw); l.q = l.o.slice() } if (!orbit && goal) Object.assign(to, { x: goal.S.p[0], y: goal.S.p[1], z: goal.S.p[2], d: fill(goal) }) }
-    if (model.open && !orbit && aimed) Object.assign(to, aimed(here()))
+    if (model.open && !orbit && aimed) Object.assign(to, aimed.spot(here()))
+    // Narrowing the map for details can move a newcomer to a second circle (split), or back again.
+    // Follow only the bot we approached. A group press has no id, and moving the view by hand clears aimed.
+    if (!model.open && aimed?.id && V.bots.get(aimed.id)?.G !== goal) approach(aimed.id)
     if (orbit) wide()
     if (!raf && orbit && !gliding) Object.assign(V.cam, to)
     sized = now; if (!fresh) stay(); paint(); kick()
@@ -304,7 +307,7 @@ function create(host, hooks) {
     if (flip || now) whole()
     if (now) { Object.assign(V.cam, to); showAll(); if (!still() && !hooks.hidden()) { V.cam.yaw += .55; V.cam.d *= 1.12 } } // once, as the page opens
   }
-  function go(spot, G, who) { moved(); hover(null); orbit = byHand = false; goal = G || null; aimed = spot; V.near = null; const v = spot(here()), [y, p] = G ? face(G, v, who) : [YAW, PITCH]; v.yaw = turnTo(y); v.pit = tilt = p; Object.assign(to, v); jump(); kick() }
+  function go(spot, G, who) { moved(); hover(null); orbit = byHand = false; goal = G || null; aimed = { spot, id: who?.id }; V.near = null; const v = spot(here()), [y, p] = G ? face(G, v, who) : [YAW, PITCH]; v.yaw = turnTo(y); v.pit = tilt = p; Object.assign(to, v); jump(); kick() }
   // Where things are: now, or (sees) on a map of another width.
   const here = () => ({ T: G => G.T, home: n => n.home, base, W: V.W }), fill = (G, m = here()) => Math.max(400, m.T(G).R * F * m.base / (Math.min(V.H, m.W) * .475))
   // Another layout, and the map stood near the bot whose details are open: it stands there from the first frame on.
@@ -336,7 +339,7 @@ function create(host, hooks) {
   // Will this card be wholly in view, seen as near as now, on an open map w px wide with the details from `over` px before its right end to `past` px before it?
   function clearOn(n, w, over, past) {
     const q = scenes.place(model.open.input, w, V.H, new Map(V.list.map(o => [o.id, o.zone])), parts(), hooks.full?.()); if (!q || !n.look || !n.home) return true
-    const m = { T: G => q.spheres.get(G.key) || G.T, home: o => o.org ? o.home : q.seats.get(o.id) || o.home, base: q.base, W: w }, v = aimed && w !== V.W ? { ...to, ...aimed(m) } : to, r = rot(basis(to.yaw, to.pit), ...m.home(n).map((c, i) => c - [v.x, v.y, v.z][i])), z = r[2] + v.d, k = F / Math.max(30, z)
+    const m = { T: G => q.spheres.get(G.key) || G.T, home: o => o.org ? o.home : q.seats.get(o.id) || o.home, base: q.base, W: w }, v = aimed && w !== V.W ? { ...to, ...aimed.spot(m) } : to, r = rot(basis(to.yaw, to.pit), ...m.home(n).map((c, i) => c - [v.x, v.y, v.z][i])), z = r[2] + v.d, k = F / Math.max(30, z)
     const K = q.base * mix(1 / far(), 1, Math.max(goalA, clamp((.95 - v.d / turnAt(to.yaw)[1]) / .4, 0, 1))), s = n.k * K * k / V.K / n.s[2] / 2, x = w / 2 - over / 2 + r[0] * k * K, y = V.H / 2 + r[1] * k * K
     return z > 100 && n.dim > .5 && x - n.cw * s >= 0 && x + n.cw * s <= (x - n.cw * s >= w - past ? w : w - over) && y - n.ch * s >= 0 && y + n.ch * s <= V.H
   }

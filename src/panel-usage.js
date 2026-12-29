@@ -38,6 +38,10 @@ const U_STR = I18.bind({
     "nothingRunsOut": "usage.nothingRunsOut",
     "nothingRunsOutSub": "usage.nothingRunsOutSub",
     "runsOutSub": "usage.runsOutSub",
+    "runsOutRecentSub": "usage.runsOutRecentSub",
+    "risingFast": "usage.risingFast",
+    "risingFastSub": "usage.risingFastSub",
+    "risingFastDetail": "usage.risingFastDetail",
     "mostRoomSub": "usage.mostRoomSub",
     "mostRoomNoReset": "usage.mostRoomNoReset",
     "colAgent": "usage.colAgent",
@@ -50,6 +54,7 @@ const U_STR = I18.bind({
     "pctLeft": "usage.pctLeft",
     "outInAbout": "usage.outInAbout",
     "beforeResetEst": "usage.beforeResetEst",
+    "beforeResetRecentEst": "usage.beforeResetRecentEst",
     "lastsUntilReset": "usage.lastsUntilReset",
     "resetsIn": "usage.resetsIn",
     "resetsInShort": "usage.resetsInShort",
@@ -64,6 +69,7 @@ const U_STR = I18.bind({
     "spendUsed": "usage.spendUsed",
     "moneyNoPace": "usage.moneyNoPace",
     "noLimitsReported": "usage.noLimitsReported",
+    "primaryLimitMissing": "usage.primaryLimitMissing",
     "couldNotRead": "usage.couldNotRead",
     "asOfAgo": "usage.asOfAgo",
     "idle": "usage.idle",
@@ -83,6 +89,8 @@ const U_STR = I18.bind({
     "detailTokensRead": "usage.detailTokensRead",
     "detailModelsUsed": "usage.detailModelsUsed",
     "detailStatus": "usage.detailStatus",
+    "extraPools": "usage.extraPools",
+    "evenGuideLine": "usage.evenGuideLine",
     "oneAccount": "usage.oneAccount",
     "manyAccounts": "usage.manyAccounts",
     "manyAccountsUnk": "usage.manyAccountsUnk",
@@ -100,6 +108,7 @@ const U_STR = I18.bind({
     "timelineDayShort": "usage.timelineDayShort",
     "timelineOutNow": "usage.timelineOutNow",
     "timelineOutShort": "usage.timelineOutShort",
+    "timelineRisingFast": "usage.timelineRisingFast",
     "timelineLastsShort": "usage.timelineLastsShort",
     "timelinePctReset": "usage.timelinePctReset",
     "timelinePctOnly": "usage.pctLeft",
@@ -195,6 +204,7 @@ const U_WIN_NAME = I18.bind({
     "3p-weekly": "limit.3p-weekly"
   });
 const U_WIN_MINUTES = { session: 300, weekly: 10080, fableWeekly: 10080, monthly: 43200, 'gemini-5h': 300, 'gemini-weekly': 10080, '3p-5h': 300, '3p-weekly': 10080 };
+const U_FIXED_WIN_MINUTES = { session: 300, weekly: 10080, fableWeekly: 10080, 'gemini-5h': 300, 'gemini-weekly': 10080, '3p-5h': 300, '3p-weekly': 10080 };
 const REFRESH_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6M13.5 2.5v2.7h-2.7"/></svg>';
 
 function uAgentColor(id) {
@@ -474,12 +484,42 @@ function uProvidersOf(d) {
   return [...by.values()].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
 }
 
-function uIsExhausted(l) { return !!l && !l.stale && (l.left <= 0 || !!l.pace?.exhausted) }
-function uTightestLimit(p) {
-  const ls = p.limits || [];
+function uIsStale(l, now) {
+  return !l || !!l.stale || (typeof l.resetsAt === 'number' && Number.isFinite(l.resetsAt) && l.resetsAt <= now);
+}
+function uIsExhausted(l, now = Date.now()) { return !!(l && !uIsStale(l, now) && (l.left <= 0 || l.pace?.exhausted)) }
+function uIsSurging(l, now = Date.now()) { return !!(l && !uIsStale(l, now) && l.pace?.runsOut && l.pace?.basis === 'surge') }
+function uLimitPool(p, l) {
+  if (l?.pool === 'primary' || l?.pool === 'extra') return l.pool;
+  const pid = String(p?.id || l?.provider || '').toLowerCase();
+  const w = String(l?.window || '').trim(), lbl = String(l?.label || '').trim();
+  if (pid === 'antigravity' || pid === 'gemini') {
+    if (/^(?:3p(?:[-_]|$)|third[-_ ]?party|claude|gpt|codex|openai|extra[-_]|additional[-_])/i.test(w)) return 'extra';
+    if (/(?:\b3p\b|third[- ]party|\bclaude\b|\bgpt\b|\bcodex\b|\bopenai\b)/i.test(lbl)) return 'extra';
+    return 'primary';
+  }
+  if (pid === 'claude') return w === 'fableWeekly' || /^(?:fable|extra[-_]|additional[-_])/i.test(w) ? 'extra' : 'primary';
+  return /^(?:3p[-_]|extra[-_]|additional[-_]|code[-_]?review)/i.test(w) ? 'extra' : 'primary';
+}
+function uPrimaryLimits(p) {
+  return (p.limits || []).filter(l => uLimitPool(p, l) !== 'extra');
+}
+function uExtraLimits(p) {
+  return (p.limits || []).filter(l => uLimitPool(p, l) === 'extra');
+}
+function uWinLabel(l) {
+  if (l?.window === 'session' && Number(l.minutes) > 0 && Number(l.minutes) !== 300) {
+    return l.label || uDur(l.minutes / 60);
+  }
+  return U_WIN_NAME[l?.window] || l?.label || l?.window || '';
+}
+function uTightestLimit(p, now = Date.now()) {
+  // Always select from the provider's primary pool (both 5-hour and weekly) only; never promote extra/3p pools.
+  const ls = uPrimaryLimits(p);
   if (!ls.length) return null;
-  const early = l => !!(l.pace && l.pace.runsOut && Number.isFinite(l.pace.hoursLeft));
-  return [...ls].sort((a, b) => (uIsExhausted(b) - uIsExhausted(a)) || (early(b) - early(a)) || ((early(a) ? a.pace.hoursLeft : 9e9) - (early(b) ? b.pace.hoursLeft : 9e9)) || (a.left - b.left))[0];
+  const early = l => !!(!uIsStale(l, now) && l.pace && l.pace.runsOut && Number.isFinite(l.pace.hoursLeft));
+  const surge = l => uIsSurging(l, now);
+  return [...ls].sort((a, b) => (Number(uIsExhausted(b, now)) - Number(uIsExhausted(a, now))) || (Number(early(b)) - Number(early(a))) || ((early(a) ? a.pace.hoursLeft : 9e9) - (early(b) ? b.pace.hoursLeft : 9e9)) || (Number(surge(b)) - Number(surge(a))) || (Number(uIsStale(a, now)) - Number(uIsStale(b, now))) || (a.left - b.left) || String(a.window || '').localeCompare(String(b.window || '')))[0];
 }
 function uEvenLeft(l, now) {
   const mins = l.minutes || U_WIN_MINUTES[l.window] || null;
@@ -488,16 +528,48 @@ function uEvenLeft(l, now) {
   if (rem <= 0 || rem > total) return null;
   return Math.max(0.5, Math.min(99.5, (rem / total) * 100));
 }
+// Pure reference calculation for agent details (never reuses uEvenLeft's clamped 0.5..99.5 marker coordinate).
+function uEvenBudget(p, l, now) {
+  if (!p || !l || p.unreadable || p.fetching || l.stale || l.notStarted) return null;
+  if (typeof l.left !== 'number' || !Number.isFinite(l.left) || l.left < 0 || l.left > 100) return null;
+  const mins = typeof l.minutes === 'number' && Number.isFinite(l.minutes) && l.minutes > 0 ? l.minutes : (U_FIXED_WIN_MINUTES[l.window] || 0);
+  if (!mins || typeof l.resetsAt !== 'number' || !Number.isFinite(l.resetsAt) || l.resetsAt <= now) return null;
+  const remH = (l.resetsAt - now) / 3600000, winH = mins / 60;
+  if (remH <= 0 || remH > winH) return null;
+  const evenLeft = (remH / winH) * 100;
+  return { evenLeft, deltaPct: l.left - evenLeft, allowedPerHour: l.left / remH, remainingHours: remH, windowHours: winH };
+}
+function uFmtSignedPct(v) {
+  const rounded = Math.round(v * 10) / 10;
+  if (Object.is(rounded, -0) || rounded === 0) return U_NF_DEC.format(0);
+  const absTxt = U_NF_DEC.format(Math.abs(rounded));
+  return (rounded < 0 ? '\u2212' : '+') + absTxt;
+}
+function uLimitGuideLineHtml(p, l, now) {
+  if (prefsNow.paceGuide !== 'on') return '';
+  const b = uEvenBudget(p, l, now);
+  if (!b) return '';
+  const rateTxt = b.allowedPerHour > 0 && b.allowedPerHour < 0.1
+    ? '<' + U_NF_DEC.format(0.1)
+    : U_NF_DEC.format(Math.round(b.allowedPerHour * 10) / 10);
+  return '<div class="u-dt-guide" data-uguide="1">' + safe(uFill(U_STR.evenGuideLine, { delta: uFmtSignedPct(b.deltaPct), rate: rateTxt })) + '</div>';
+}
 function uLevelCls(left) { if (prefsNow.warningPercent && left <= prefsNow.warningPercent) return 'u-out'; return left <= 5 ? 'u-out' : left <= 20 ? 'u-low' : '' }
 
+// Formats remaining percent without rounding tiny non-zero values (e.g. 0.4%) down to 0%.
+function uFmtPct(left) {
+  const n = Math.max(0, Math.min(100, Number(left) || 0));
+  if (n > 0 && n < 1) return U_NF_DEC.format(Math.max(0.1, Math.round(n * 10) / 10));
+  return U_NF_INT.format(Math.round(n));
+}
 function uLimitBarHtml(p, l, now, labelOverride = '') {
-  const left = Math.max(0, Math.min(100, Math.round(l.left)));
-  const cls = uLevelCls(left);
+  const rawLeft = Math.max(0, Math.min(100, Number(l.left) || 0));
+  const cls = uLevelCls(rawLeft);
   const ev = uEvenLeft(l, now);
   const c = uAgentColor(p.id);
-  const lbl = labelOverride || U_WIN_NAME[l.window] || l.label || l.window;
-  return '<div class="u-lt"><span>' + safe(lbl) + '</span><b class="' + cls + '">' + safe(uFill(U_STR.pctLeft, { pct: U_NF_INT.format(left) })) + '</b></div>' +
-    '<div class="u-pbar ' + cls + '" style="--c:' + c + '"><i style="width:' + left + '%"></i>' + (ev != null ? '<s style="left:' + ev.toFixed(1) + '%"></s>' : '') + '</div>';
+  const lbl = labelOverride || uWinLabel(l);
+  return '<div class="u-lt"><span>' + safe(lbl) + '</span><b class="' + cls + '">' + safe(uFill(U_STR.pctLeft, { pct: uFmtPct(rawLeft) })) + '</b></div>' +
+    '<div class="u-pbar ' + cls + '" style="--c:' + c + '"><i style="width:' + (rawLeft > 0 && rawLeft < 1 ? rawLeft.toFixed(1) : Math.round(rawLeft)) + '%"></i>' + (ev != null ? '<s style="left:' + ev.toFixed(1) + '%"></s>' : '') + '</div>';
 }
 function uMoneyBarHtml(p, m) {
   const c = uAgentColor(p.id);
@@ -532,17 +604,21 @@ function uPaceCellHtml(p, t, now) {
     }
     return '<span class="u-p1 mut"> </span>';
   }
-  if (t.stale || p.unreadable) {
+  if (uIsStale(t, now) || p.unreadable) {
     const asOf = t.at ? uFill(U_STR.asOfAgo, { ago: uSpanShort(t.at) }) : '';
     const why = p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.staleReading;
     return '<span class="u-p1 mut">' + safe(why) + '</span>' + (asOf ? '<span class="u-p2 mut"><span class="u-nr"> · </span>' + safe(asOf) + '</span>' : '');
   }
-  if (uIsExhausted(t)) {
+  if (uIsExhausted(t, now)) {
     const reset = Number.isFinite(t.resetsAt) && t.resetsAt > now ? uFill(U_STR.resetsIn, { dur: uDur((t.resetsAt - now) / 3600000) }) : '';
     return '<b class="u-p1 u-out">' + safe(U_STR.limitReached) + '</b>' + (reset ? '<span class="u-p2 mut"><span class="u-nr"> · </span>' + safe(reset) + '</span>' : '');
   }
+  if (uIsSurging(t, now)) {
+    return '<b class="u-p1 u-low">' + safe(U_STR.risingFast) + '</b><span class="u-p2 mut"><span class="u-nr"> · </span>' + safe(U_STR.risingFastDetail) + '</span>';
+  }
   if (t.pace?.runsOut && Number.isFinite(t.pace.hoursLeft)) {
-    return '<b class="u-p1 u-low">' + safe(uFill(U_STR.outInAbout, { dur: uDur(t.pace.hoursLeft) })) + '</b><span class="u-p2 mut"><span class="u-nr"> · </span>' + safe(uFill(U_STR.beforeResetEst, { dur: uDur(t.pace.beforeResetHours) })) + '</span>';
+    const tpl = t.pace.basis === 'recent' ? U_STR.beforeResetRecentEst : U_STR.beforeResetEst;
+    return '<b class="u-p1 u-low">' + safe(uFill(U_STR.outInAbout, { dur: uDur(t.pace.hoursLeft) })) + '</b><span class="u-p2 mut"><span class="u-nr"> · </span>' + safe(uFill(tpl, { dur: uDur(t.pace.beforeResetHours) })) + '</span>';
   }
   if (t.pace && !t.pace.runsOut && Number.isFinite(t.resetsAt) && t.resetsAt > now) {
     const hrs = (t.resetsAt - now) / 3600000;
@@ -570,15 +646,65 @@ function uAgentTokenTotal(p, agentMap, range) {
   return U_TOKEN_AGENTS.has(p.id) ? 0 : null;
 }
 
+function uLimitPaceLineHtml(p, l, now) {
+  if (uIsStale(l, now) || p.unreadable) {
+    const why = p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.staleReading;
+    return '<div class="u-dt-pace mut">' + safe(why) + '</div>';
+  }
+  if (uIsExhausted(l, now)) return '<div class="u-dt-pace u-out">' + safe(U_STR.limitReached) + '</div>';
+  if (uIsSurging(l, now)) return '<div class="u-dt-pace u-low">' + safe(U_STR.risingFast + ' · ' + U_STR.risingFastDetail) + '</div>';
+  if (l.pace?.runsOut && Number.isFinite(l.pace.hoursLeft)) {
+    const tpl = l.pace.basis === 'recent' ? U_STR.beforeResetRecentEst : U_STR.beforeResetEst;
+    return '<div class="u-dt-pace u-low">' + safe(uFill(U_STR.outInAbout, { dur: uDur(l.pace.hoursLeft) }) + ' · ' + uFill(tpl, { dur: uDur(l.pace.beforeResetHours) })) + '</div>';
+  }
+  if (l.pace && !l.pace.runsOut && Number.isFinite(l.resetsAt) && l.resetsAt > now) {
+    return '<div class="u-dt-pace mut">' + safe(U_STR.lastsUntilReset) + '</div>';
+  }
+  return '';
+}
+
+function uAccountComparison(p, accounts) {
+  if (!Array.isArray(accounts) || !accounts.length) return '';
+  const now = Date.now();
+  const stamp = at => formatTz(at, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const row = l => {
+    const observed = l.observed || !(l.expiresAt > now);
+    const key = l.window;
+    const name = U_WIN_NAME[key] || ((key === 'gemini-pro' ? 'Gemini Pro' : 'Gemini Flash') + ' · ' +
+      (l.minutes === 300 ? U_WIN_NAME.session : U_WIN_NAME.weekly));
+    const reset = l.resetsAt ? uFill(U_STR.resetsAt, {when:stamp(l.resetsAt)}) : '';
+    const read = I18.t(observed ? 'usage.accountObserved' : 'usage.accountChecked', {when:stamp(l.at)});
+    const pace = observed ? '' : uLimitPaceLineHtml({}, l, now);
+    return '<div class="u-ac-limit' + (observed ? ' mut' : '') + '">' +
+      '<div><span>' + safe(name) + '</span><b>' + safe(uFill(U_STR.pctLeft,{pct:uFmtPct(l.left)})) + '</b></div>' +
+      '<small>' + safe([read, reset].filter(Boolean).join(' · ')) + '</small>' + pace + '</div>';
+  };
+  const card = a => '<section' + (a.active ? ' class="current"' : '') + '><strong>' +
+    safe(a.number ? U_STR.detailAccount + ' #' + U_NF_INT.format(a.number) : I18.t('usage.accountDefault')) +
+    (a.active ? ' · ' + safe(I18.t('usage.accountActive')) : '') + '</strong>' +
+    (a.limits.length ? a.limits.map(row).join('') : '<p class="mut">' + safe(I18.t('usage.accountUnknown')) + '</p>') + '</section>';
+  const id = 'u-compare-' + p.id;
+  const open = document.getElementById(id)?.parentElement?.open !== false;
+  return '<details class="u-compare"' + (open ? ' open' : '') + '><summary id="' + safe(id) + '">' +
+    safe(I18.t('usage.accountCompare')) + '</summary><div>' + accounts.map(card).join('') + '</div></details>';
+}
+
 function uExpandDrawerHtml(p, agentMap, now, showHead = false) {
   const blocks = [];
+  const renderLim = l => {
+    const resetTxt = l.resetsAt && l.resetsAt > now
+      ? uFill(U_STR.resetsIn, { dur: uDur((l.resetsAt - now) / 3600000) }) + ' (' + formatTz(l.resetsAt, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) + ')'
+      : l.notStarted ? U_STR.notStarted : '';
+    const lbl = uWinLabel(l) + (resetTxt ? ' · ' + resetTxt : '');
+    return '<div class="u-dt-lim" data-upool="' + safe(uLimitPool(p, l)) + '">' + uLimitBarHtml(p, l, now, lbl) + uLimitPaceLineHtml(p, l, now) + uLimitGuideLineHtml(p, l, now) + '</div>';
+  };
   if (p.limits.length) {
-    for (const l of p.limits) {
-      const resetTxt = l.resetsAt && l.resetsAt > now
-        ? uFill(U_STR.resetsIn, { dur: uDur((l.resetsAt - now) / 3600000) }) + ' (' + formatTz(l.resetsAt, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) + ')'
-        : l.notStarted ? U_STR.notStarted : '';
-      const lbl = (U_WIN_NAME[l.window] || l.label || l.window) + (resetTxt ? ' · ' + resetTxt : '');
-      blocks.push('<div class="u-dt-lim">' + uLimitBarHtml(p, l, now, lbl) + '</div>');
+    const prim = uPrimaryLimits(p);
+    const extra = uExtraLimits(p);
+    for (const l of prim) blocks.push(renderLim(l));
+    if (extra.length) {
+      blocks.push('<div class="u-dt-sub">' + safe(U_STR.extraPools) + '</div>');
+      for (const l of extra) blocks.push(renderLim(l));
     }
   }
   if (p.money) blocks.push('<div class="u-dt-lim">' + uMoneyBarHtml(p, p.money) + '</div>');
@@ -586,13 +712,22 @@ function uExpandDrawerHtml(p, agentMap, now, showHead = false) {
     ? blocks.join('')
     : '<p class="mut">' + safe(p.fetching ? U_STR.loadingLimits : p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.noLimitsReported) + '</p>';
 
-  const accTxt = !p.accounts ? U_STR.oneAccount
+  const accounts = !orca.web && !usageRefreshing && !usageError && usageData?.comparisons?.[p.id];
+  const accTxt = Array.isArray(accounts) ? uFill(U_STR.manyAccountsUnk, {count:U_NF_INT.format(accounts.length)})
+    : !p.accounts ? U_STR.oneAccount
     : p.accounts.count <= 1 ? U_STR.oneAccount
     : p.accounts.active > 0 ? uFill(U_STR.manyAccounts, { count: U_NF_INT.format(p.accounts.count), active: U_NF_INT.format(p.accounts.active) })
     : uFill(U_STR.manyAccountsUnk, { count: U_NF_INT.format(p.accounts.count) });
   const ageTxt = p.readAt ? uSpanShort(p.readAt) : '';
   const srcTpl = p.source === 'agy' ? U_STR.readByAgy : p.source === 'orca+agy' ? U_STR.readByBoth : p.source === 'opencode' ? U_STR.readByOpencode : U_STR.readByOrca;
   const readTxt = ageTxt ? uFill(srcTpl, { ago: ageTxt }) : '–';
+  const credits = p.id === 'codex' && !orca.web && !p.unreadable && !p.fetching &&
+    !usageRefreshing && !usageError && usageData?.codexCredits;
+  const value = credits && credits.expiresAt > Date.now()
+    ? credits.unlimited === true ? I18.t('usage.codexUnlimited')
+      : Number.isFinite(credits.balance) && credits.balance >= 0
+        ? I18.number(credits.balance, { maximumSignificantDigits: 15 }) : ''
+    : '';
   const agEntry = agentMap.get(p.id);
   const modelsUsed = agEntry?.models?.length ? agEntry.models.map(m => modelLabel(m.id)).join(', ') : '';
   const tokReadTxt = U_TOKEN_AGENTS.has(p.id) ? U_STR.tokensFromFiles : U_STR.tokensNotCounted;
@@ -602,37 +737,49 @@ function uExpandDrawerHtml(p, agentMap, now, showHead = false) {
 
   return '<div class="u-dt" data-uexp-body="' + safe(p.id) + '">' + headHtml + '<div>' + leftSide + '</div><dl>' +
     '<dt>' + safe(U_STR.detailAccount) + '</dt><dd>' + safe(accTxt) + '</dd>' +
+    (value ? '<dt>' + safe(I18.t('usage.codexCredits')) + '</dt><dd>' + safe(value) + '</dd>' : '') +
     '<dt>' + safe(U_STR.detailLimitsRead) + '</dt><dd>' + safe(readTxt) + '</dd>' +
     '<dt>' + safe(U_STR.detailTokensRead) + '</dt><dd>' + safe(tokReadTxt) + '</dd>' +
     (modelsUsed ? '<dt>' + safe(U_STR.detailModelsUsed) + '</dt><dd>' + safe(modelsUsed) + '</dd>' : '') +
     (p.unreadable ? '<dt>' + safe(U_STR.detailStatus) + '</dt><dd class="u-low">' + safe(p.reason || U_STR.couldNotRead) + '</dd>' : '') +
-    '</dl></div>';
+    '</dl>' + (value ? '<p class="u-local-help mut">' + safe(I18.t('usage.codexCreditsDetail')) + '</p>' : '') +
+    uAccountComparison(p, accounts) + '</div>';
 }
 
 function uSummaryHtml(providers, now) {
   if (providers.length < 2) return '';
-  const allLimits = providers.flatMap(p => (p.limits || []).map(l => ({ p, l })));
-  const freshLimits = allLimits.filter(x => !x.p.unreadable && !x.l.stale);
-  const staleOrUnreadable = allLimits.some(x => x.l.stale) || providers.some(p => p.unreadable || p.fetching);
-  const exhausted = freshLimits.filter(x => uIsExhausted(x.l)).sort((a, b) => (a.l.resetsAt || Infinity) - (b.l.resetsAt || Infinity))[0];
-  const firstOut = freshLimits.filter(x => !uIsExhausted(x.l) && x.l.pace?.runsOut && Number.isFinite(x.l.pace.hoursLeft)).sort((a, b) => a.l.pace.hoursLeft - b.l.pace.hoursLeft)[0];
+  // Primary summary cards (Runs out first, Limit reached, Most room now) track primary-pool limits only;
+  // separate extra/3p pools stay visible in Other limits, Drawer and Timeline without hijacking primary status.
+  const primaryLimits = providers.flatMap(p => uPrimaryLimits(p).map(l => ({ p, l })));
+  const freshLimits = primaryLimits.filter(x => !x.p.unreadable && !uIsStale(x.l, now));
+  const hasExtraOnly = providers.some(p => !p.unreadable && !p.fetching && uPrimaryLimits(p).length === 0 && uExtraLimits(p).length > 0);
+  const staleOrUnreadable = primaryLimits.some(x => uIsStale(x.l, now)) || providers.some(p => p.unreadable || p.fetching);
+  const exhausted = freshLimits.filter(x => uIsExhausted(x.l, now)).sort((a, b) => (a.l.resetsAt || Infinity) - (b.l.resetsAt || Infinity))[0];
+  const firstOut = freshLimits.filter(x => !uIsExhausted(x.l, now) && x.l.pace?.runsOut && Number.isFinite(x.l.pace.hoursLeft)).sort((a, b) => a.l.pace.hoursLeft - b.l.pace.hoursLeft)[0];
+  const firstSurge = freshLimits.filter(x => !uIsExhausted(x.l, now) && uIsSurging(x.l, now)).sort((a, b) => a.l.left - b.l.left)[0];
   const hasKnownPace = freshLimits.some(x => x.l.pace && !x.l.pace.runsOut);
-  const hasUnknownPace = staleOrUnreadable || freshLimits.some(x => !x.l.pace);
+  const hasUnknownPace = staleOrUnreadable || hasExtraOnly || freshLimits.some(x => !x.l.pace);
   const allLastKnown = freshLimits.length > 0 && !hasUnknownPace && freshLimits.every(x => x.l.pace && !x.l.pace.runsOut);
-  const withLimits = providers.filter(p => (p.limits || []).some(l => !l.stale) && !p.unreadable && !p.fetching);
+  const roomLimitsOf = p => uPrimaryLimits(p).filter(l => !uIsStale(l, now));
+  const withLimits = providers.filter(p => roomLimitsOf(p).length > 0 && !p.unreadable && !p.fetching);
   const room = withLimits.sort((a, b) => {
-    const af = a.limits.filter(l => !l.stale), bf = b.limits.filter(l => !l.stale);
+    const af = roomLimitsOf(a), bf = roomLimitsOf(b);
     return Math.min(...bf.map(l => l.left)) - Math.min(...af.map(l => l.left));
   })[0];
 
   let leftCard;
   if (exhausted) {
     const hasReset = Number.isFinite(exhausted.l.resetsAt) && exhausted.l.resetsAt > now;
-    leftCard = '<div class="u-say-card"><small>' + safe(U_STR.limitReached) + '</small><b class="u-out">' + safe(exhausted.p.name + ' · ' + (U_WIN_NAME[exhausted.l.window] || exhausted.l.label || exhausted.l.window)) + '</b><p>' +
+    leftCard = '<div class="u-say-card"><small>' + safe(U_STR.limitReached) + '</small><b class="u-out">' + safe(exhausted.p.name + ' · ' + uWinLabel(exhausted.l)) + '</b><p>' +
       safe(hasReset ? uFill(U_STR.limitReachedSub, { reset: uDur((exhausted.l.resetsAt - now) / 3600000) }) : U_STR.limitReachedNoReset) + '</p></div>';
   } else if (firstOut) {
-    leftCard = '<div class="u-say-card"><small>' + safe(U_STR.runsOutFirst) + '</small><b>' + safe(firstOut.p.name + ' · ' + (U_WIN_NAME[firstOut.l.window] || firstOut.l.label || firstOut.l.window)) + '</b><p>' +
-      safe(uFill(U_STR.runsOutSub, { pct: U_NF_INT.format(Math.round(firstOut.l.left)), left: uDur(firstOut.l.pace.hoursLeft), before: uDur(firstOut.l.pace.beforeResetHours) })) + '</p></div>';
+    const tpl = firstOut.l.pace?.basis === 'recent' ? U_STR.runsOutRecentSub : U_STR.runsOutSub;
+    leftCard = '<div class="u-say-card"><small>' + safe(U_STR.runsOutFirst) + '</small><b>' + safe(firstOut.p.name + ' · ' + uWinLabel(firstOut.l)) + '</b><p>' +
+      safe(uFill(tpl, { pct: uFmtPct(firstOut.l.left), left: uDur(firstOut.l.pace.hoursLeft), before: uDur(firstOut.l.pace.beforeResetHours) })) + '</p></div>';
+  } else if (firstSurge) {
+    const hasReset = Number.isFinite(firstSurge.l.resetsAt) && firstSurge.l.resetsAt > now;
+    leftCard = '<div class="u-say-card"><small>' + safe(U_STR.risingFast) + '</small><b class="u-low">' + safe(firstSurge.p.name + ' · ' + uWinLabel(firstSurge.l)) + '</b><p>' +
+      safe(hasReset ? uFill(U_STR.risingFastSub, { pct: uFmtPct(firstSurge.l.left), reset: uDur((firstSurge.l.resetsAt - now) / 3600000) }) : U_STR.risingFastDetail) + '</p></div>';
   } else if (allLastKnown) {
     leftCard = '<div class="u-say-card"><small>' + safe(U_STR.runsOutFirst) + '</small><b>' + safe(U_STR.nothingRunsOut) + '</b><p>' + safe(U_STR.nothingRunsOutSub) + '</p></div>';
   } else {
@@ -642,13 +789,13 @@ function uSummaryHtml(providers, now) {
 
   let rightCard = '';
   if (room) {
-    const freshRoom = room.limits.filter(l => !l.stale);
-    const minLeft = Math.round(Math.min(...freshRoom.map(l => l.left)));
-    const tLim = freshRoom.find(l => Math.round(l.left) === minLeft) || freshRoom[0];
+    const freshRoom = roomLimitsOf(room);
+    const minRaw = Math.min(...freshRoom.map(l => l.left));
+    const tLim = freshRoom.find(l => l.left === minRaw) || freshRoom[0];
     const hasReset = Number.isFinite(tLim?.resetsAt) && tLim.resetsAt > now;
     rightCard = '<div class="u-say-card"><small>' + safe(U_STR.mostRoomNow) + '</small><b>' + safe(room.name) + '</b><p>' +
-      safe(hasReset ? uFill(U_STR.mostRoomSub, { pct: U_NF_INT.format(minLeft), reset: uDur((tLim.resetsAt - now) / 3600000) }) : uFill(U_STR.mostRoomNoReset, { pct: U_NF_INT.format(minLeft) })) + '</p></div>';
-  } else if (allLimits.length) {
+      safe(hasReset ? uFill(U_STR.mostRoomSub, { pct: uFmtPct(minRaw), reset: uDur((tLim.resetsAt - now) / 3600000) }) : uFill(U_STR.mostRoomNoReset, { pct: uFmtPct(minRaw) })) + '</p></div>';
+  } else if (primaryLimits.length || hasExtraOnly) {
     rightCard = '<div class="u-say-card"><small>' + safe(U_STR.mostRoomNow) + '</small><b class="mut">' + safe(U_STR.couldNotRead) + '</b><p>' +
       safe(U_STR.mostRoomStaleSub) + '</p></div>';
   }
@@ -670,17 +817,20 @@ function uRenderTable(providers, unconnected, agentMap, range, only, now) {
   }
   const h24 = range === '24h';
   const rows = providers.map(p => {
-    const t = uTightestLimit(p);
+    const t = uTightestLimit(p, now);
     const others = (p.limits || []).filter(l => l !== t);
     const runTxt = uRunningText(p.running);
     const tokVal = only ? null : uAgentTokenTotal(p, agentMap, range);
     const open = uExpandedAgents.has(p.id);
+    const hasExtraOnly = !t && uExtraLimits(p).length > 0;
     const limHtml = t ? uLimitBarHtml(p, t, now)
       : p.money ? uMoneyBarHtml(p, p.money)
-      : '<div class="u-lt"><span>' + safe(p.fetching ? U_STR.loadingLimits : p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.noLimitsReported) + '</span></div><div class="u-pbar" style="--c:' + uAgentColor(p.id) + '"><i style="width:0%"></i></div>';
+      : '<div class="u-lt"><span>' + safe(p.fetching ? U_STR.loadingLimits : p.unreadable ? (p.reason || U_STR.couldNotRead) : hasExtraOnly ? U_STR.primaryLimitMissing : U_STR.noLimitsReported) + '</span></div><div class="u-pbar" style="--c:' + uAgentColor(p.id) + '"><i style="width:0%"></i></div>';
     const otherLines = others.map(l => {
-      const lbl = (U_WIN_NAME[l.window] || l.label || l.window).replace(/ models\b/i, '');
-      return safe(lbl) + ' <b>' + U_NF_INT.format(Math.round(l.left)) + '%</b>';
+      const lbl = uWinLabel(l).replace(/ models\b/i, '');
+      const rawLeft = Math.max(0, Math.min(100, Number(l.left) || 0));
+      const cls = uIsStale(l, now) ? '' : uLevelCls(rawLeft);
+      return safe(lbl) + ' <b' + (cls ? ' class="' + cls + '"' : '') + '>' + safe(uFmtPct(rawLeft)) + '%</b>';
     });
     if (t && p.money) {
       const m = p.money;
@@ -738,16 +888,30 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
     '<div class="u-tb" style="margin-top:0;margin-bottom:10px">' + uExpandDrawerHtml(p, agentMap, now, true) + '</div>'
   ).join('');
 
-  const allLanes = providers.flatMap(p => (p.limits || []).map(l => ({ p, l })));
-  const isFresh = (p, l) => !p.unreadable && !l.stale;
+  const allLanes = providers.flatMap(p => (p.limits || []).map(l => ({ p, l, extra: uLimitPool(p, l) === 'extra' })));
+  const isFresh = (p, l) => !p.unreadable && !uIsStale(l, now);
   const early = (p, l) => isFresh(p, l) && !!(l.pace?.runsOut && Number.isFinite(l.pace.hoursLeft));
+  const surging = (p, l) => isFresh(p, l) && uIsSurging(l, now);
+  const laneTier = x => {
+    const fresh = isFresh(x.p, x.l);
+    const ex = fresh && uIsExhausted(x.l, now);
+    const ea = early(x.p, x.l);
+    const sg = surging(x.p, x.l);
+    if (!x.extra) {
+      if (ex) return 0;
+      if (ea) return 1;
+      if (sg) return 2;
+      return fresh ? 6 : 8;
+    }
+    if (ex) return 3;
+    if (ea) return 4;
+    if (sg) return 5;
+    return fresh ? 7 : 9;
+  };
   allLanes.sort((a, b) => {
-    const exa = isFresh(a.p, a.l) && uIsExhausted(a.l) ? 1 : 0, exb = isFresh(b.p, b.l) && uIsExhausted(b.l) ? 1 : 0;
-    if (exa !== exb) return exb - exa;
-    const ea = early(a.p, a.l) ? 1 : 0, eb = early(b.p, b.l) ? 1 : 0;
-    if (ea !== eb) return eb - ea;
-    const fa = isFresh(a.p, a.l) ? 1 : 0, fb = isFresh(b.p, b.l) ? 1 : 0;
-    if (fa !== fb) return fb - fa;
+    const diff = laneTier(a) - laneTier(b);
+    if (diff) return diff;
+    const ea = early(a.p, a.l), eb = early(b.p, b.l);
     const ta = ea ? a.l.pace.hoursLeft : (a.l.resetsAt && a.l.resetsAt > now ? (a.l.resetsAt - now) / 3600000 : 9e9);
     const tb = eb ? b.l.pace.hoursLeft : (b.l.resetsAt && b.l.resetsAt > now ? (b.l.resetsAt - now) / 3600000 : 9e9);
     return ta - tb || a.l.left - b.l.left;
@@ -762,11 +926,13 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
 
   const laneRows = allLanes.map(({ p, l }) => {
     const c = uAgentColor(p.id);
-    const leftPct = Math.max(0, Math.min(100, Math.round(l.left)));
+    const rawLeft = Math.max(0, Math.min(100, Number(l.left) || 0));
+    const leftTxt = uFmtPct(rawLeft);
     const resetH = Number.isFinite(l.resetsAt) && l.resetsAt > now ? (l.resetsAt - now) / 3600000 : null;
-    const stale = l.stale || p.unreadable;
-    const isEx = !stale && uIsExhausted(l);
-    const hasPace = !stale && !!l.pace;
+    const stale = uIsStale(l, now) || p.unreadable;
+    const isEx = !stale && uIsExhausted(l, now);
+    const isSurge = !isEx && surging(p, l);
+    const hasPace = !stale && !!l.pace && !isSurge;
     const isOut = !isEx && early(p, l);
     let track = '';
     if (isEx && resetH != null) {
@@ -777,19 +943,21 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
       if (isOut) track += '<u style="left:' + xPct(endH).toFixed(2) + '%;width:' + Math.max(0, xPct(resetH) - xPct(endH)).toFixed(2) + '%"></u>';
     }
     if (resetH != null && resetH <= H) track += '<s style="left:' + xPct(resetH).toFixed(2) + '%"></s>';
-    // When stale or pace is unknown: never claim lasts or out now; show % left and reset/error info only.
+    // When stale, surging, or pace is unknown: never claim lasts or exact ETA; show surge or % + reset info only.
     const endTxt = stale
-      ? '<span class="mut">' + safe(p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.staleReading) + ' · ' + safe(uFill(U_STR.timelinePctOnly, { pct: U_NF_INT.format(leftPct) })) + '</span>'
+      ? '<span class="mut">' + safe(p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.staleReading) + ' · ' + safe(uFill(U_STR.timelinePctOnly, { pct: leftTxt })) + '</span>'
       : isEx
       ? '<b class="u-out">' + safe(U_STR.timelineOutNow) + '</b>'
       : isOut
-      ? '<b class="u-low">' + safe(uFill(U_STR.timelineOutShort, { dur: uDur(l.pace.hoursLeft), pct: U_NF_INT.format(leftPct) })) + '</b>'
+      ? '<b class="u-low">' + safe(uFill(U_STR.timelineOutShort, { dur: uDur(l.pace.hoursLeft), pct: leftTxt })) + '</b>'
+      : isSurge
+      ? '<b class="u-low">' + safe(uFill(U_STR.timelineRisingFast, { pct: leftTxt })) + '</b>'
       : hasPace
-        ? '<span class="mut">' + safe(uFill(U_STR.timelineLastsShort, { pct: U_NF_INT.format(leftPct) })) + '</span>'
+        ? '<span class="mut">' + safe(uFill(U_STR.timelineLastsShort, { pct: leftTxt })) + '</span>'
         : resetH != null
-          ? '<span class="' + uLevelCls(leftPct) + '">' + safe(uFill(U_STR.timelinePctReset, { pct: U_NF_INT.format(leftPct), reset: uDur(resetH) })) + '</span>'
-          : '<span class="' + uLevelCls(leftPct) + '">' + safe(uFill(U_STR.timelinePctOnly, { pct: U_NF_INT.format(leftPct) })) + '</span>';
-    const winShort = (U_WIN_NAME[l.window] || l.label || l.window).replace(/ models\b/i, '');
+          ? '<span class="' + uLevelCls(rawLeft) + '">' + safe(uFill(U_STR.timelinePctReset, { pct: leftTxt, reset: uDur(resetH) })) + '</span>'
+          : '<span class="' + uLevelCls(rawLeft) + '">' + safe(uFill(U_STR.timelinePctOnly, { pct: leftTxt })) + '</span>';
+    const winShort = uWinLabel(l).replace(/ models\b/i, '');
     return '<div class="u-ln' + (l.stale || p.unreadable ? ' stale' : '') + '" data-ulane="' + safe(p.id + ':' + l.window) + '">' +
       '<span class="u-nm">' + uAgentMark(p.id, p.name, true) + '<b>' + safe(p.name) + '</b><span class="mut">' + safe(winShort) + '</span></span>' +
       '<span class="u-lane" style="--c:' + c + '">' + track + '</span>' +
@@ -1129,6 +1297,7 @@ async function loadUsage(force = false) {
   if (prefsNow.hideUsage==='on') return;
   if (usageLoading || (!force && paneHidden())) return;
   usageLoading = true;
+  let received = false;
   if (force) { usageRefreshing = true; usageError = false; drawUsage() }
   try {
     const r = await orca.plugin.request('usage', force ? { force: true } : {}, { timeoutMs: 30000 });
@@ -1137,7 +1306,20 @@ async function loadUsage(force = false) {
       usageData = r;
       uBotDetailSeq++; uSelectedBot = null; uBotDetail = null; uBotDetailLoading = false; uBotDetailError = '';
     } else if (r && typeof r === 'object' && Array.isArray(r.models)) {
-      usageData = r; usageError = false;
+      usageData = r.codexCredits || r.comparisons ? { ...r } : r; usageError = false; received = true;
+      if (r.codexCredits || r.comparisons) {
+        // Partial results never carry local details. Expiry only redraws, never reads.
+        clearTimeout(usageSoon);
+        const expire = () => {
+          const now = Date.now();
+          if (usageData?.codexCredits?.expiresAt <= now) delete usageData.codexCredits;
+          let next = usageData?.codexCredits?.expiresAt ?? Infinity;
+          for (const group of Object.values(usageData?.comparisons || {})) for (const a of group)
+            for (const l of a.limits) if (l.expiresAt > now) next = Math.min(next, l.expiresAt);
+          if (Number.isFinite(next)) usageSoon = setTimeout(() => { expire(); drawUsage() }, next - now);
+        };
+        expire();
+      }
       if (r.only === 'limits') {
         uBotDetailSeq++; uSelectedBot = null; uBotDetail = null; uBotDetailLoading = false; uBotDetailError = '';
       } else {
@@ -1153,6 +1335,8 @@ async function loadUsage(force = false) {
   } catch {
     if (force) usageError = true;
   } finally {
+    if (!received && usageData?.codexCredits) delete usageData.codexCredits;
+    if (!received && usageData?.comparisons) delete usageData.comparisons;
     usageLoading = false; usageRefreshing = false; drawUsage();
     if (usageAgain) { usageAgain = false; loadUsage() }
   }
@@ -1184,6 +1368,12 @@ function drawUsage() {
 }
 
 function paintUsage() {
+  if (usageData?.comparisons) {
+    if (orca.web || !['full','limits'].includes(prefsNow.usage) || prefsNow.hideUsage === 'on') delete usageData.comparisons;
+    else usageData.comparisons = Object.fromEntries(Object.entries(usageData.comparisons).filter(([id]) => !prefsNow.hiddenAgents.includes(id)));
+  }
+  if (usageData?.codexCredits && (orca.web || !['full','limits'].includes(prefsNow.usage) ||
+      prefsNow.hideUsage === 'on' || prefsNow.hiddenAgents.includes('codex'))) delete usageData.codexCredits;
   usageNames = namesSig(); marksSeen = marksSig();
   const isOff = usageData?.missing === 'off' || prefsNow.usage === 'off';
   usageEl.hidden = isOff;
@@ -1222,9 +1412,12 @@ function paintUsage() {
   const unconnected = Array.isArray(d.unconnected) ? d.unconnected : [];
   const allAgentSeries = only ? [] : uBuildAgentSeries(d, range, null);
   const agentMap = new Map(allAgentSeries.map(a => [a.id, a]));
-  const topHtml = view === 'timeline'
+  const compareHelp = !orca.web && !usageRefreshing && !usageError &&
+    providers.some(p => usageData?.comparisons?.[p.id]?.length)
+    ? '<p class="u-local-help mut">' + safe(I18.t('usage.accountHelp')) + '</p>' : '';
+  const topHtml = compareHelp + (view === 'timeline'
     ? uRenderTimeline(providers, unconnected, agentMap, range, only, now, narrow)
-    : uRenderTable(providers, unconnected, agentMap, range, only, now);
+    : uRenderTable(providers, unconnected, agentMap, range, only, now));
 
   if (only) {
     usageEl.innerHTML = head + (providers.length ? topHtml : '<p class="u-empty">' + safe(U_STR.noLimitsYet) + '</p>' + uUnconnectedHtml(unconnected));

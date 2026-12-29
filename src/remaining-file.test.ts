@@ -90,3 +90,45 @@ test('remaining-usage.json keeps its exact path, shape and contents even when ot
   assert.equal(snapBase.sources.antigravity_gemini.remaining_percent, 60)
   assert.equal(snapBase.sources.antigravity_claude_gpt.remaining_percent, 27)
 })
+
+test('remaining-usage.json maps internal orca/agy source tags at the file boundary, preserves Fable fallback, and exposes no internal or account fields', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z'), hour = 3600000, day = 24 * hour
+  const agg = {
+    at: now,
+    plans: { claude: 'Max 20x', codex: 'Pro', antigravity: 'Ultra' },
+    credit: { used: 10, limit: 50, start: now - 5 * day, resetsAt: now + 25 * day, at: now - 60000 },
+    limits: [
+      { provider: 'claude', window: 'weekly', rawWindow: 'weekly', pool: 'primary', minutes: 10080, used: 64, left: 36, resetsAt: now + 5 * day, at: now - 60000, stale: false, source: 'orca', pace: { runsOut: true, basis: 'recent' } },
+      { provider: 'claude', window: 'fableWeekly', rawWindow: 'fableWeekly', pool: 'extra', minutes: 10080, used: 3, left: 97, resetsAt: now + 5 * day, at: now - 60000, stale: false, source: 'orca' },
+      { provider: 'codex', window: 'session', rawWindow: 'session', pool: 'primary', minutes: 300, used: 3, left: 97, resetsAt: now + 2 * hour, at: now - 60000, stale: false, source: 'orca' },
+      { provider: 'codex', window: 'weekly', rawWindow: 'weekly', pool: 'primary', minutes: 10080, used: 0, left: 100, resetsAt: now + 5 * day, at: now - 60000, stale: false, source: 'orca' },
+      { provider: 'antigravity', window: 'gemini-5h', pool: 'primary', minutes: 300, used: 40, left: 60, resetsAt: now + 2 * hour, at: now - 60000, stale: false, source: 'agy' },
+      { provider: 'antigravity', window: 'gemini-weekly', pool: 'primary', minutes: 10080, used: 16, left: 84, resetsAt: now + 6 * day, at: now - 60000, stale: false, source: 'orca' },
+      { provider: 'antigravity', window: '3p-5h', pool: 'extra', minutes: 300, used: 56, left: 44, resetsAt: now + 4 * hour, at: now - 60000, stale: false, source: 'agy' }
+    ]
+  }
+  const snap = buildRemainingUsage(agg, { now, version: '1.2.0', credit: { monthlyUsd: 50, since: now - 5 * day } })
+  const s = snap.sources
+  assert.deepEqual(Object.keys(s), ['claude_api_credit', 'antigravity_gemini', 'antigravity_claude_gpt', 'codex', 'claude_subscription'])
+  assert.equal(s.claude_api_credit.source, 'opencode.db')
+  assert.equal(s.codex.source, 'orca-usage-readings.json')
+  assert.equal(s.codex.windows.session.source, 'orca-usage-readings.json')
+  assert.equal(s.codex.windows.weekly.source, 'orca-usage-readings.json')
+  assert.equal(s.claude_subscription.source, 'orca-usage-readings.json')
+  assert.equal(s.claude_subscription.windows.weekly.source, 'orca-usage-readings.json')
+  assert.equal(s.claude_subscription.windows.fableWeekly.source, 'orca-usage-readings.json')
+  assert.equal(s.claude_subscription.remaining_percent, 36, 'primary weekly stays authoritative over fableWeekly')
+  assert.equal(s.antigravity_gemini.five_hour.source, 'agy usage')
+  assert.equal(s.antigravity_gemini.weekly.source, 'orca-usage-readings.json')
+  assert.equal(s.antigravity_gemini.source, 'agy usage+orca-usage-readings.json')
+  assert.equal(s.antigravity_claude_gpt.source, 'agy usage')
+  // Claude Fable fallback rule preserved when no primary window is present
+  const fableOnly = buildRemainingUsage({ at: now, plans: { claude: 'Max' }, limits: [agg.limits[1]] }, { now, version: '1.2.0' })
+  assert.equal(fableOnly.sources.claude_subscription.remaining_percent, 97)
+  assert.equal(fableOnly.sources.claude_subscription.source, 'orca-usage-readings.json')
+  // No internal fields leaked
+  const raw = JSON.stringify(snap)
+  for (const leak of ['"orca"', '"rawWindow"', '"pool"', '"pace"', '"accountId"']) {
+    assert.ok(!raw.includes(leak), 'remaining-usage.json must not leak ' + leak)
+  }
+})

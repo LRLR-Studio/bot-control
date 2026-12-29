@@ -67,6 +67,14 @@ device you give away. What was on the screen, or in a screenshot, stays with who
 
 With "Your prompts: Off" and "Usage: Limits and tokens", the bots' Claude chats are still opened, to count tokens.
 
+**Compare accounts** uses the existing local account list and Orca’s usage history in both enabled Usage modes. Claude and Codex can include inactive readings. Antigravity can supply cached readings for saved Google accounts. A separate Gemini CLI or OpenCode Go meter cannot identify the owner of an OpenCode profile. OpenCode profiles show their active marker without borrowed quotas.
+
+Bot Control checks the provider, local host, account slot, pool and time window before estimating pace. It labels old or history-only values with the last observation time and withholds forecasts. A reading loses its current status at reset or after 20 minutes. The comparison ignores observations older than 14 days. For a system login, it requires matching identities in the same response and never uses the shared slot’s history. Account numbers last only in memory and can change after a restart. No extra account requests are made. The comparison stays out of the browser, logs, saved data, exports, notifications and status bar.
+
+With either Usage mode enabled, expand Codex in the local table or timeline to see the active account’s credit balance or an explicit unlimited allowance. Bot Control uses only the existing Orca account response, with no extra request. A reported zero appears as 0. A missing, failed, mismatched or expired reading leaves the row out. Readings expire after 20 minutes or sooner if Orca reports an earlier expiry.
+
+Credits are separate from money, quota percentages and reset counts. Bot Control keeps them in memory only and excludes them from the browser view, logs, saved data, remaining-usage.json, alerts and worker selection.
+
 ### Places that are written
 
 | Place | What | Stops with |

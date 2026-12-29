@@ -10,7 +10,7 @@ import {createUsageRunner} from './worker.mjs'
 import {createOutside,mutedHours,needsLimits} from './outside.mjs'
 import {outsideSource} from './outside-db.mjs'
 const {DEFAULTS}=globalThis.BotPrefs
-function fixture(store=new Map()){
+function fixture(store=new Map(), getLimits=()=>[{provider:'test',left:7,window:'day',resetsAt:10}]){
  const calls=[],commands=new Map(),opened=[],sources=[]
  let at=0
  const orca={
@@ -22,7 +22,7 @@ function fixture(store=new Map()){
  const service=createOutside({orca,clock:()=>at,openPanel:async()=>opened.push(1),source:async o=>{
   const next={...o,closed:false,close(){next.closed=true}}
   sources.push(next);return next
- },meta:()=>({a:{display:'Sail',project:'p'},b:{display:'Trail',project:'q'}}),limits:()=>[{provider:'test',left:7,window:'day',resetsAt:10}]})
+ },meta:()=>({a:{display:'Sail',project:'p'},b:{display:'Trail',project:'q'}}),limits:()=>getLimits()})
  const update=async events=>{sources.at(-1).onChange({active:['a','b'],waiting:['b'],events});await service.flush()}
  return {orca,service,update,sources,calls,commands,opened,advance:()=>{at+=31000}}
 }
@@ -194,4 +194,54 @@ test('locale wording: singular activity and an unreadable status update before r
   assert.equal(f.sources.length,1)
   assert.ok(f.calls.every(([k])=>k==='statusBar.update'))
  }finally{ f.service.stop() }
+})
+
+test('status bar and low-limit alerts follow primary pool and ignore extra 3p/Fable pools when primary exists', async () => {
+ let currentLimits: any[] = [
+  { provider: 'antigravity', window: 'gemini-5h', pool: 'primary', left: 92, resetsAt: 100, stale: false },
+  { provider: 'antigravity', window: 'gemini-weekly', pool: 'primary', left: 88, resetsAt: 200, stale: false },
+  { provider: 'antigravity', window: '3p-5h', pool: 'extra', left: 0, resetsAt: 100, stale: false },
+  { provider: 'antigravity', window: '3p-weekly', pool: 'extra', left: 5, resetsAt: 200, stale: false },
+  { provider: 'claude', window: 'weekly', pool: 'primary', left: 64, resetsAt: 200, stale: false },
+  { provider: 'claude', window: 'fableWeekly', pool: 'extra', left: 2, resetsAt: 200, stale: false }
+ ]
+ const f = fixture(new Map(), () => currentLimits)
+ try {
+  await f.service.configure({ ...DEFAULTS, statusFields: ['limit'], notifications: 'on', notifyEvents: ['limit'], notifyBelow: 10 })
+  await f.update([])
+  const status = f.calls.filter(([k]) => k === 'statusBar.update').at(-1)[1]
+  assert.match(status.text, /64%/, 'status bar shows tightest primary limit (64%), not extra 3p 0% or Fable 2%')
+  assert.equal(f.calls.filter(([k]) => k === 'notifications.show').length, 0, 'extra 3p/Fable below threshold must not fire primary low-limit alert')
+
+  // When a primary limit itself drops below threshold (gemini-5h = 8%), status bar and alert fire for it.
+  currentLimits = [
+   { provider: 'antigravity', window: 'gemini-5h', pool: 'primary', left: 8, resetsAt: 100, stale: false },
+   { provider: 'antigravity', window: 'gemini-weekly', pool: 'primary', left: 88, resetsAt: 200, stale: false },
+   { provider: 'antigravity', window: '3p-5h', pool: 'extra', left: 0, resetsAt: 100, stale: false }
+  ]
+  await f.update([])
+  const status2 = f.calls.filter(([k]) => k === 'statusBar.update').at(-1)[1]
+  assert.match(status2.text, /8%/)
+  assert.equal(f.calls.filter(([k]) => k === 'notifications.show').length, 1)
+
+  // Extra-only (only 3p exists, no primary): status bar shows –% and fires no primary alert.
+  currentLimits = [{ provider: 'antigravity', window: '3p-weekly', pool: 'extra', left: 0, resetsAt: 200, stale: false }]
+  await f.update([])
+  const status3 = f.calls.filter(([k]) => k === 'statusBar.update').at(-1)[1]
+  assert.match(status3.text, /–%/, 'extra-only 3p must not stand in as primary remaining in status bar')
+  assert.equal(f.calls.filter(([k]) => k === 'notifications.show').length, 1)
+
+  // Tiny non-zero 0.4% shows <1% (never 0%) and stays visible even with statusZero=on; expired reset (resetsAt <= now) excluded.
+  await f.service.configure({ ...DEFAULTS, statusFields: ['limit'], statusZero: 'on', notifications: 'off' })
+  currentLimits = [{ provider: 'claude', window: 'session', pool: 'primary', left: 0.4, resetsAt: 500, stale: false }]
+  await f.update([])
+  const statusTiny = f.calls.filter(([k]) => k === 'statusBar.update').at(-1)[1]
+  assert.equal(statusTiny.text, '<1%')
+  assert.equal(statusTiny.visible, true)
+
+  f.advance() // clock=31000 > resetsAt=500 -> expired!
+  await f.update([])
+  const statusExpired = f.calls.filter(([k]) => k === 'statusBar.update').at(-1)[1]
+  assert.equal(statusExpired.text, '–%', 'limit past resetsAt must not display in status bar')
+ } finally { f.service.stop() }
 })

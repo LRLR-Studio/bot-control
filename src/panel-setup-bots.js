@@ -104,7 +104,7 @@ async function removeGroup(gid){
 // Both keep what is ticked until Done, and then send all of it as one change.
 // Those on another computer stand in Coordination whatever group is said, so they are not offered.
 const groupPage=(pid,ids=[])=>({kind:'group',id:pid,title:()=>I18.t('ui.newGroup2'),gone:()=>!projectNow(pid),name:'',find:'',ticked:new Set(ids.filter(b=>!away(botMeta(b)))),last:'',draw(){
- return textField('g-new',{name:I18.t('ui.name'),max:60,get:()=>this.name,save:async v=>{this.name=v;return ''}}).replace('<input','<input data-first')+tickList(botsIn(pid).filter(b=>!away(botMeta(b))).sort(byName),b=>{const g=projectNow(pid).groups.find(g=>g.id===botMeta(b)?.group);return g?I18.t('project.in',{a:g.title}):''})+doneFoot('groupDone');
+ return textField('g-new',{name:I18.t('ui.name'),max:60,get:()=>this.name,save:async v=>{this.name=v;return ''}}).replace('<input','<input data-first')+tickList(botsIn(pid).filter(b=>!away(botMeta(b))).sort(byName),b=>{const g=projectNow(pid).groups.find(g=>g.id===botMeta(b)?.group);return g?I18.t('project.in',{a:g.title}):''},I18.t(botsIn(pid).length?'ui.botsOnAnotherComputerStayInCoordination':'ui.noBotsYet'))+doneFoot('groupDone');
 }});
 // pid: a project, or 'shared'.
 const joinPage=pid=>({kind:'join',id:pid,title:()=>I18.t('ui.addBotsToA',{a:projectNow(pid)?.title||sharedName()}),gone:()=>pid!=='shared'&&!projectNow(pid),find:'',ticked:new Set(),last:'',draw(){return tickList(newOrder().filter(b=>pid==='shared'?botMeta(b)?.group!=='shared':botMeta(b)?.project!==pid))+doneFoot('joinDone')}});

@@ -26,7 +26,7 @@ import { dirname, join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { AGY_QUOTA_TTL, antigravityDbs, canonicalizeGeminiModel, GEMINI_PLAN_SUFFIX, readAgyDb } from './usage-agy.mjs'
 import { opencodeSig, readOpenCodeUsage } from './usage-opencode.mjs'
-import { buildProviderViews, sanitizeText } from './usage-agents.mjs'
+import { buildProviderViews, limitPool, sanitizeText } from './usage-agents.mjs'
 import { defaultRoots, REMAINING_USAGE_FILE } from './paths.mjs'
 import './state.js'
 
@@ -262,26 +262,49 @@ function normalizeFileModels(f) {
 
 export function createUsage({ roots = defaultRoots(), clock = Date.now, open = null, readLimits = path => JSON.parse(readFileSync(path, 'utf8')), agyQuotas = null, mayAskAgy = () => true, accounts = null, remainingFile = null, notes = {}, pluginVersion = null, geminiPlan = () => '', credit = () => null } = {}) {
   let state = { v: STATE_VERSION, files: {} }, running = null, last = null, lastScan = 0
-  let agyCache = { list: null, attemptedAt: 0 }, agyInFlight = null, stopped = false
+  let agyCache = { list: null, attemptedAt: 0, key: '' }, agyInFlight = null, agyInFlightKey = '', agyGen = 0, stopped = false
   const stats = { bytes: 0, ms: 0, files: 0 }
+  function syncAgyCache() {
+    const curKey = accounts?.agyKey ?? ''
+    if (accounts?.agySignedOut) {
+      if (agyCache.list || agyCache.attemptedAt || agyCache.key) { agyGen++; agyCache = { list: null, attemptedAt: 0, key: '' } }
+      return { signedOut: true, curKey: '' }
+    }
+    if (agyCache.key !== curKey) {
+      agyGen++
+      agyCache = { list: null, attemptedAt: 0, key: curKey }
+    }
+    return { signedOut: false, curKey }
+  }
   async function refreshAgyQuotas() {
-    // Turned off in the settings: nothing is shown and no time is kept, so that turned on again it is asked at once.
-    if (!mayAskAgy()) { agyCache = { list: null, attemptedAt: 0 }; return null }
+    const { signedOut, curKey } = syncAgyCache()
+    // Signed out or turned off in settings: clear cache, bump generation to reject late replies, do not call agy.
+    if (signedOut || !mayAskAgy()) {
+      agyGen++
+      agyCache = { list: null, attemptedAt: 0, key: curKey }
+      return null
+    }
     if (typeof agyQuotas !== 'function') return agyCache.list
     const now = clock()
     if (agyCache.attemptedAt && now - agyCache.attemptedAt < AGY_QUOTA_TTL) return agyCache.list
-    if (!agyInFlight) {
-      agyInFlight = (async () => {
+    if (!agyInFlight || agyInFlightKey !== curKey) {
+      const reqKey = curKey
+      const reqGen = ++agyGen
+      const run = (async () => {
         try {
           const res = await agyQuotas(now)
           const list = Array.isArray(res) && res.length ? res : null
-          agyCache = { list, attemptedAt: now }
-          return list
+          const validNow = !stopped && !accounts?.agySignedOut && reqGen === agyGen && (accounts?.agyKey ?? '') === reqKey
+          if (validNow) agyCache = { list, attemptedAt: now, key: reqKey }
+          return validNow ? list : null
         } catch {
-          agyCache = { list: null, attemptedAt: now }
+          const validNow = !stopped && !accounts?.agySignedOut && reqGen === agyGen && (accounts?.agyKey ?? '') === reqKey
+          if (validNow) agyCache = { list: null, attemptedAt: now, key: reqKey }
           return null
-        } finally { agyInFlight = null }
+        } finally { if (agyInFlight === run) { agyInFlight = null; agyInFlightKey = '' } }
       })()
+      agyInFlight = run
+      agyInFlightKey = reqKey
     }
     return agyInFlight
   }
@@ -803,34 +826,42 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
     for (const p of ['claude', 'codex']) {
       const v = accounts?.view(p, series)
       if (!v) continue
-      list.push(...v.limits)
+      if (!accounts?.providerViews) list.push(...v.limits)
       if (v.plan !== undefined) plans[p] = v.plan
     }
-    const agy = new Map((accounts?.agyLimits(series) || []).map(l => [l.window, l]))
-    for (const l of mayAskAgy() && agyCache.list || []) if (l?.provider && l.window) agy.set(l.window, { ...l, stale: false })
+    const { signedOut } = syncAgyCache()
+    const agy = new Map((signedOut ? [] : accounts?.agyLimits(series) || []).map(l => [l.window, l]))
+    for (const l of (!signedOut && mayAskAgy() && agyCache.list) || []) if (l?.provider && l.window) agy.set(l.window, { ...l, stale: false })
     const agyList = [...agy.values()]
-    list.push(...agyList)
-    const gem = geminiPlan()
+    const gem = signedOut ? '' : geminiPlan()
     if (gem) plans.antigravity = gem
     const pv = accounts?.providerViews
       ? accounts.providerViews({ series, agyLimits: agyList, geminiPlan: gem, credit, tokenProviders, runningByAgent, now })
       : buildProviderViews({ parsed: {}, series, agyLimits: agyList, geminiPlan: gem, credit, tokenProviders, runningByAgent, now, accountsOk: true })
-    // Include any non-core connected provider's limits in the flat list too (remaining-usage.json ignores them).
-    const core = new Set(['claude', 'codex', 'antigravity'])
-    for (const p of pv.providers) {
-      if (core.has(p.id)) continue
-      if (p.plan) plans[p.id] = p.plan
-      for (const l of p.limits || []) list.push(l)
+    // Single source of truth across panel, web, flat list, status bar and remaining-usage.json.
+    if (accounts?.providerViews) {
+      for (const p of pv.providers) {
+        if (p.id !== 'claude' && p.id !== 'codex' && p.id !== 'antigravity' && p.plan) plans[p.id] = p.plan
+        for (const l of p.limits || []) list.push(l)
+      }
+    } else {
+      list.push(...agyList)
+      const core = new Set(['claude', 'codex', 'antigravity'])
+      for (const p of pv.providers) {
+        if (core.has(p.id)) continue
+        if (p.plan) plans[p.id] = p.plan
+        for (const l of p.limits || []) list.push(l)
+      }
     }
     // A reading whose window has reset since is not current.
-    const limits = list.map(l => ({ ...l, stale: !!l.stale || !!(l.resetsAt && l.resetsAt < now) || now - l.at > 12 * HOUR }))
-      .sort((a, b) => (ORDER[a.provider] ?? 9) - (ORDER[b.provider] ?? 9) || (WIN[a.window] ?? 9) - (WIN[b.window] ?? 9) || a.window.localeCompare(b.window))
+    const limits = list.map(l => ({ ...l, pool: l.pool || limitPool(l.provider, l.window, l.label), stale: !!l.stale || !!(l.resetsAt && l.resetsAt <= now) || (l.at > 0 && now - l.at > 12 * HOUR) }))
+      .sort((a, b) => (ORDER[a.provider] ?? 9) - (ORDER[b.provider] ?? 9) || (a.pool === 'extra' ? 1 : 0) - (b.pool === 'extra' ? 1 : 0) || (WIN[a.window] ?? 9) - (WIN[b.window] ?? 9) || a.window.localeCompare(b.window))
     return { limits, plans, providers: pv.providers, unconnected: pv.unconnected }
   }
   return {
     load, scan, aggregate, botDetail, limitsOnly, withCredit,
     // The choice changed: a running scan() ends before its next file. This reader is not used again.
-    stop() { stopped = true; last = null; linksCache = null },
+    stop() { stopped = true; agyGen++; agyCache = { list: null, attemptedAt: 0, key: '' }; last = null; linksCache = null },
     limits: now => limitsAndPlans(now).limits, refreshAgyQuotas,
     // Refreshes at most every `every` ms; concurrent callers share one refresh.
     async refresh(ctx, { every = 60000, budget } = {}) {
@@ -858,6 +889,13 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
 const isoOrNull = ms => Number.isFinite(ms) ? new Date(ms).toISOString() : null
 const roundUsd = v => Math.round(v * 1e4) / 1e4
 const roundPct = v => Math.round(v * 100) / 100
+function remainingSource(src) {
+  if (typeof src !== 'string' || !src.trim()) return 'orca-usage-readings.json'
+  const parts = [...new Set(src.split('+').map(s => s.trim()).filter(Boolean).map(s =>
+    s === 'orca' ? 'orca-usage-readings.json' : s === 'agy' ? 'agy usage' : s
+  ))]
+  return parts.length ? parts.join('+') : 'orca-usage-readings.json'
+}
 
 function agyRemainingGroup(limits, w5h, wWk, fallbackNow) {
   const l5 = limits.find(l => l.provider === 'antigravity' && l.window === w5h) || null
@@ -911,7 +949,7 @@ function providerRemaining(limits, provider, plan, primaryWindows, fallbackNow) 
       resets_at: isoOrNull(l.resetsAt),
       stale: !!l.stale,
       read_at: isoOrNull(l.at),
-      source: l.source || 'orca-usage-readings.json'
+      source: remainingSource(l.source)
     }
   }
   const primary = rows.filter(l => primaryWindows.includes(l.window))
@@ -919,7 +957,7 @@ function providerRemaining(limits, provider, plan, primaryWindows, fallbackNow) 
   const nonReset = chosen.filter(l => !l.resetsAt || l.resetsAt > fallbackNow)
   const active = nonReset.length ? nonReset : chosen
   const times = active.map(l => l.at).filter(Number.isFinite)
-  const sources = [...new Set(active.map(l => l.source || 'orca-usage-readings.json'))]
+  const sources = [...new Set(active.map(l => remainingSource(l.source)))]
   return {
     readable: true,
     plan: plan || null,

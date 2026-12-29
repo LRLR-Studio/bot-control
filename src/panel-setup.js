@@ -26,6 +26,11 @@ function textField(key,{name,max,placeholder='',help='',get,save,end,of=''}){
 // What was said under a field or button stays there when its part is drawn anew.
 const setupWhy=new Map();
 function saysUnder(key,why){setupWhy.set(key,why||'');const e=$('#e-'+key);if(e){e.textContent=why||'';e.hidden=!why}$('#f-'+key)?.setAttribute('aria-invalid',String(!!why))}
+function clearSetupNotes(){
+ // The main page stays mounted while another page covers it.
+ for(const k of setupWhy.keys())saysUnder(k,'');
+ setupWhy.clear();
+}
 async function fieldDone(el){
  const key=el.dataset.f,f=setFields.get(key),v=el.value,page=setupPage;if(!f||el.dataset.asked===v)return;
  // While another text of it is on its way, the old one is a change.
@@ -38,6 +43,11 @@ async function fieldDone(el){
  if(why){await new Promise(ok=>setTimeout(ok));const out=!ui.setup||setupLeaving;if(page?.kind==='new'&&(out||setupPage!==page))return;if(out){toast(why);return}if(setupPage!==page||!$('#e-'+key)||setFields.get(key)?.of!==f.of){saysAbove(why);return}}
  if(!why||why===CHANGED()){el.value=(setFields.get(key)||f).get();delete el.dataset.typed;setupWhy.set(key,why);if(!why)f.end?.()}
  drawSetup();saysUnder(key,why);
+ // A simultaneous button press may already have replaced the field.
+ if(why&&why!==CHANGED()&&!f.end){
+  const input=$('#f-'+key);
+  if(input&&input!==el&&!input.dataset.typed){input.value=v;input.dataset.typed='1'}
+ }
 }
 // The key that ends a letter being put together (Hangul, Japanese) is no Enter and no Escape yet.
 setEl.addEventListener('keydown',e=>{
@@ -65,7 +75,10 @@ function takeForm(r){
  formFor=layoutNow.rev;drawSettings();
 }
 function askLayout(name,input={}){
- const turn=setupTurn.then(async()=>{let r=null;try{r=await orca.plugin.request(name,name==='layoutForm'?{}:{rev:setupForm?.rev??'',...input},{timeoutMs:20000})}catch{}if(r?.ok&&name!=='layoutForm'){setupSaid='';for(const [k,w] of setupWhy)if(w===CHANGED())saysUnder(k,'')}takeForm(r);return r||{ok:false,why:'failed'}});
+ // A click may blur a field and save another choice together. Only dismiss
+ // conflicts already on screen when this request was queued.
+ const shown=[...setupWhy].filter(([,w])=>w===CHANGED()),above=setupSaid;
+ const turn=setupTurn.then(async()=>{let r=null;try{r=await orca.plugin.request(name,name==='layoutForm'?{}:{rev:setupForm?.rev??'',...input},{timeoutMs:20000})}catch{}if(r?.ok&&name!=='layoutForm'){if(setupSaid===above)setupSaid='';for(const [k,w] of shown)if(setupWhy.get(k)===w)saysUnder(k,'')}takeForm(r);return r||{ok:false,why:'failed'}});
  setupTurn=turn.catch(()=>{});return turn;
 }
 const setLayout=change=>askLayout('setLayout',{change});
@@ -80,12 +93,28 @@ const setupDrawn=new Map();let setupHeld=null; // while held: { free: a promise,
 setEl.addEventListener('pointerdown',()=>{if(!setupHeld){const h=setupHeld={};h.free=new Promise(ok=>{h.let=ok})}},true);
 const setupLet=()=>setupHeld?.free,letGo=()=>{const h=setupHeld;setupHeld=null;h?.let()};
 // What a button does may draw. A press on a label is followed by one on its box, which has to be there still.
-setEl.addEventListener('click',e=>{if(!e.target.closest('label'))letGo()},true);
+// Done can uncover another button at exactly the same position.
+setEl.addEventListener('click',(()=>{
+ let done=null;
+ return e=>{
+  if(!e.target.closest('label'))letGo();
+  const last=done;done=null;
+  if(!e.detail)return; // keyboard
+  if(last&&setupPage!==last.page&&e.timeStamp-last.at<400&&
+     (e.detail>1||Math.hypot(e.clientX-last.x,e.clientY-last.y)<=4)){
+   e.stopImmediatePropagation();e.preventDefault();return;
+  }
+  if(e.target.closest('#b-done'))done={page:setupPage,x:e.clientX,y:e.clientY,at:e.timeStamp};
+ };
+})(),true);
 for(const n of ['pointerup','pointercancel','blur'])addEventListener(n,e=>{const h=setupHeld;if(h&&(n!=='blur'||e.target===window))setTimeout(()=>{if(setupHeld===h)letGo();drawSetup()})},true);
 function drawPart(sel,html){
  const box=$(sel);if(setupHeld||setupDrawn.get(sel)===html&&(box.firstChild||!html))return;
  const a=document.activeElement,at=box.contains(a)?a.id:'',typed=!!at&&a.matches('input[type=text]'),caret=typed&&[a.selectionStart,a.selectionEnd];if(typed&&a.dataset.typed)return;
+ // Keep a rejected value next to its validation message through a redraw.
+ const rejected=[...box.querySelectorAll('[data-f][data-typed]')].filter(e=>setupWhy.get(e.dataset.f)&&!setFields.get(e.dataset.f)?.end);
  setupDrawn.set(sel,html);setupDrawing=true;box.innerHTML=html;setupDrawing=false;showPictures(box);for(const [k,why] of setupWhy)if(why&&box.querySelector('#e-'+k))saysUnder(k,why);
+ for(const old of rejected){const field=box.querySelector('#'+old.id);if(field){field.value=old.value;field.dataset.typed='1'}}
  const e=at&&document.getElementById(at);if(e){e.focus({preventScroll:true});if(caret)e.setSelectionRange(...caret)}
 }
 // The browser view changes nothing; without Orca's data there is nothing to change.
@@ -155,11 +184,11 @@ const firstFree=()=>SWATCHES.find(s=>!usedBy(s))||SWATCHES[0];
 let setupPage=null,mainAt=0;
 function showPage(page){
  const under=setupPage,at=$('#s-body').scrollTop;if(under)under.at=at;else mainAt=at;
- setupPage=Object.assign(page,{under,from:document.activeElement?.id||''});setupSaid='';setupWhy.clear();drawSetup();$('#s-body').scrollTop=0;
+ setupPage=Object.assign(page,{under,from:document.activeElement?.id||''});setupSaid='';clearSetupNotes();drawSetup();$('#s-body').scrollTop=0;
  ($('#s-page [data-first]')||$('#s-title')).focus({preventScroll:true});
 }
 function leavePage(to=setupPage?.from){
- if(!setupPage)return;const p=setupPage;p.left?.();setupPage=p.under;setupSaid='';setupWhy.clear();drawSetup();$('#s-body').scrollTop=setupPage?setupPage.at:mainAt;
+ if(!setupPage)return;const p=setupPage;p.left?.();setupPage=p.under;setupSaid='';clearSetupNotes();drawSetup();$('#s-body').scrollTop=setupPage?setupPage.at:mainAt;
  const e=to&&document.getElementById(to);(e&&!e.disabled&&e.offsetWidth?e:$('#s-title')).focus({preventScroll:!e});
 }
 // One of a few words, as in the rows of Look and Map.
@@ -223,7 +252,7 @@ const findField=n=>n>=9?'<input type="search" class="set-t" id="t-find" placehol
 const tickAll='<button type="button" class="s-link" id="t-all" data-do="all"></button>',nobody=()=>'<p class="set-h" id="t-none" hidden>'+I18.t('ui.noBotHasThisInItsName')+'</p>',noBots=()=>'<p class="set-h">'+I18.t('ui.orcaHasNoBotsYet')+'</p>';
 // The list with which something new is filled: nothing is stored before Done.
 const inProject=id=>projectNow(botMeta(id)?.project)?I18.t('project.in',{a:whereIs(id)}):'';
-const tickList=(ids,note=inProject)=>'<div class="set-row"><span class="set-n" id="n-bots">'+I18.t('ui.bots')+' <span class="mut" id="t-count"></span></span>'+(ids.length?findField(ids.length)+tickAll+'<ul class="s-list s-ticks" aria-labelledby="n-bots">'+ids.map(id=>botRow(id,{open:false,note:note(id)})).join('')+'</ul>'+nobody():noBots())+'</div>';
+const tickList=(ids,note=inProject,empty='')=>'<div class="set-row"><span class="set-n" id="n-bots">'+I18.t('ui.bots')+' <span class="mut" id="t-count"></span></span>'+(ids.length?findField(ids.length)+tickAll+'<ul class="s-list s-ticks" aria-labelledby="n-bots">'+ids.map(id=>botRow(id,{open:false,note:note(id)})).join('')+'</ul>'+nobody():empty?'<p class="set-h">'+safe(empty)+'</p>':noBots())+'</div>';
 const doneFoot=act=>'<div class="s-foot">'+setupButton('b-done',act,I18.t('state.done'),' data-file')+setupHelp('done')+'</div>';
 // For a new project: those without one first, then the others in the order of their projects.
 function newOrder(){const at=id=>{const i=layoutNow.projects.findIndex(p=>p.id===botMeta(id)?.project);return i+1};return botIds().sort((a,b)=>at(a)-at(b)||byName(a,b))}
@@ -290,7 +319,7 @@ const setupEscape=()=>!!setupPage&&(leavePage(),true);
 // or what stands at its foot (Done) would be out of sight.
 function setupTall(){if(ui.setup)detail.style.setProperty('--st',Math.max(16,Math.round(detail.parentElement.getBoundingClientRect().top))+'px')}
 addEventListener('scroll',setupTall,{passive:true});addEventListener('resize',setupTall);
-function setupOpened(){setupTall();setupClosed();setupSaid='';setupWhy.clear();formFor=null;drawSetup()}
+function setupOpened(){setupTall();setupClosed();setupSaid='';clearSetupNotes();formFor=null;drawSetup()}
 function setupClosed(){for(;setupPage;setupPage=setupPage.under)setupPage.left?.()}
 const SETUP_DOES={
  back:()=>leavePage(),add:()=>showPage(newPage()),project:b=>showPage(projectPage(b.dataset.id)),done:makeProject,remove:removeProject,order:orderProject,

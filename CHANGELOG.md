@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Expand Claude, Codex or Antigravity in Usage to compare available accounts and reset times. The active account still drives recommendations and exports. Codex also shows credits when Orca reports them.
+- See separate limits for model pools and when each reading was taken. Turn on the optional **Even pace guide** to compare usage with a steady rate until reset.
+- Bot details initially show the ten most recent worker completions per bot in the last 24 hours. Choose five or twenty in Settings, or show the rest on demand.
+- Choose **Write in Orca** to open the original decision and reply there. Opening it sends nothing.
+- Keep the selected bot in view when opening details moves it to another group circle. Smooth the movement of worker dots as cards change size.
+
 ## 1.2.0
 
 - Edit presentation and reading preferences in layout.json or Settings. Search settings, choose a presentation preset or consult the generated guide and schema.

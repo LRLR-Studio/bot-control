@@ -1837,7 +1837,7 @@ test('0.8.0: options are buttons, the recommended one primary; a press sends a h
 
 test('0.6.0: with no way to answer from a plugin, an option opens the item in Orca with it copied, and says so', skip, async () => {
   const v = (await run()).all.v6
-  assert.deepEqual(v.open.req, ['openItem', { bot: 'BERTH-X', number: 41, copy: 'Dark green' }])
+  assert.deepEqual(v.open.req, ['openItem', { bot: 'BERTH-X', number: 41, copy: 'Dark green', task: 't:u41' }])
   assert.equal(v.open.toast, 'Opened #41 in Orca. “Dark green” is copied: pick it there.')
   assert.ok(v.tabInd <= 1, 'the tab underline sits under the selected tab, off by ' + v.tabInd)
   assert.equal(v.open.row, '✓Copied Dark green. Pick it in the Orca window that just opened.')
@@ -2046,7 +2046,7 @@ test('0.8.6 / 0.9.1: the OpenCode row separates estimated Claude API credit from
 test('0.8.7: Usage table shows the tightest limit, all readings on expansion and separate bot and Other scales', skip, async () => {
   const { all } = await run()
   const want = [
-    ['claude', 'Claude', 'Pro', 'Weekly, Fable', '15% left'],
+    ['claude', 'Claude', 'Pro', 'Weekly', '60% left'],
     ['codex', 'Codex', 'Go', 'Weekly', '70% left'],
     ['antigravity', 'Antigravity', '', 'Weekly · Gemini models', '3% left'],
     ['opencode', 'OpenCode', 'Claude API credit', '$0.07 of $50.00 used · est.', '$49.93 left']

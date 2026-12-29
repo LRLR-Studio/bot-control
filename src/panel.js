@@ -514,13 +514,9 @@ function answering(){
  for(const p of answers.values()){const v=p.phase==='undo'||p.phase==='sending'?'sending':p.phase==='sent'?(pastLate(p)?'late':'sent'):p.phase==='failed'?'failed':null;if(v)o[p.bot+'#'+p.number]=v}
  return o;
 }
-// A decision (0.8.0): the question (second level), the context (two lines, a press shows all), then the
-// options as Orca's own quick-reply rows: a full-width row each, a number badge, the label, and
-// "Recommended" as a small success label. A press hands the choice to the item's own bot (an Orca handoff
-// from the panel, data.answer 'send'): the pressed row turns at once and its badge spins, the others are
-// held; 5 s to undo, then it is sent. Where it stands is one line in the row's foot (ansFoot, 0.10.4), which
-// is always there, so nothing moves. Only the item's own status ends it. An older worker (no 'send') opens the item in
-// Orca with the option copied instead. "Open in Orca" stays as the secondary way.
+// A choice goes to the item's bot as a plugin message after five seconds.
+// Only the item's status ends it. An older worker (no 'send') opens the
+// original item with the option copied instead. ansFoot shows delivery.
 const ANSWER_WHY=()=>({not_open:I18.t('ui.theItemNoLongerWaitsForYou'),no_option:I18.t('ui.thatOptionIsNoLongerOffered'),send_failed:I18.t('ui.orcaRefusedTheHandoff'),
  unknown:I18.t('ui.itIsNotClearWhetherItWent'),closed:I18.t('ui.botControlStoppedBeforeItWent'),
  unread:I18.t('ui.orcaHasNotAnsweredForThisBot')});
@@ -548,11 +544,13 @@ function offered(t,b){
 }
 const choiceView=()=>JSON.stringify([ui.project,ui.tab,ui.selected,ui.workFilter,ui.scopeAllDecisions]);
 function decisionBlock(t){
- const a=ask(t);
- const openIt='<button class="lnk" data-act="item" data-number="'+t.number+'" title="'+safe(T.openItemTip)+'"'+(data?.cached?' disabled':'')+'>'+T.openItem+' ↗</button>';
+ const a=ask(t),pick=answers.get(aKey(t));
+ // A personal reply belongs in the original item. Opening it never submits a choice.
+ const write=!orca.web&&!pick&&!data?.cached;
+ const openIt='<button class="lnk" data-act="item" data-bot="'+safe(t.bot)+'" data-number="'+t.number+'" title="'+safe(write?I18.t('work.writeInOrcaTip'):T.openItemTip)+'"'+(data?.cached?' disabled':'')+'>'+safe(write?I18.t('work.writeInOrca'):T.openItem)+' ↗</button>';
  if(a.outside)return '<div class="dq" data-task="'+safe(t.key)+'"><p class="q2">'+safe(T.askOutside)+'</p>'+openIt+putOff.bar(t)+waitLine(t)+'</div>';
- if(a.empty)return '<div class="evl">'+storyLine(t)+'</div>';
- const ck='ctx:'+t.key,full=isOpen(ck,false),pick=answers.get(aKey(t)),who=nameOf(t.bot);
+ if(a.empty)return '<div class="dq" data-task="'+safe(t.key)+'"><div class="evl">'+storyLine(t)+'</div><div class="dq-foot">'+openIt+putOff.bar(t)+'</div>'+waitLine(t)+'</div>';
+ const ck='ctx:'+t.key,full=isOpen(ck,false),who=nameOf(t.bot);
  const held=heldPick(pick),late=held&&pastLate(pick);
  let h='<div class="dq" data-view="'+safe(choiceView())+'" data-owner="'+safe(aKey(t))+'" data-prompt="'+safe(JSON.stringify(a.text))+'" data-task="'+safe(t.key)+'" data-q="'+safe(askSig(t))+'" data-phase="'+safe(pick?.phase||'')+'" data-answer="'+safe(pick?.id||'')+'"><p class="q2">'+rich(a.text||T.askNone)+'</p>';
  if(a.context)h+='<p class="ctx'+(full?' full':'')+'" data-act="ctx" title="'+safe(full?T.contextLess:T.contextMore)+'">'+rich(a.context)+'</p>';
@@ -753,9 +751,12 @@ function toast(msg){
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.hidden=true},4500);
 }
 // ---- Opening in Orca and answering ----
-const taskByKey=k=>st?.tasks?.find(t=>t.key===k);
-async function openItem(bot,number,copy=''){
- try{const r=await orca.plugin.request('openItem',{bot,number,copy},{timeoutMs:15000});return r||{ok:false}}catch{return {ok:false}}
+function taskByKey(k){
+ const matches=st?.tasks?.filter(t=>t.key===k);
+ return matches?.length===1?matches[0]:null;
+}
+async function openItem(bot,number,copy='',task){
+ try{const r=await orca.plugin.request('openItem',{bot,number,copy,...(task?{task}:{})},{timeoutMs:15000});return r||{ok:false}}catch{return {ok:false}}
 }
 // A press answers the question it was made on (q, label: as drawn on the button), never the one that took its place
 // meanwhile: the item asks something else, waits no more, no longer offers it, or is answered already. Then nothing goes.
@@ -770,7 +771,7 @@ async function pick(button){
   redrawAnswer();return;
  }
  if(data?.answer==='send')return send(t,o.label);
- const r=await openItem(t.bot,t.number,o.label);
+ const r=await openItem(t.bot,t.number,o.label,t.key);
  if(!r.ok){toast(T.openFailed);return}
  answers.set(aKey(t),{bot:t.bot,number:t.number,q:askSig(t),label:o.label,phase:'opened',copied:!!r.copied,at:Date.now()});keep(()=>drawNow());
  toast(fill(r.copied?T.picked:T.pickedNoCopy,{n:t.number,o:o.label}));
@@ -1013,6 +1014,7 @@ function drawDetail(){
    body:f.body||replies.length?'<div class="xb">'+(f.body?'<div>'+bodyText('m:'+f.id,f.body)+'</div>':'')+
     (replies.length?'<div class="facts">'+replies.map(r=>'<span>↳ '+safe(nameOf(r.a))+' '+I18.t('ui.replied')+' · '+safe(clockText(r.time))+(r.body?'<br><span class="mut">'+safe(r.body.slice(0,300))+'</span>':'')+'</span>').join('')+'</div>':'')+
     '<div class="facts"><span class="mut">'+safe(nameOf(f.a))+' → '+safe(nameOf(f.b))+' · '+safe(dateLabel(f.time)+' '+tzLabel(f.time))+'</span></div>'+acts([chatBtn(f.a===id?f.b:f.a),chatBtn(id)])+'</div>':''})}});
+ const completed=detailChats.preview(id,mine(s.completed));
  const done=mine(s.completed).map(w=>({key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:'✓',title:safe(w.title),time:ago(w.at,w.estimated),aux:'#'+w.number+(w.subject?' · '+safe(w.subject):''),bot:id,go:workerGo(id,w)})}));
  const stop=mine(s.stopped).map(w=>({key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:'–',title:safe(w.title),time:ago(w.at,w.estimated),aux:I18.t('ui.stopped')+w.number+' · '+I18.t('ui.notCountedAsAFailure')+'',bot:id,go:workerGo(id,w)})}));
  const res=mine(s.resolved||[]).map(w=>{const sum=resolvedSummary([w]),rep=w.report||w.subject||'';return {key:w.key,at:w.at,html:drow({key:w.key,expanded:ex(w.key),ic:w.status==='Handed on'?'↻':'✓',title:safe(w.title),time:ago(w.at,w.estimated),
@@ -1034,7 +1036,7 @@ function drawDetail(){
   .concat(bl.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('work.list.blocked'),'k-blocked'))})));
  if(ownerRows.length)html+=foldDetailSec('attention',I18.t('work.sections.needs'),ownerRows.length,'<ul class="drows mine">'+ownerRows.map(r=>r.html).join('')+'</ul>');
  if(lt.length)html+=foldDetailSec('putoff',I18.t('later.title'),lt.length,'<ul class="drows">'+lt.join('')+'</ul>');
- if(tree)html+=detailChats.section(id,b,chatInfo);
+ if(tree)html+=detailChats.section(id,b,chatInfo,completed);
  if(botRows.length)html+=foldDetailSec('checks',I18.t('ui.needsAttention'),botRows.length,'<ul class="drows">'+botRows.map(r=>r.html).join('')+'</ul>');
  html+=foldDetailSec('now',I18.t('work.list.now'),nowRows.length,nowRows.length?'<ul class="drows">'+nowRows.map(r=>r.html).join('')+'</ul>':'<p class="empty-l">'+(b.unreadItems?T.notReadLine:I18.t('ui.nothingInProgress'))+'</p>');
  if(wt.length){
@@ -1050,21 +1052,25 @@ function drawDetail(){
  for(const m of msgs)ev.push({t:'msg',at:m.at,key:m.key,html:m.html});
  const doneKeys=new Set([...s.completed,...s.stopped,...(s.resolved||[])].filter(w=>w.bot===id).map(w=>w.key));
  for(const c of cw)if(!doneKeys.has(c.wkey))ev.push({t:'ses',at:c.at,key:c.key,html:c.html});
- for(const r of done)ev.push({t:'done',at:r.at,key:r.key,html:r.html});
+ for(const r of done)ev.push({t:'done',completed:true,at:r.at,key:r.key,html:r.html});
  for(const r of stop)ev.push({t:'done',at:r.at,key:r.key,html:r.html});
  for(const r of res)ev.push({t:'done',at:r.at,key:r.key,html:r.html});
  const seenK=new Set(),evs=ev.filter(e=>!seenK.has(e.key)&&seenK.add(e.key)).sort((x,y)=>(y.at||0)-(x.at||0));
  const TABS=[['all',I18.t('ui.all')],['msg',I18.t('ui.messages')],['ses',I18.t('ui.sessions')],['done',I18.t('ui.completed')]];
  const pick=evs.filter(e=>tab==='all'||e.t===tab),ak=scope+':act:'+tab+(pairPeer?':p:'+pairPeer:''),shownA=ui.shown.get(ak)??8;
  let day='',list='';
- for(const e of pick.slice(0,shownA)){const dl=e.at?dayLabel(e.at):'';if(dl!==day){day=dl;list+='<li class="day" aria-hidden="true">'+safe(dl)+'</li>'}list+=e.html}
+ // The activity pager still counts only the other events.
+ let others=0;
+ const visible=pick.filter(e=>e.completed?!completed.hidden.has(e.key):++others<=shownA);
+ for(const e of visible){const dl=e.at?dayLabel(e.at):'';if(dl!==day){day=dl;list+='<li class="day" aria-hidden="true">'+safe(dl)+'</li>'}list+=e.html}
  const pairLabel=pairPeer==='ME'?ownerText('arrow',ownerName(),nameOf(id)):nameOf(id)+' ↔ '+nameOf(pairPeer);
  const pairBar=pairPeer?'<div class="pair-bar"><span>'+I18.t('ui.filteredTo')+' <b>'+safe(pairLabel)+'</b></span><button type="button" data-act="clear-pair">'+I18.t('work.contextMore')+'</button></div>':'';
  const emptyMsg=tab==='msg'?(pairPeer==='ME'?(data?.promptsOff?I18.t('ui.turnedOffInSettings'):data?.promptsAvailable===false?safe(ownerText('promptsMissing',ownerName(),sourceHostText())):safe(ownerText('noPrompts',ownerName()))):pairPeer?I18.t('ui.noMessagesWithAInTheLast',{a:safe(nameOf(pairPeer))}):I18.t('ui.noMessagesInTheLast24Hours')):I18.t('ui.nothingYet');
  html+=foldDetailSec('activity',I18.t('ui.activity'),evs.length,
   '<div class="atabs" role="tablist">'+TABS.map(([k,l])=>{const n=k==='all'?evs.length:evs.filter(e=>e.t===k).length;return '<button role="tab" data-act="atab" data-tab="'+k+'" aria-selected="'+(k===tab)+'"'+(n?'':' disabled')+'>'+l+' <span class="cnt">'+n+'</span></button>'}).join('')+'</div>'+pairBar+(data?.meta?.[id]?.noPrompts&&!data.promptsOff?'<p class="empty-l">'+T.noPromptsHere+'</p>':'')+
   (pick.length?'<ul class="drows tline">'+list+'</ul>':'<p class="empty-l">'+emptyMsg+'</p>')+
-  (pick.length>shownA?'<button class="more inline" data-act="amore" data-sec="'+safe(ak)+'">'+I18.t('show.of',{n:Math.min(8,pick.length-shownA),m:pick.length-shownA})+'</button>':''));
+  ((tab==='all'||tab==='done')?completed.button:'')+
+  (others>shownA?'<button class="more inline" data-act="amore" data-sec="'+safe(ak)+'">'+I18.t('show.of',{n:Math.min(8,others-shownA),m:others-shownA})+'</button>':''));
  dBody.style.removeProperty('max-height');
  choiceLayout.draw(dBody,html,retry);clampContexts();clampBodies();
  // Open chat: the bot's home chat.
@@ -1177,6 +1183,7 @@ document.addEventListener('click',async e=>{
  const el=e.target.closest?.('[data-act]');if(!el)return;
  const act=el.dataset.act,li=el.closest('[data-key]'),key=li?.dataset.key,bot=li?.dataset.bot;
  if(!detailChats.current(el)){toast(I18.t('ui.noLongerAvailable'));return}
+ if(act==='completed-more')return detailChats.togglePreview(el);
  if(act==='branch')return detailChats.toggle(el);
  if(act==='fold')return toggleSection(el.closest('.sec'));
  if(act==='qmore'||act==='amore'){const k=el.dataset.sec;ui.shown.set(k,(ui.shown.get(k)??(act==='qmore'?3:8))+(act==='qmore'?50:8));keep(()=>drawDetail());return}
@@ -1259,10 +1266,11 @@ document.addEventListener('click',async e=>{
  if(act==='again'){const t=task(),p=t&&answers.get(aKey(t));if(p&&p.id===el.closest('.dq').dataset.answer){againOn.add(p.id);render()}return}
  if(act==='item'){
   if(!trusted(e)||el.disabled)return;
-  // The button names its item (data-bot, data-number); else the row's own task.
-  const t=el.dataset.bot?null:task()||st?.tasks?.find(x=>x.bot===(bot||el.closest('[data-bot]')?.dataset.bot)&&x.number===+el.dataset.number);
-  const b=el.dataset.bot||t?.bot||bot,n=el.dataset.bot?+el.dataset.number:t?.number??+el.dataset.number;
-  el.disabled=true;const r=await openItem(b,n);el.disabled=false;
+  // A reassigned item keeps its key. Never borrow its new owner for an old button.
+  const b=el.dataset.bot||bot||el.closest('[data-bot]')?.dataset.bot,n=+el.dataset.number;
+  const decision=el.closest('.dq'),t=decision?task():null;
+  if(decision&&(!t?.needsYou||t.unsure||t.bot!==b||t.number!==n)){toast(T.ansNotNow);return}
+  el.disabled=true;const r=await openItem(b,n,'',t?.key);el.disabled=false;
   toast(r.ok?fill(T.openedItem,{a:nameOf(b),n}):T.openFailed);return;
  }
  if(act==='url'){

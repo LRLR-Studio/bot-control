@@ -72,13 +72,19 @@ A worker in a project may open its folder when Orca cannot select the tab. Check
 Choose **Settings → Look → Bot details → Tasks** for the previous task view. Bot Control remembers this choice.
 
 **Decisions.** When a bot waits for your answer, the **Work** tab says "needs you". The question is at the top of that list, with its options. Pick
-one, and the answer goes to the bot as a message. You have five seconds to take it back.
+one to send the bot a message from the plugin. You have five seconds to take it back. The item can still be waiting after delivery.
+To reply in your own words as the owner, choose **Write in Orca**. This opens the original item without copying or sending anything.
+Review the current question there, type your reply and submit it in Orca.
 
 ![A question from a bot, with two answers to pick from](images/decision.png)
 
 **Work.** Items, workers and decisions in one list. Click a row to see its workers and steps, and to open the item or the bot's chat in Orca.
 
 **Usage.** Limits and pace estimates for every agent connected in Orca (switchable between a compact Table view and a 7-day Timeline view), token counts from local session files grouped by agent and model over the last 24 hours or 7 days, and a **By bot** breakdown — click any bot to filter the chart and inspect its chats, workers, and models.
+
+Expand Codex in either local Usage view to see credits left or an unlimited balance when Orca reports one for the active account. This also works with **Limits only**. [How credit readings stay local](docs/what-it-reads.md).
+
+**Compare accounts.** Expand Claude, Codex or Antigravity in the local table or timeline. When several accounts are available, compare limits and reset times by account and model pool. Look for the active marker and each reading’s timestamp. A last observation can be out of date. Only the active account drives recommendations, alerts and exports. This view never switches accounts or combines their allowances.
 
 **Projects.** If your bots belong to different projects, give each one a colour, its own tab and its place on the map in the settings.
 
@@ -92,18 +98,21 @@ one, and the answer goes to the bot as a message. You have five seconds to take 
 
 You need macOS and Orca 1.4.310 or later.
 
-From a terminal:
+In Orca, open **Settings → Plugins**, search for **Bot Control** and choose **Install**. The
+[plugin's page](https://orca.dev/plugins/lrlr-studio/bot-control) also has an **Open in Orca** button.
+If the community catalog is missing, choose **Add marketplace** and add
+`https://github.com/stablyai/orca-community-plugins.git` with the ref `main`.
+
+From a terminal, install from the community catalog with
 
 ```sh
-orca plugin install LRLR-Studio/bot-control
+orca plugin install lrlr-studio.bot-control --catalog community
 ```
 
-This stops with `approval_required`, lists what the plugin gets, and prints the command to run again with `--approve`.
+For a new install, review the access listed with `approval_required` before running the command Orca prints with `--approve`.
 
-In Orca, open **Settings → Plugins**, search for **Bot Control** and choose **Install**. If it is not there, choose **Add marketplace** first and add
-`https://github.com/stablyai/orca-community-plugins.git` with the ref `main`. The
-[plugin's page](https://orca.dev/plugins/lrlr-studio/bot-control) has an **Open in Orca** button. If the community catalog fails to load, use the
-terminal command above.
+If the catalog fails to load, `orca plugin install LRLR-Studio/bot-control` installs directly from GitHub.
+Orca labels direct Git installs **Unverified** because they have no catalog source. They follow Git tags on update.
 
 ### Before you approve
 
@@ -182,6 +191,10 @@ and open it there. The tab and the side panel are designed to keep separate view
   [why](docs/what-it-reads.md).
 
 ## Updating, turning off, removing
+
+**Updating from 1.2.0 to 1.3.0.** This update adds no Orca permissions, commands, shortcuts or panels.
+The new **Even pace guide** starts off. **Completed workers** shows the ten most recent completions per bot
+in the last 24 hours by default. See the [changelog](CHANGELOG.md#130) for details.
 
 **Updating from 1.1.1 to 1.2.0.** Orca’s update policy requires your approval. The only new permission is
 `notifications:show`. Desktop notifications stay off until you enable them. The update adds four commands

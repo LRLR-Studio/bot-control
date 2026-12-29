@@ -51,7 +51,7 @@ test('broken, a link, write-protected, a folder that takes nothing, a full disk:
   await withSide({ 'layout.json': '{ "v": 1, ' }, {}, s => same(s, 'broken')); await withSide({ 'layout.json': '[]' }, {}, s => same(s, 'broken'))
   await withSide({ 'real.json': HAND }, {}, async s => { symlinkSync(s.at('real.json'), s.at()); await same(s, 'link') })
   await withSide({ 'layout.json': HAND }, {}, async s => { chmodSync(s.at(), 0o444); await same(s, 'locked') })
-  await withSide({ 'layout.json': HAND }, {}, async s => { chmodSync(s.dir, 0o500); await same(s, 'ready', 'locked') })
+  await withSide({ 'layout.json': HAND }, {}, async s => { chmodSync(s.dir, 0o500); await same(s, 'locked') })
   for (const [code, why] of [['ENOSPC', 'full'], ['EDQUOT', 'full'], ['EIO', 'failed']]) await withSide({ 'layout.json': HAND }, { deps: { put: async () => { throw Object.assign(Error('x'), { code }) } } }, s => same(s, 'ready', why))
   await withSide({ 'layout.json': JSON.stringify({ v: 1, projects: [{ id: 'shop', name: 'Shop' }], pad: 'x'.repeat(262070) }) }, {}, s => same(s, 'ready', 'large'))
   await withSide({}, {}, async s => { mkdirSync(s.at()); assert.equal((await s.set({ op: 'shared', name: 'X' })).ok, false) })

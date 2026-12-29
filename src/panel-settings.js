@@ -63,14 +63,15 @@ function takePrefs(v){
  customView.apply(other);
  if(other('theme')||other('motion'))try{localStorage.setItem(LOOK_COPY,JSON.stringify({theme:next.theme,motion:next.motion}))}catch{}
  if(other('theme'))theme();
- if(other('botDetails')&&booted&&ui.selected)render();
+ if(other('completedPreview'))detailChats.resetPreview();
+ if((other('botDetails')||other('completedPreview'))&&booted&&ui.selected)render();
  if(other('motion')){motion();render()}
  if(other('clock')){window.BotState.setClock(next.clock);root.classList.toggle('h12',next.clock==='12h');if(booted&&data){lastSigs=null;render();drawUsage();freshness()}} // lastSigs: a row whose time is written otherwise is no news
  if(data&&(next.listLook!=='detailed'||orca.web||next.prompts!=='on'))delete data.lastSaid;
  if(booted&&data&&(other('listLook')||other('prompts')))botList.changed();
  if(booted&&other('botView'))ui.findList=false;
  if(booted&&data&&(other('botView')||other('listFolded')))drawMap();
- if(other('usageView')&&booted)drawUsage();
+ if((other('usageView')||other('paceGuide'))&&booted)drawUsage();
  if(booted&&data&&['timeline','putOff','answerTimes'].some(other))render();
  if(MAP_KEYS.some(other))useMapPrefs(mapChoices());
  if(other('usage')&&booted){if(was.usage===null&&next.usage==='full'&&!usageData?.missing)drawUsage();else usageChanged()}
@@ -167,7 +168,7 @@ const customView=(()=>{
  $('#set-presets').onclick=e=>{
   const which=e.target.closest('[data-preset]')?.dataset.preset;if(!which)return;
   if(which==='standard'){choosePref({reset:true});return}
-  const standard={listLook:'compact',motion:'on',density:'normal',botDetails:'chats',workerCards:'default',hideUsage:'off',hideWork:'off',listFilters:'on',lineMotion:'on',cardTime:'on',cardWorkers:'on'};
+  const standard={listLook:'compact',motion:'on',density:'normal',botDetails:'chats',completedPreview:'10',workerCards:'default',hideUsage:'off',hideWork:'off',listFilters:'on',lineMotion:'on',cardTime:'on',cardWorkers:'on'};
   choosePref({...standard,...({simple:{motion:'calm',workerCards:'off',listFilters:'off',lineMotion:'off',cardTime:'off'},everything:{listLook:'detailed',workerCards:'on',density:'roomy'}}[which]||{})});
  };
  $('#guide-copy').hidden=!!orca.web;
@@ -200,7 +201,9 @@ const SET_ROWS=()=>[
  {key:'clock',name:I18.t('ui.clock'),words:{'24h':I18.t('ui.24Hour'),'12h':I18.t('ui.12Hour')}},
  {key:'open',name:I18.t('ui.openOn'),title:I18.t('ui.whatIsShownFirstWhenBotControl'),words:{last:I18.t('ui.whereIWas'),bots:I18.t('ui.bots'),work:I18.t('ui.work')}},
  {key:'botDetails',name:I18.t('ui.botDetails'),title:I18.t('ui.groupWorkersByChatOrStartWith'),words:{chats:I18.t('work.list.headings.2'),tasks:I18.t('ui.tasks')}},
+ {key:'completedPreview',words:{'5':'5','10':'10','20':'20'}},
  {key:'usageView',name:I18.t('usage.viewLabel'),title:I18.t('ui.howAgentLimitsAreShownUnderUsage'),words:{table:I18.t('usage.viewTable'),timeline:I18.t('usage.viewTimeline')},when:()=>prefsNow.usage!=='off'},
+ {key:'paceGuide',words:{on:I18.t('ui.on'),off:I18.t('ui.off')},when:()=>prefsNow.usage!=='off'},
  ...['timeline','putOff','answerTimes'].map(key=>({key,orca:key==='putOff',words:{on:I18.t('ui.on'),off:I18.t('ui.off')}})),
  ...PREF_LIST.filter(p=>p.show==='menu'&&['density','fontSize','listSort','hideIdle'].includes(p.key)).map(p=>({key:p.key,words:Object.fromEntries(p.values.map(v=>[v,I18.t('choice.'+v)]))})),
  {key:'marks',part:'set-marks',orca:true}, // drawn by panel-setup.js
@@ -211,7 +214,9 @@ const SET_ROWS=()=>[
  {key:'traces',head:I18.t('work.list.map'),name:I18.t('ui.linesStay'),title:I18.t('ui.howLongTheLineOfASingle'),words:{'3h':I18.t('ui.about3Hours'),'10h':I18.t('ui.about10Hours'),day:I18.t('ui.aDay')}},
  {key:'places',head:I18.t('work.list.map'),name:I18.t('ui.places'),title:I18.t('ui.whereTheBotsStandOnTheTabs'),words:{file:I18.t('ui.fixedFromYourFile'),auto:I18.t('ui.automatic')},when:()=>!!fileSeats},
  ...PREF_LIST.filter(p=>p.local&&p.show==='menu'&&p.key!=='displayName').map(p=>({key:p.key,orca:true,head:I18.t('ui.outsideThePanel'),words:{on:I18.t('ui.on'),off:I18.t('ui.off')}})),
- {key:'usage',head:I18.t('ui.whatIsRead'),name:I18.t('usage.title'),help:()=>!prefsNow.usage?UNSURE():prefsView.remaining?I18.t('ui.tokensComeFromAllAiSessionsHere'):I18.t('ui.tokensAreCountedFromAllAiSessions'),words:{full:I18.t('ui.limitsAndTokens'),limits:I18.t('ui.limitsOnly'),off:I18.t('ui.off')},orca:true},
+ {key:'usage',head:I18.t('ui.whatIsRead'),name:I18.t('usage.title'),help:()=>!prefsNow.usage?UNSURE():
+  I18.t(prefsView.remaining?'ui.tokensComeFromAllAiSessionsHere':'ui.tokensAreCountedFromAllAiSessions')+
+  (orca.web?'':' '+I18.t('ui.codexCreditsHelp')),words:{full:I18.t('ui.limitsAndTokens'),limits:I18.t('ui.limitsOnly'),off:I18.t('ui.off')},orca:true},
  {key:'prompts',name:I18.t('ui.yourPrompts'),help:()=>!prefsNow.prompts?UNSURE():prefsNow.usage==='full'?T.list.promptsUsage:T.list.prompts,words:{on:I18.t('ui.show'),off:I18.t('ui.off')},orca:true},
  // file: kept in the layout file under this name, not with the choices above; Reset leaves it.
  {key:'askGemini',file:true,name:I18.t('ui.geminiLimits'),title:I18.t('ui.askedOfTheAntigravityCliAgy'),help:()=>fileNow('askGemini')==='limits and plan'?I18.t('ui.leavesAnEmptyConversationInAntigravityAgy'):'',words:{limits:I18.t('ui.limits'),'limits and plan':I18.t('ui.limitsAndPlan'),no:I18.t('ui.off')},when:()=>prefsNow.usage!=='off'},

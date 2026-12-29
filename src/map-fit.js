@@ -260,7 +260,22 @@ function create(V) {
           const dx = s[0] - (G ? G.s[0] : 0), dy = s[1] - (G ? G.s[1] : 0), q = G ? inside(dx, dy, w, h, r) : [dx, dy], b = [q[0] + (G ? G.s[0] : 0), q[1] + (G ? G.s[1] : 0), w, h]
           const ok = (n.form || 0) === 0 && (!G || hyp(w, h) < r) && hyp(q[0] - dx, q[1] - dy) < 12 * V.K && !T.some(o => hit(b, o, l.card || quick ? 1 : ROOM)); if (ok) T.push(b)
           l.card = ok; const c = ok ? 1 : 0; l.c = !dt || V.still() || l.c == null ? c : clamp(l.c + Math.sign(c - l.c) * dt / MORPH, 0, 1); if (l.c !== c) busy = true
-          if (l.c < 1 && G && !V.scene && front() && G.m.some(o => o.guest)) { const p = beside(s, T.slice(0, G.m.length), 6 * V.K); s[0] = mix(p[0], s[0], l.c); s[1] = mix(p[1], s[1], l.c) }
+          if (l.c < 1 && G && !V.scene && G.m.some(o => o.guest)) {
+            const p = front() ? beside(s, T.slice(0, G.m.length), 6 * V.K) : s
+            // Fit can switch nearest edges in one frame. Ease the dot in its
+            // own card's coordinates so zoom and the card's travel still apply.
+            const x = (mix(p[0], s[0], l.c) - n.s[0]) / n.k, y = (mix(p[1], s[1], l.c) - n.s[1]) / n.k
+            const d = l.edgeX == null ? 0 : hyp(l.edgeX - x, l.edgeY - y)
+            if (front() && dt && !V.still() && d > .1) {
+              const step = Math.min(1 - Math.exp(-SPRING * dt), 1200 * dt / d) // up to 20 card pixels per 60 Hz frame
+              l.edgeX = mix(l.edgeX, x, step); l.edgeY = mix(l.edgeY, y, step)
+              s[0] = n.s[0] + l.edgeX * n.k; s[1] = n.s[1] + l.edgeY * n.k
+              busy = true
+            } else {
+              l.edgeX = x; l.edgeY = y
+              s[0] = mix(p[0], s[0], l.c); s[1] = mix(p[1], s[1], l.c)
+            }
+          } else l.edgeX = l.edgeY = undefined
           if (!l.c) w = h = 5 * V.K; else { w *= mix(.35, 1, l.c); h *= mix(.35, 1, l.c) }
         } else if (!work || V.open(n) < .5) w = h = 3 * V.K
         if (G) { const q = inside(s[0] - G.s[0], s[1] - G.s[1], w, h, r); s[0] = G.s[0] + q[0]; s[1] = G.s[1] + q[1] }

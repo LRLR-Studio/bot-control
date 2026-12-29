@@ -1,7 +1,34 @@
 // Bot details. Chat tokens live only as long as this worker, so do not save
 // per-chat disclosure state or use a title as an address.
 const detailChats=(()=>{
- const folded=new Map();
+ const folded=new Map(),expanded=new Set();
+ // Completed is already newest first. Choose once per bot, before splitting
+ // into chats or mixing with other activity. Never trim the shared state.
+ function preview(id,completed){
+  const limit=Number(prefsNow.completedPreview)||10,open=expanded.has(id);
+  const left=completed.length-limit;
+  const hidden=new Set(open?[]:completed.slice(limit).map(w=>w.key));
+  if(left<=0)return {hidden,button:''};
+  const label=open?I18.t('work.contextLess'):I18.t('work.showMore',{n:left});
+  const button='<button type="button" class="more inline completed-more" data-nav data-act="completed-more" aria-expanded="'+open+'">'+safe(I18.t('pref.completedPreview')+' · '+label)+'</button>';
+  return {hidden,button};
+ }
+ function togglePreview(el){
+  const id=ui.selected,sec=el.closest('.s-chats')?'.s-chats':'.s-activity';
+  // In a tree the first newly visible worker can be several groups above
+  // the old button. Give it the focus so Tab continues through the new rows.
+  const rows=()=>[...dBody.querySelectorAll(sec+' [data-act="worker"]')];
+  const before=new Set(rows().map(identity));
+  if(expanded.has(id))expanded.delete(id);else expanded.add(id);
+  const top=dBody.scrollTop;
+  drawDetail();
+  dBody.scrollTop=top;
+  const button=dBody.querySelector(sec+' .completed-more');
+  const first=expanded.has(id)&&rows().find(row=>!row.disabled&&!row.closest('[hidden]')&&!before.has(identity(row)));
+  const target=first||button;
+  target?.focus({preventScroll:true});
+  target?.scrollIntoView({block:'nearest'});
+ }
  let bot='',order=[];
  const quietWords=w=>I18.t('ui.quietNM',{n:w.quietMinutes||30});
  function workerRow(id,w){
@@ -42,11 +69,12 @@ const detailChats=(()=>{
   }
   return {listed,labels};
  }
- function section(id,b,{listed,labels}){
+ function section(id,b,{listed,labels},completed){
   const chats=chatsOf(id),summary=data.chatSummary?.[id];
   const rows=new Map(listed.filter(c=>c.token).map(c=>[c.token,[]])),other=[];
   const tasks=new Map(st.tasks.filter(t=>t.bot===id).map(t=>[t.item,t]));
   for(const w of workersOf(id)){
+   if(w.status==='Completed'&&completed.hidden.has(w.key))continue;
    // linkWorkers has gathered all the items. A missing, closed or conflicting
    // route cannot identify a parent, even with a single Home chat.
    const routes=new Set(w.items.map(it=>{
@@ -64,7 +92,7 @@ const detailChats=(()=>{
    inner+=group(id,c,rows.get(c.token)||[],'chat:'+id+':'+(c.token||'saved-'+index),caption);
   }
   if(other.length)inner+=group(id,null,other,'other:'+id,'');
-  inner+='</ul>';
+  inner+='</ul>'+completed.button;
   if(chats.some(c=>c.agent||c.inferred))inner+='<p class="empty-l">'+I18.t('ui.activeChatUnavailableOpenItInOrca')+'</p>';
   if(!listed.length)inner+='<p class="empty-l">'+(b.remote?I18.t('ui.chatListUnavailable'):data.unread?.[id]?.includes('chats')?T.notReadLine:I18.t('ui.noOpenChats'))+'</p>';
   if(total>listed.length)inner+='<p class="empty-l">'+I18.t('ui.showingNOfMOpenChatsSee',{n:listed.length,m:total})+'</p>';
@@ -127,10 +155,20 @@ const detailChats=(()=>{
   const anchor=point&&identity(point)===aim.key?point:key?a:null;
   const place=identity(anchor),y=anchor?.getBoundingClientRect().top;
   if(!key&&!place)return null;
+  const section=a.closest('.s-chats,.s-activity')?.dataset.sec;
   return ()=>{
    const buttons=[...detail.querySelectorAll('button')];
    const find=k=>buttons.find(el=>identity(el)===k&&!el.closest('[inert]'));
-   if(key&&!a.isConnected)find(key)?.focus({preventScroll:true});
+   if(key&&!a.isConnected){
+    const same=find(key);
+    if(same)same.focus({preventScroll:true});
+    else if(section&&a.matches('[data-act=worker],.completed-more,.branch-toggle')){
+     // A completion can push the focused result out of the preview, or
+     // the last hidden result can age out of the 24-hour window.
+     const sec=dBody.querySelector('[data-sec="'+CSS.escape(section)+'"]');
+     (sec?.querySelector('.completed-more:not([inert] *)')||sec?.querySelector('.fold'))?.focus();
+    }
+   }
    const here=place&&find(place);
    if(here&&dBody.contains(here)&&here.offsetWidth)align(here,y);
   };
@@ -156,5 +194,5 @@ const detailChats=(()=>{
   el.style.height=height+'px';el.setAttribute('aria-hidden','true');
   return el;
  }
- return {quietWords,labels,section,toggle,remember,current};
+ return {preview,togglePreview,resetPreview:()=>expanded.clear(),quietWords,labels,section,toggle,remember,current};
 })();

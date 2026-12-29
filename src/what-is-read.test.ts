@@ -21,7 +21,7 @@ put('bin/orca', `#!/bin/sh
 echo "orca $*" >> '${CALLS}'
 case "$*" in
   'bot list'*) echo '{"ok":true,"result":{"bots":[{"id":"${BOT}","name":"helper"}]}}';;
-  'account list'*) echo '${JSON.stringify({ ok: true, result: { claude: { accounts: [], activeAccountId: null, systemDefault: { hasAuth: true } }, codex: { accounts: [], activeAccountId: null, systemDefault: { hasAuth: true } }, antigravity: { accounts: [], activeAccountId: 'agy-1' }, rateLimits: { claude: limits, codex: { ...limits, planType: 'pro' } } } })}';;
+  'account list'*) echo '${JSON.stringify({ ok: true, result: { claude: { accounts: [], activeAccountId: null, systemDefault: { hasAuth: true } }, codex: { accounts: [], activeAccountId: null, systemDefault: { hasAuth: true } }, antigravity: { accounts: [{ id: 'agy-1' }], activeAccountId: 'agy-1' }, rateLimits: { claude: limits, codex: { ...limits, planType: 'pro' } } } })}';;
   'bot item list'*) echo '{"ok":true,"result":{"items":[],"page":{"nextCursor":null}}}';;
   'bot chats'*) printf '%s' '{"ok":true,"result":{"chats":[{"id":"home-1","home":true,"closed":false,"title":"Home","lastActivityAt":${now},"lastSaid":"First line ${'z'.repeat(160)}\\nPrivate second line"}]}}';;
   'worktree ps'*) echo '{"ok":true,"result":{"worktrees":[]}}';;

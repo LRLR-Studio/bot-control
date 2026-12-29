@@ -113,7 +113,12 @@ export function createLayoutWriter({ dir, storage = null, file, about, deps = {}
     look() {
       try {
         const is = now(), s = steps.at(-1); if (s && s.after !== is.rev) steps.length = 0
-        let state = is.text === null ? 'none' : 'ready'; if (is.stat) try { accessSync(join(dir, LAYOUT_NAME), constants.W_OK) } catch { state = 'locked' }
+        let state = is.text === null ? 'none' : 'ready'
+        // Replacing the file also requires a writable directory for the temporary file.
+        try {
+          if (is.stat) accessSync(join(dir, LAYOUT_NAME), constants.W_OK)
+          accessSync(dir, constants.W_OK)
+        } catch (err) { if (is.stat || err.code !== 'ENOENT') state = 'locked' }
         return { state, raw: is.raw || {}, rev: is.rev, undo: steps.at(-1)?.said || '', undoOp: steps.at(-1)?.op || '' }
       } catch (e) { return { state: e instanceof No ? e.why : 'closed', raw: {}, rev: '', undo: '' } }
     }

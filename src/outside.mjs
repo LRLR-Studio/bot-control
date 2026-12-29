@@ -64,10 +64,14 @@ export function createOutside({orca,openPanel,known,latest=()=>null,panelMs=7500
   if(closed||!state)return
   const p=options,bots=meta([...new Set([...state.active,...state.waiting,...state.events.map(x=>x.bot)])])
   const matches=bot=>!p.statusProject||bots[bot]?.project===p.statusProject
-  const values=needsLimits(p)?
-    limits().filter(x=>Number.isFinite(x.left)&&!x.stale):[]
+  const now=clock()
+  const rawValues=needsLimits(p)?
+    limits().filter(x=>typeof x?.left==='number'&&Number.isFinite(x.left)&&!x.stale&&!(typeof x.resetsAt==='number'&&Number.isFinite(x.resetsAt)&&x.resetsAt<=now)):[]
+  const isExtra=x=>x.pool==='extra'||/^(?:3p[-_]|fableWeekly$|extra[-_]|additional[-_])/i.test(String(x.window||''))
+  // Status bar and primary low-limit alerts track primary-pool limits only (never fall back to extra 3p/Fable pools).
+  const values=rawValues.filter(x=>!isExtra(x))
   // Decisions put off by the owner (put-off.mjs): out of the count and the alerts until they are back.
-  const now=clock(),off=new Set();let back=Infinity
+  const off=new Set();let back=Infinity
   if(putOff&&p.putOff==='on')for(const e of state.events){
    const until=e.kind==='decision'&&e.uid?putOff.until(e):0
    if(until>now){off.add(e);back=Math.min(back,until)}
@@ -82,10 +86,11 @@ export function createOutside({orca,openPanel,known,latest=()=>null,panelMs=7500
    const unknown=state.incomplete||p.statusProject&&local.some(bot=>!bots[bot]?.project)
    const working=unknown?null:local.filter(matches).length,waiting=state.waiting.filter(matches).length
    const shownWorking=!showWorking()||working===null?'–':language.number(working)
-   const low=values.length?Math.floor(Math.min(...values.map(x=>x.left))):null
-   const fields={decisions:'◆ '+language.number(decisions),working:'● '+shownWorking,stuck:'◔ '+language.number(waiting),limit:low===null?'–%':language.number(low/100,{style:'percent'})}
+   const minRaw=values.length?Math.min(...values.map(x=>x.left)):null
+   const limitTxt=minRaw===null?'–%':minRaw>0&&minRaw<1?'<'+language.number(0.01,{style:'percent'}):language.number(Math.floor(minRaw)/100,{style:'percent'})
+   const fields={decisions:'◆ '+language.number(decisions),working:'● '+shownWorking,stuck:'◔ '+language.number(waiting),limit:limitTxt}
    const show=[...new Set(p.statusFields)]
-   const zero=show.every(k=>({decisions,working,stuck:waiting,limit:low})[k]===0)
+   const zero=show.every(k=>({decisions,working,stuck:waiting,limit:minRaw})[k]===0)
    status({visible:!!show.length&&(p.statusZero!=='on'||!zero),text:show.map(k=>fields[k]).join(' · ').slice(0,64),
      tone:decisions?'warning':'neutral',tooltip:language.t('notice.activity',{decisions:language.number(decisions),working:shownWorking,waiting:language.number(waiting)})})
   }

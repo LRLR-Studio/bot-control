@@ -690,8 +690,146 @@ test('Usage UI: Table & Timeline views across 0/1/3/5/7/10/14 providers, widths 
       window.orca.plugin.request = origReq2;
       delete window.orca.web;
 
-      return { sumUnknown, zeroBalW, sumEx, rowEx, tlActive, moneyLaneWithLimits, tlDrawerHead, b3Role, inlineWide, detHBefore, detHAfter, loadingSeen, focusAfterMore, focusAfterClose, stayedOnPreventedEsc, staleErrTable, staleErrRow, staleErrTl, staleErrTlClass, staleOnlyTable, staleZeroTable, prioTable, prioTlFirst, prioTlFirstText, retryOutTable, retryOutTlFirst, allSafeTable, webOffImmediate, webOffDetNull, webAfterOnOffOnDetNull, webAfterOnOffOnHas99, clearedOnLimits };
+      // Defect 1: Gemini primary pool (5h & weekly) is main bar and Most room now; 3p stays in Other limits & drawer extra section.
+      prefsNow.usageView = 'table';
+      const uGem = structuredClone(uUnknown);
+      uGem.providers = [
+        {
+          id: 'claude', name: 'Claude', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [{ provider: 'claude', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 40, left: 60, resetsAt: window.T + 4 * 86400000, at: window.T - 60000, stale: false, pace: { runsOut: false, hoursLeft: null, beforeResetHours: 0 } }]
+        },
+        {
+          id: 'antigravity', name: 'Antigravity', plan: 'Ultra', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [
+            { provider: 'antigravity', window: 'gemini-5h', pool: 'primary', label: '5-hour · Gemini models', minutes: 300, used: 10, left: 90, resetsAt: window.T + 4 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: 'gemini-weekly', pool: 'primary', label: 'Weekly · Gemini models', minutes: 10080, used: 20, left: 80, resetsAt: window.T + 5 * 86400000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: '3p-5h', pool: 'extra', label: '5-hour · Claude & GPT models', minutes: 300, used: 100, left: 0, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: { exhausted: true, runsOut: true, hoursLeft: 0, beforeResetHours: 2 } },
+            { provider: 'antigravity', window: '3p-weekly', pool: 'extra', label: 'Weekly · Claude & GPT models', minutes: 10080, used: 95, left: 5, resetsAt: window.T + 3 * 86400000, at: window.T - 60000, stale: false, pace: null }
+          ]
+        }
+      ];
+      window.__U = uGem;
+      await loadUsage(true);
+      const agyMainBar = document.querySelector('[data-uagent="antigravity"] .u-k-l')?.textContent || '';
+      const agyOtherCol = document.querySelector('[data-uagent="antigravity"] .u-k-o')?.textContent || '';
+      const mostRoomCard = document.querySelectorAll('.u-say-card')[1]?.textContent || '';
+      document.querySelector('[data-uexpand="antigravity"]')?.click();
+      await new Promise(r => setTimeout(r, 30));
+      const agyDrawerPools = [...document.querySelectorAll('[data-uexp-body="antigravity"] .u-dt-lim')].map(el => el.dataset.upool);
+      const agyDrawerSub = document.querySelector('[data-uexp-body="antigravity"] .u-dt-sub')?.textContent || '';
+      uExpandedAgents.delete('antigravity');
+
+      // Defect 2: Recent-pace fast drain aligns across Summary, Table, Timeline & Drawer; tiny non-zero 0.4% never rounds to 0%.
+      const uFast = structuredClone(uUnknown);
+      uFast.providers = [
+        {
+          id: 'claude', name: 'Claude', plan: 'Max 20x', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 1, workers: 0 }, money: null,
+          limits: [{ provider: 'claude', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 40, left: 60, resetsAt: window.T + 30 * 3600000, at: window.T - 60000, stale: false, pace: { exhausted: false, runsOut: true, hoursLeft: 4, beforeResetHours: 26, hoursToReset: 30, ratePerHour: 15, basis: 'recent' } }]
+        },
+        {
+          id: 'codex', name: 'Codex', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [{ provider: 'codex', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 99.6, left: 0.4, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: null }]
+        }
+      ];
+      window.__U = uFast;
+      uExpandedAgents.delete('claude');
+      await loadUsage(true);
+      const fastSummary = document.querySelector('.u-say-card')?.textContent || '';
+      const fastTableRow = document.querySelector('[data-uagent="claude"] .u-k-p')?.textContent || '';
+      const tinyNonZeroRow = document.querySelector('[data-uagent="codex"] .u-k-l')?.textContent || '';
+      document.querySelector('[data-uexpand="claude"]')?.click();
+      await new Promise(r => setTimeout(r, 30));
+      const fastDrawerPace = document.querySelector('[data-uexp-body="claude"] .u-dt-pace')?.textContent || '';
+      prefsNow.usageView = 'timeline'; drawUsage();
+      const fastTlLane = document.querySelector('[data-ulane="claude:weekly"] .u-ln-end')?.textContent || '';
+      const tinyTlLane = document.querySelector('[data-ulane="codex:session"] .u-ln-end')?.textContent || '';
+      uExpandedAgents.delete('claude');
+      prefsNow.usageView = 'table';
+
+      // Patch 3: Opt-in Even pace guide (usage.paceGuide, default off) renders in agent details only,
+      // separate from burn-rate prediction, with exact un-clamped delta & allowed rate, hiding untrustworthy limits.
+      const uGuide = structuredClone(uUnknown);
+      uGuide.providers = [
+        {
+          id: 'claude', name: 'Claude', plan: 'Max 20x', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [
+            { provider: 'claude', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 70, left: 30, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'claude', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 40, left: 60, resetsAt: window.T + 8 * 86400000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'claude', window: 'monthly', pool: 'primary', label: 'Monthly', minutes: null, used: 50, left: 50, resetsAt: window.T + 10 * 86400000, at: window.T - 60000, stale: false, pace: null }
+          ]
+        }
+      ];
+      window.__U = uGuide;
+      prefsNow.paceGuide = 'off';
+      uExpandedAgents.add('claude');
+      await loadUsage(true);
+      const guideWhenOff = document.querySelectorAll('[data-uguide]').length;
+      prefsNow.paceGuide = 'on';
+      drawUsage();
+      const guideLines = [...document.querySelectorAll('[data-uexp-body="claude"] [data-uguide]')].map(e => e.textContent);
+      const guideOutsideDrawer = document.querySelectorAll('#usage [data-uguide]').length - guideLines.length;
+      prefsNow.paceGuide = 'off';
+      uExpandedAgents.delete('claude');
+
+      // Follow-up fixes: rapid surge warning (basis=surge), extra-only primary unavailable (preserving 3p),
+      // and extra 3p 0% not hijacking primary Summary/Timeline over primary Claude recent burst.
+      const uFollow = structuredClone(uUnknown);
+      uFollow.providers = [
+        {
+          id: 'claude', name: 'Claude', plan: 'Max 20x', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [{ provider: 'claude', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 50, left: 50, resetsAt: window.T + 110 * 60000, at: window.T, stale: false, pace: { exhausted: false, runsOut: true, hoursLeft: null, beforeResetHours: 0, hoursToReset: 110 / 60, ratePerHour: 228, basis: 'surge' } }]
+        },
+        {
+          id: 'antigravity', name: 'Antigravity', plan: 'Ultra', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [{ provider: 'antigravity', window: '3p-weekly', pool: 'extra', label: 'Weekly · Claude & GPT models', minutes: 10080, used: 7, left: 93, resetsAt: window.T + 2 * 86400000, at: window.T, stale: false, pace: null }]
+        }
+      ];
+      window.__U = uFollow;
+      prefsNow.usageView = 'table';
+      await loadUsage(true);
+      const surgeSummary = document.querySelector('.u-say-card')?.textContent || '';
+      const surgeMostRoom = document.querySelectorAll('.u-say-card')[1]?.textContent || '';
+      const surgeTableCell = document.querySelector('[data-uagent="claude"] .u-k-p')?.textContent || '';
+      const extraOnlyMain = document.querySelector('[data-uagent="antigravity"] .u-k-l')?.textContent || '';
+      const extraOnlyOther = document.querySelector('[data-uagent="antigravity"] .u-k-o')?.textContent || '';
+      prefsNow.usageView = 'timeline'; drawUsage();
+      const surgeTlEnd = document.querySelector('[data-ulane="claude:session"] .u-ln-end')?.textContent || '';
+      const surgeTlHasBar = !!document.querySelector('[data-ulane="claude:session"] .u-lane i');
+      const followTlOrder = [...document.querySelectorAll('[data-ulane]')].map(e => e.getAttribute('data-ulane'));
+      prefsNow.usageView = 'table';
+
+      return { sumUnknown, zeroBalW, sumEx, rowEx, tlActive, moneyLaneWithLimits, tlDrawerHead, b3Role, inlineWide, detHBefore, detHAfter, loadingSeen, focusAfterMore, focusAfterClose, stayedOnPreventedEsc, staleErrTable, staleErrRow, staleErrTl, staleErrTlClass, staleOnlyTable, staleZeroTable, prioTable, prioTlFirst, prioTlFirstText, retryOutTable, retryOutTlFirst, allSafeTable, webOffImmediate, webOffDetNull, webAfterOnOffOnDetNull, webAfterOnOffOnHas99, clearedOnLimits, agyMainBar, agyOtherCol, mostRoomCard, agyDrawerPools, agyDrawerSub, fastSummary, fastTableRow, tinyNonZeroRow, fastDrawerPace, fastTlLane, tinyTlLane, guideWhenOff, guideLines, guideOutsideDrawer, surgeSummary, surgeMostRoom, surgeTableCell, extraOnlyMain, extraOnlyOther, surgeTlEnd, surgeTlHasBar, followTlOrder };
     })()`)
+    assert.match(reg.agyMainBar, /Weekly · Gemini models.*80% left/, 'Antigravity main bar uses Gemini primary pool (tightest between 5h 90% and weekly 80%), not 3p 0%/5%')
+    assert.ok(!/Claude & GPT/.test(reg.agyMainBar), '3p must not hijack Antigravity main bar')
+    assert.match(reg.agyOtherCol, /5-hour · Gemini.*90%/, 'other Gemini primary window remains visible in Other limits')
+    assert.match(reg.mostRoomCard, /Antigravity.*80% left/, 'Most room now ranks Antigravity by Gemini primary pool (80%), not 3p (0%)')
+    assert.deepEqual(reg.agyDrawerPools, ['primary', 'primary', 'extra', 'extra'])
+    assert.equal(reg.agyDrawerSub, 'Other model limits')
+    assert.match(reg.fastSummary, /At recent pace gone in about 4 h/)
+    assert.match(reg.fastTableRow, /Out in about 4 h.*recent pace/)
+    assert.match(reg.fastDrawerPace, /Out in about 4 h.*recent pace/)
+    assert.match(reg.fastTlLane, /out in ~4 h · 60%/)
+    assert.match(reg.tinyNonZeroRow, /0\.4% left/, '0.4% remaining must not round down to 0% left')
+    assert.ok(!/out now/.test(reg.tinyTlLane), '0.4% remaining must not show out now in Timeline')
+    assert.equal(reg.guideWhenOff, 0, 'paceGuide off shows no guide line')
+    assert.equal(reg.guideOutsideDrawer, 0, 'paceGuide only renders inside expanded agent drawer')
+    assert.deepEqual(reg.guideLines, ['Even pace: −10%p · up to 15%p/h until reset'], 'only valid fresh 5h limit renders guide; H>W weekly and unknown-length monthly stay hidden')
+    assert.match(reg.surgeSummary, /Rising fast.*Claude/)
+    assert.match(reg.surgeMostRoom, /Claude.*50% left/, 'extra-only 3p Antigravity (93%) must NOT be recommended as Most room now')
+    assert.match(reg.surgeTableCell, /Rising fast.*may run out before reset/)
+    assert.match(reg.extraOnlyMain, /Primary limit unavailable/, 'extra-only provider shows primary unavailable in main bar')
+    assert.match(reg.extraOnlyOther, /Claude & GPT.*93%/, 'extra-only provider preserves 3p in Other limits')
+    assert.match(reg.surgeTlEnd, /rising fast · 50%/)
+    assert.equal(reg.surgeTlHasBar, false, 'surge lane draws no fake duration bar')
+    assert.equal(reg.followTlOrder[0], 'claude:session', 'primary surging Claude ranks ahead of extra 3p lane')
     assert.match(reg.sumUnknown, /Pace not yet known/)
     assert.ok(!/Nothing runs out/.test(reg.sumUnknown))
     assert.equal(reg.zeroBalW, '0%', '$0.00 balance bar is 0% wide')

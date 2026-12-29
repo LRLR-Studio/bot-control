@@ -14,6 +14,12 @@ async function pictureKind(file){
 }
 async function readPicture(file){
  const type=file&&await pictureKind(file);if(!type)return null;
+ // Some decoders accept a partial PNG. Require the complete IEND chunk
+ // before offering the preview for saving, without reading the whole file.
+ if(type==='image/png'){
+  const end=new Uint8Array(await file.slice(-12).arrayBuffer());
+  if(end.length!==12||[0,0,0,0,73,69,78,68,174,66,96,130].some((v,i)=>end[i]!==v))return null;
+ }
  const url=URL.createObjectURL(new Blob([file],{type})),img=new Image();
  try{img.src=url;await img.decode();return {img,w:img.naturalWidth||PIC_SIDE,h:img.naturalHeight||PIC_SIDE}}catch{return null}finally{URL.revokeObjectURL(url)}
 }

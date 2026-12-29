@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAccounts } from './usage-accounts.mjs'
-import { buildProviderViews, KNOWN_PROVIDERS, parseAllProviders, providerDisplayName, sanitizeText } from './usage-agents.mjs'
-import { createUsage, DAY, HOUR } from './usage.mjs'
+import { buildProviderViews, extractReadingLimits, KNOWN_PROVIDERS, limitPool, parseAllProviders, providerDisplayName, sanitizeText } from './usage-agents.mjs'
+import { buildRemainingUsage, createUsage, DAY, HOUR } from './usage.mjs'
+import { createWebView } from './web.mjs'
 
 const NOW = Date.parse('2026-12-27T12:00:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -488,4 +489,796 @@ test('error-retained Claude/Codex limits stay unreadable with stale=true and nul
   assert.equal(cl.reason, '')
   assert.equal(cl.limits[0].stale, false)
   assert.equal(cl.limits[0].pace?.runsOut, true)
+})
+
+test('Gemini primary pool (both 5-hour and weekly) stays separate from extra 3p/model pools across parsing, sorting and account switching', async () => {
+  assert.equal(limitPool('antigravity', 'gemini-5h'), 'primary')
+  assert.equal(limitPool('antigravity', 'gemini-weekly'), 'primary')
+  assert.equal(limitPool('antigravity', '3p-5h'), 'extra')
+  assert.equal(limitPool('antigravity', '3p-weekly'), 'extra')
+  assert.equal(limitPool('antigravity', 'custom-bucket', 'Claude & GPT 5-hour'), 'extra')
+  assert.equal(limitPool('claude', 'session'), 'primary')
+  assert.equal(limitPool('claude', 'weekly'), 'primary')
+  assert.equal(limitPool('claude', 'fableWeekly'), 'extra')
+
+  // Non-canonical Antigravity bucket names normalize cleanly and sort primary before extra.
+  const parsed = parseAllProviders({
+    claude: { accounts: [], activeAccountId: null },
+    codex: { accounts: [], activeAccountId: null },
+    antigravity: { accounts: [{ id: 'agy-1' }], activeAccountId: 'agy-1' },
+    rateLimits: {
+      antigravity: {
+        provider: 'antigravity', status: 'ok', planType: 'ultra', updatedAt: NOW - 60000,
+        buckets: [
+          { id: 'third_party_weekly', name: 'Claude and GPT models · Weekly', usedPercent: 95, windowMinutes: 10080, resetsAt: NOW + 3 * DAY },
+          { id: 'third_party_5h', name: 'Claude and GPT models · Five Hour', usedPercent: 100, windowMinutes: 300, resetsAt: NOW + 2 * HOUR },
+          { id: 'gem_weekly', name: 'Gemini Models · Weekly', usedPercent: 10, windowMinutes: 10080, resetsAt: NOW + 6 * DAY },
+          { id: 'gem_5h', name: 'Gemini Models · Five Hour', usedPercent: 0, windowMinutes: 300, resetsAt: NOW + 5 * HOUR }
+        ]
+      }
+    }
+  })
+  const pv = buildProviderViews({
+    parsed,
+    agyLimits: [
+      // Older/stale series fallback must NOT overwrite fresher Orca readings!
+      { provider: 'antigravity', window: 'gemini-5h', used: 80, left: 20, resetsAt: NOW + 4 * HOUR, at: NOW - 2 * HOUR, stale: false, source: 'orca' }
+    ],
+    now: NOW
+  })
+  const agy = pv.providers.find((p: any) => p.id === 'antigravity')
+  assert.deepEqual(agy.limits.map((l: any) => [l.window, l.pool, l.left]), [
+    ['gemini-5h', 'primary', 100],
+    ['gemini-weekly', 'primary', 90],
+    ['3p-5h', 'extra', 0],
+    ['3p-weekly', 'extra', 5]
+  ])
+
+  // Signed-out Antigravity must never resurrect cached agyLimits.
+  const signedOut = parseAllProviders({
+    claude: { accounts: [], activeAccountId: null },
+    codex: { accounts: [], activeAccountId: null },
+    antigravity: { accounts: [], activeAccountId: null },
+    rateLimits: {
+      antigravity: { provider: 'antigravity', status: 'unavailable', updatedAt: NOW, buckets: [], usageMetadata: { failureKind: 'signed_out' } }
+    }
+  })
+  const pvOut = buildProviderViews({
+    parsed: signedOut,
+    agyLimits: [{ provider: 'antigravity', window: 'gemini-5h', used: 20, left: 80, resetsAt: NOW + 2 * HOUR, at: NOW - 60000, stale: false, source: 'agy' }],
+    now: NOW,
+    accountsOk: true
+  })
+  assert.equal(pvOut.providers.find((p: any) => p.id === 'antigravity'), undefined)
+
+  // Account switch invalidates agyCache immediately and discards late in-flight results from the previous account.
+  let agyKey = 'key-acct-1', agyCalls = 0
+  let releaseFirst: (() => void) | null = null
+  const usage = createUsage({
+    roots: { orca: '/tmp/nonexistent-bc-1031', claude: [], codex: [], antigravity: [], bots: '' },
+    clock: () => NOW,
+    readLimits: () => ({}),
+    accounts: {
+      refresh: async () => true,
+      view: () => ({ limits: [] }),
+      agyLimits: () => [],
+      get agyKey() { return agyKey }
+    },
+    agyQuotas: async (t: number) => {
+      const n = ++agyCalls
+      if (n === 1) {
+        await new Promise<void>(r => { releaseFirst = r })
+        return [{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 70, left: 30, resetsAt: t + HOUR, at: t, source: 'agy' }]
+      }
+      return [{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 5, left: 95, resetsAt: t + 5 * HOUR, at: t, source: 'agy' }]
+    }
+  })
+  const p1 = usage.refreshAgyQuotas()
+  // Switch account while first agy query is still in flight
+  agyKey = 'key-acct-2'
+  const p2 = usage.refreshAgyQuotas()
+  releaseFirst!()
+  await Promise.all([p1, p2])
+  const lims = usage.limits(NOW).filter((l: any) => l.provider === 'antigravity')
+  assert.equal(agyCalls, 2)
+  assert.deepEqual(lims.map((l: any) => [l.window, l.pool, l.left]), [['gemini-5h', 'primary', 95]])
+  // Switching to signed-out clears cached list without calling agy again when read
+  agyKey = ''
+  assert.deepEqual(usage.limits(NOW).filter((l: any) => l.provider === 'antigravity'), [])
+})
+
+test('account mismatch, optional-info A->B, A-B-A generation guard, signed-out+agy, fresh-vs-file and web-unknown-id stay aligned across all outputs', async () => {
+  const MIN = 60000
+  const mkAcc = (id: string | null) => ({ accounts: id ? [{ id }] : [], activeAccountId: id })
+  const mkAgyReading = (accId: string | null, buckets: any[], extra: any = {}) => ({
+    provider: 'antigravity', status: 'ok', updatedAt: NOW,
+    usageMetadata: accId !== undefined ? { readingAccount: { accountId: accId } } : {},
+    buckets, ...extra
+  })
+  const bGem = (used: number) => ({ id: 'gemini-5h', name: 'Gemini', usedPercent: used, windowMinutes: 300, resetsAt: NOW + 110 * MIN })
+  const b3p = (used: number) => ({ id: '3p-weekly', name: 'Claude & GPT', usedPercent: used, windowMinutes: 10080, resetsAt: NOW + 2 * DAY })
+  const pts = (arr: [number, number][]) => arr.map(([ago, u]) => [(NOW - ago * MIN) / 1000, u, (NOW + 110 * MIN) / 1000])
+
+  // 1. fresh-vs-file & primary-missing-in-flat: fresh Orca 78% beats older series 0% in rows, flat AND remaining-usage.json!
+  const snap1 = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|a|gemini-5h': { windowMinutes: 300, points: pts([[5, 100]]) } } }),
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({ claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'), rateLimits: { antigravity: mkAgyReading('a', [bGem(22), b3p(100)]) } }) })
+  }).limitsOnly()
+  assert.equal(snap1.providers.find((p: any) => p.id === 'antigravity').limits[0].left, 78)
+  assert.equal(snap1.limits.find((l: any) => l.window === 'gemini-5h').left, 78, 'flat list must reflect fresh Orca 78%, not stale series 0%')
+  assert.equal(buildRemainingUsage(snap1, { now: NOW }).sources.antigravity_gemini.remaining_percent, 78)
+
+  // 2. after-switch / active-b-data-a-history-b: active B with readingAccount A rejects A's limits across rows, flat & file!
+  const snapMismatch = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|b|gemini-5h': { windowMinutes: 300, points: pts([[155, 10], [65, 11], [10, 20]]) } } }),
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({ claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('b'), rateLimits: { antigravity: mkAgyReading('a', [bGem(22), b3p(100)]) } }) })
+  }).limitsOnly()
+  const misRows = snapMismatch.providers.find((p: any) => p.id === 'antigravity').limits
+  assert.ok(!misRows.some((l: any) => l.left === 78 || l.window === '3p-weekly'), 'must reject account A limits when active is B')
+  assert.ok(misRows.every((l: any) => l.stale === true), 'B own series fallback during mismatch stays stale')
+
+  // 3. signed-out+agy & signed-out-with-buckets: explicit sign-out blocks agyQuotas and leaves empty rows, flat & file!
+  let agyCalled = 0
+  const snapOff = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: {} }),
+    agyQuotas: async (t: number) => { agyCalled++; return [{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 16, left: 84, resetsAt: t + HOUR, at: t, source: 'agy' }] },
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc(null),
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'unavailable', updatedAt: NOW, buckets: [bGem(22)], usageMetadata: { failureKind: 'signed_out' } } }
+    }) })
+  }).limitsOnly()
+  assert.equal(agyCalled, 0, 'must not call agyQuotas when Antigravity is signed out')
+  assert.equal(snapOff.providers.find((p: any) => p.id === 'antigravity'), undefined)
+  assert.deepEqual(snapOff.limits.filter((l: any) => l.provider === 'antigravity'), [])
+  assert.equal(buildRemainingUsage(snapOff, { now: NOW }).sources.antigravity_gemini.readable, false)
+
+  // 4. optional-info-A/B & only-foreign-history: top-level antigravity omitted -> still isolates A vs B via readingAccount!
+  let optState: any = { claude: mkAcc('c'), codex: mkAcc(null), rateLimits: { antigravity: mkAgyReading('a', [bGem(22)]) } }
+  const optAcc = createAccounts({ clock: () => NOW, readText: () => '', read: async () => optState })
+  let optCalls = 0
+  const optUsage = createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|a|gemini-5h': { windowMinutes: 300, points: pts([[155, 10], [65, 11], [10, 20]]) } } }),
+    agyQuotas: async (t: number) => [{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: ++optCalls === 1 ? 22 : 67, left: optCalls === 1 ? 78 : 33, resetsAt: t + 110 * MIN, at: t, source: 'agy' }],
+    accounts: optAcc
+  })
+  const uOptA = await optUsage.limitsOnly()
+  assert.equal(uOptA.providers.find((p: any) => p.id === 'antigravity').limits[0].left, 78)
+  optState = { claude: mkAcc('c'), codex: mkAcc(null), rateLimits: { antigravity: mkAgyReading('b', [bGem(67)]) } }
+  await optAcc.refresh(true)
+  const uOptB = await optUsage.limitsOnly()
+  assert.equal(optCalls, 2, 'switching A->B without top-level antigravity section still invalidates agyCache')
+  assert.equal(uOptB.providers.find((p: any) => p.id === 'antigravity').limits[0].left, 33)
+  // Without agyQuotas, B must NOT inherit A's sole history series!
+  const uForeign = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|a|gemini-5h': { windowMinutes: 300, points: pts([[155, 10], [65, 11], [10, 20]]) } } }),
+    accounts: optAcc
+  }).limitsOnly()
+  assert.equal(uForeign.providers.find((p: any) => p.id === 'antigravity').limits[0].pace, null, 'account B must never adopt account A history')
+
+  // 5. A -> B -> A generation guard: late older A response (80%) must NEVER overwrite newer A response (34%)!
+  let abaState: any = { claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'), rateLimits: { antigravity: mkAgyReading('a', []) } }
+  const abaAcc = createAccounts({ clock: () => NOW, readText: () => '', read: async () => abaState })
+  const resolves: ((v: any) => void)[] = []
+  const mkRes = (left: number) => [{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 100 - left, left, resetsAt: NOW + 110 * MIN, at: NOW, source: 'agy' }]
+  const abaUsage = createUsage({ clock: () => NOW, roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' }, readLimits: () => ({ series: {} }), accounts: abaAcc, agyQuotas: () => new Promise(r => resolves.push(r)) })
+  await abaAcc.refresh(true)
+  const pa = abaUsage.refreshAgyQuotas()
+  abaState = { claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('b'), rateLimits: { antigravity: mkAgyReading('b', []) } }
+  await abaAcc.refresh(true)
+  const pb = abaUsage.refreshAgyQuotas()
+  abaState = { claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'), rateLimits: { antigravity: mkAgyReading('a', []) } }
+  await abaAcc.refresh(true)
+  const pc = abaUsage.refreshAgyQuotas()
+  resolves[2](mkRes(34)); await pc
+  assert.equal(abaUsage.limits(NOW)[0].left, 34)
+  resolves[1](mkRes(42)); await pb
+  assert.equal(abaUsage.limits(NOW)[0].left, 34)
+  resolves[0](mkRes(80)); await pa
+  assert.equal(abaUsage.limits(NOW)[0].left, 34, 'late A1 response from older generation must not overwrite newer A2')
+
+  // 6. missing-time-invalid-percent & web-unknown-id email stripping!
+  const badParsed = parseAllProviders({
+    claude: mkAcc(null), codex: mkAcc(null), antigravity: mkAcc('a'),
+    rateLimits: { antigravity: mkAgyReading('a', [
+      { id: 'gemini-5h', name: 'Gemini', usedPercent: -1, windowMinutes: 300, resetsAt: NOW + 110 * MIN },
+      { id: 'custom-anon@example.invalid', name: 'Quota', usedPercent: 10, windowMinutes: 300, resetsAt: NOW + 110 * MIN }
+    ], { updatedAt: 0 }) }
+  })
+  const badLims = badParsed.antigravity.limits
+  assert.equal(badLims.length, 1, 'negative usedPercent=-1 must be rejected')
+  assert.equal(badLims[0].stale, true, 'updatedAt=0 must be marked stale')
+  assert.ok(!badLims[0].window.includes('@'), 'email-shaped unknown bucket id must be sanitized')
+  const wOut = createWebView().reply('usage', { at: NOW, providers: [badParsed.antigravity] })
+  assert.ok(!JSON.stringify(wOut).includes('@example.invalid'))
+})
+
+test('multi-key-order preserves distinct Gemini models, explicit-group classifies 3p, duplicate ids merge deterministically, and gemini-cli 60m is not 5-hour', () => {
+  const MIN = 60000
+  const b = (id: string, name: string, used: number, mins = 300, group = '') => ({
+    id, name, ...(group ? { group } : {}), usedPercent: used, windowMinutes: mins, resetsAt: NOW + 110 * MIN
+  })
+
+  // 1. multi-key-order: gemini-pro (97% left) & gemini-flash (3% left) BOTH preserved regardless of input order!
+  const fwd = extractReadingLimits('antigravity', { status: 'ok', updatedAt: NOW, buckets: [b('gemini-pro', 'Gemini Pro', 3), b('gemini-flash', 'Gemini Flash', 97)] })
+  const rev = extractReadingLimits('antigravity', { status: 'ok', updatedAt: NOW, buckets: [b('gemini-flash', 'Gemini Flash', 97), b('gemini-pro', 'Gemini Pro', 3)] })
+  assert.deepEqual(fwd.map((l: any) => [l.window, l.pool, l.left]).sort(), [['gemini-flash', 'primary', 3], ['gemini-pro', 'primary', 97]])
+  assert.deepEqual(rev.map((l: any) => [l.window, l.pool, l.left]).sort(), [['gemini-flash', 'primary', 3], ['gemini-pro', 'primary', 97]])
+
+  // 2. duplicate identical id merges deterministically (higher used / lower left wins regardless of order).
+  const dupA = extractReadingLimits('antigravity', { status: 'ok', updatedAt: NOW, buckets: [b('gemini-5h', 'Gemini', 22), b('gemini-5h', 'Gemini', 100)] })
+  const dupB = extractReadingLimits('antigravity', { status: 'ok', updatedAt: NOW, buckets: [b('gemini-5h', 'Gemini', 100), b('gemini-5h', 'Gemini', 22)] })
+  assert.deepEqual(dupA.map((l: any) => [l.window, l.left]), [['gemini-5h', 0]])
+  assert.deepEqual(dupB.map((l: any) => [l.window, l.left]), [['gemini-5h', 0]])
+
+  // 3. explicit-group: group='Claude and GPT models' and id='weekly' with name='Claude & GPT' both classify as extra!
+  const grp = extractReadingLimits('antigravity', { status: 'ok', updatedAt: NOW, buckets: [
+    b('gemini-5h', 'Gemini', 22),
+    b('slot-x', '5 hour', 100, 300, 'Claude and GPT models'),
+    b('weekly', 'Claude & GPT', 100, 10080)
+  ] })
+  assert.equal(grp.find((l: any) => l.window === 'gemini-5h').pool, 'primary')
+  assert.equal(grp.find((l: any) => l.window === '3p-5h').pool, 'extra')
+  assert.equal(grp.find((l: any) => l.window === '3p-weekly').pool, 'extra')
+
+  // 4. gemini-cli: buckets [Flash (60m), Pro (60m)] do NOT duplicate top-level session as "5-hour"!
+  const cli = extractReadingLimits('gemini', {
+    status: 'ok', updatedAt: NOW,
+    session: { usedPercent: 94, windowMinutes: 60, resetsAt: NOW + 33 * MIN },
+    buckets: [
+      { name: 'Flash', usedPercent: 94, windowMinutes: 60, resetsAt: NOW + 33 * MIN },
+      { name: 'Pro', usedPercent: 11, windowMinutes: 60, resetsAt: NOW + 50 * MIN }
+    ]
+  })
+  assert.deepEqual(cli.map((l: any) => [l.label, l.minutes, l.left]), [['Flash', 60, 6], ['Pro', 60, 89]])
+  // And a standalone 60-minute session window is labeled '1-hour', never '5-hour'.
+  const cli60 = extractReadingLimits('gemini', { status: 'ok', updatedAt: NOW, session: { usedPercent: 50, windowMinutes: 60, resetsAt: NOW + 33 * MIN } })
+  assert.equal(cli60[0].label, '1-hour')
+})
+
+test('shared Antigravity login (activeAccountId=null + currentAccount) restores valid Gemini limits while blocking bare null, sign-out, mismatch and cross-account cache/history', async () => {
+  const MIN = 60000
+  const mkAcc = (id: string | null) => ({ accounts: id ? [{ id }] : [], activeAccountId: id })
+  const core = [
+    { id: 'gemini-weekly', name: 'Gemini Models · Weekly', group: 'Gemini Models', usedPercent: 34, windowMinutes: 10080, resetsAt: NOW + 3400 * MIN },
+    { id: 'gemini-5h', name: 'Gemini Models · Five Hour', group: 'Gemini Models', usedPercent: 19, windowMinutes: 300, resetsAt: NOW + 120 * MIN }
+  ]
+  const sharedSec = { accounts: [], activeAccountId: null, selectedAccountId: null, currentAccount: { subject: 'shared-subj', identityKnown: true, authMethod: 'oauth-personal' } }
+  const pts = (arr: [number, number][]) => arr.map(([ago, u]) => [(NOW - ago * MIN) / 1000, u, (NOW + 120 * MIN) / 1000])
+
+  // 1. Valid shared login (activeAccountId=null, currentAccount present, usageMetadata.account.id=null, status=ok).
+  let state: any = {
+    claude: mkAcc('c'), codex: mkAcc(null), antigravity: sharedSec,
+    rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, buckets: core, usageMetadata: { account: { id: null }, source: 'cli' } } }
+  }
+  const acc = createAccounts({ clock: () => NOW, readText: () => '', read: async () => state })
+  let agyCalls = 0
+  const usage = createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: {
+      'local|antigravity|default|gemini-5h': { windowMinutes: 300, points: pts([[150, 1], [80, 10], [5, 19]]) },
+      'local|antigravity|a|gemini-5h': { windowMinutes: 300, points: pts([[150, 1], [80, 50], [5, 95]]) }
+    } }),
+    agyQuotas: async () => { agyCalls++; return [] },
+    accounts: acc
+  })
+  const uShared = await usage.limitsOnly()
+  const agShared = uShared.providers.find((p: any) => p.id === 'antigravity')
+  assert.ok(agShared && agShared.connected)
+  assert.deepEqual(agShared.limits.map((l: any) => [l.window, l.pool, l.left, l.stale]), [['gemini-5h', 'primary', 81, false], ['gemini-weekly', 'primary', 66, false]])
+  assert.equal(buildRemainingUsage(uShared, { now: NOW }).sources.antigravity_gemini.remaining_percent, 66)
+  assert.equal(agyCalls, 1)
+  const sharedKey = acc.agyKey
+  assert.ok(sharedKey.length > 0, 'shared login has a non-empty agyKey')
+
+  // 2. Switching shared -> individual 'a' changes agyKey (invalidating cache) and isolates history!
+  state = {
+    claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'),
+    rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, buckets: core, usageMetadata: { readingAccount: { accountId: 'a' } } } }
+  }
+  await acc.refresh(true)
+  assert.notEqual(acc.agyKey, sharedKey, 'individual account must have distinct agyKey from shared login')
+  await usage.limitsOnly()
+  assert.equal(agyCalls, 2, 'switching shared -> individual invalidates agyCache')
+
+  // 3. Individual 'a' rejects a reading carrying shared account.id=null!
+  state = {
+    claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'),
+    rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, buckets: core, usageMetadata: { account: { id: null } } } }
+  }
+  await acc.refresh(true)
+  const uIndMismatch = await usage.limitsOnly()
+  assert.ok(!uIndMismatch.providers.find((p: any) => p.id === 'antigravity')?.limits.some((l: any) => !l.stale), 'individual account rejects shared null reading')
+
+  // 4. Shared login rejects individual readingAccount='a' AND missing usageMetadata!
+  for (const meta of [{ readingAccount: { accountId: 'a' } }, {}]) {
+    state = {
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: sharedSec,
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, buckets: core, usageMetadata: meta } }
+    }
+    await acc.refresh(true)
+    const uBad = await usage.limitsOnly()
+    assert.deepEqual(uBad.providers.find((p: any) => p.id === 'antigravity')?.limits || [], [], 'shared login must reject mismatched or missing account metadata')
+  }
+
+  // 5. Bare activeAccountId=null WITHOUT currentAccount/systemDefault is NEVER assumed authenticated!
+  let bareCalls = 0
+  const uBare = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: {} }),
+    agyQuotas: async () => { bareCalls++; return [] },
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: { accounts: [], activeAccountId: null },
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, buckets: core, usageMetadata: { account: { id: null } } } }
+    }) })
+  }).limitsOnly()
+  assert.equal(bareCalls, 0)
+  assert.equal(uBare.providers.find((p: any) => p.id === 'antigravity'), undefined)
+
+  // 6. Shared currentAccount + explicit signed_out is still rejected!
+  let offCalls = 0
+  const uExplicitOff = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: {} }),
+    agyQuotas: async () => { offCalls++; return [] },
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: sharedSec,
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'unavailable', updatedAt: NOW, buckets: core, usageMetadata: { failureKind: 'signed_out', account: { id: null } } } }
+    }) })
+  }).limitsOnly()
+  assert.equal(offCalls, 0)
+  assert.equal(uExplicitOff.providers.find((p: any) => p.id === 'antigravity'), undefined)
+})
+
+test('alias-plus-history, model-plus-core and read-error-plus-history preserve original key/pool mapping without false primary takeover or alerts', async () => {
+  const MIN = 60000
+  const mkAcc = (id: string | null) => ({ accounts: id ? [{ id }] : [], activeAccountId: id })
+  const mkLim = (id: string, used: number, mins: number, group: string) => ({
+    id, name: `${group} · ${mins === 300 ? 'Five Hour' : 'Weekly'}`, group, usedPercent: used, windowMinutes: mins, resetsAt: NOW + (mins === 300 ? 120 : 3400) * MIN
+  })
+  const core = [mkLim('gemini-weekly', 34, 10080, 'Gemini Models'), mkLim('gemini-5h', 19, 300, 'Gemini Models')]
+  const pts = (arr: [number, number][], dt: number) => arr.map(([ago, u]) => [(NOW - ago * MIN) / 1000, u, (NOW + dt * MIN) / 1000])
+
+  // 1. alias-plus-history: explicit-group extra bucket (`slot-x` -> `3p-5h`) with matching raw-key history
+  //    MUST NOT resurrect as a primary `slot-x` limit! Primary remains 66%, extra 3p-5h preserved at 0%.
+  const uAlias = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|a|slot-x': { windowMinutes: 300, points: pts([[6, 100]], 120) } } }),
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'),
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, usageMetadata: { readingAccount: { accountId: 'a' } }, buckets: [mkLim('slot-x', 100, 300, 'Claude and GPT models'), ...core] } }
+    }) })
+  }).limitsOnly()
+  const agAlias = uAlias.providers.find((p: any) => p.id === 'antigravity')
+  assert.deepEqual(agAlias.limits.map((l: any) => [l.window, l.pool, l.left, l.stale]), [
+    ['gemini-5h', 'primary', 81, false],
+    ['gemini-weekly', 'primary', 66, false],
+    ['3p-5h', 'extra', 0, false]
+  ])
+  assert.equal(buildRemainingUsage(uAlias, { now: NOW }).sources.antigravity_gemini.remaining_percent, 66)
+  assert.equal(buildRemainingUsage(uAlias, { now: NOW }).sources.antigravity_claude_gpt.remaining_percent, 0)
+
+  // 2. model-plus-core: explicit core gemini-5h (81%) & gemini-weekly (66%) take primary;
+  //    separate gemini-pro (0%) stays preserved with its model name under pool='extra' (not global Gemini exhaustion).
+  const uMixed = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: {} }),
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'),
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, usageMetadata: { readingAccount: { accountId: 'a' } }, buckets: [mkLim('gemini-pro', 100, 300, 'Gemini Pro'), ...core] } }
+    }) })
+  }).limitsOnly()
+  const agMixed = uMixed.providers.find((p: any) => p.id === 'antigravity')
+  assert.deepEqual(agMixed.limits.map((l: any) => [l.window, l.pool, l.left]), [
+    ['gemini-5h', 'primary', 81],
+    ['gemini-weekly', 'primary', 66],
+    ['gemini-pro', 'extra', 0]
+  ])
+  assert.match(agMixed.limits.find((l: any) => l.window === 'gemini-pro').label, /Gemini Pro/)
+  assert.equal(buildRemainingUsage(uMixed, { now: NOW }).sources.antigravity_gemini.remaining_percent, 66)
+
+  // 3. Control: model-only Gemini (no explicit gemini-5h/weekly) keeps model buckets as primary!
+  const uModelOnly = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: {} }),
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'),
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW, usageMetadata: { readingAccount: { accountId: 'a' } }, buckets: [mkLim('gemini-pro', 100, 300, 'Gemini Pro'), mkLim('gemini-flash', 20, 300, 'Gemini Flash')] } }
+    }) })
+  }).limitsOnly()
+  const agModelOnly = uModelOnly.providers.find((p: any) => p.id === 'antigravity')
+  assert.deepEqual(agModelOnly.limits.map((l: any) => [l.window, l.pool, l.left]), [
+    ['gemini-flash', 'primary', 80],
+    ['gemini-pro', 'primary', 0]
+  ])
+
+  // 4. read-error-plus-history: unreadable Antigravity marks series fallback stale=true (never fresh 0% alert!).
+  const uErr = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|a|gemini-weekly': { windowMinutes: 10080, points: pts([[110, 100]], 3400) } } }),
+    accounts: createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({
+      claude: mkAcc('c'), codex: mkAcc(null), antigravity: mkAcc('a'),
+      rateLimits: { antigravity: { provider: 'antigravity', status: 'error', error: 'Network error', updatedAt: NOW, usageMetadata: { readingAccount: { accountId: 'a' } }, buckets: [] } }
+    }) })
+  }).limitsOnly()
+  const agErr = uErr.providers.find((p: any) => p.id === 'antigravity')
+  assert.equal(agErr.unreadable, true)
+  assert.deepEqual(agErr.limits.map((l: any) => [l.window, l.pool, l.left, l.stale]), [['gemini-weekly', 'primary', 0, true]])
+})
+
+test('shared login A->B rejects explicit email/subject/org conflicts, clears prior fetching cache, and invalidates subjectless late agy without leaking identifiers', async () => {
+  const MIN = 60000
+  const reset = NOW + 120 * MIN
+  const win5 = (usedPercent: number) => ({ usedPercent, windowMinutes: 300, resetsAt: reset })
+  const emailOf = (k: string) => `${k}@example.invalid`
+  const snap = (k: string, used: number, at: number, { subject = true, emailRaw = emailOf(k), readEmail = emailOf(k) } = {}) => ({
+    claude: { activeAccountId: null, accounts: [], systemDefaultEmail: emailRaw, systemDefaultOrganizationUuid: `org-${k}` },
+    codex: { activeAccountId: null, accounts: [], systemDefault: { hasAuth: true, email: emailRaw } },
+    antigravity: { activeAccountId: null, selectedAccountId: null, accounts: [], currentAccount: { email: emailRaw, identityKnown: true, authMethod: 'oauth-personal', ...(subject ? { subject: `subj-${k}` } : {}) } },
+    rateLimits: {
+      claude: { provider: 'claude', status: 'ok', updatedAt: at, session: win5(used), usageMetadata: { readingAccount: { accountId: null, email: readEmail } } },
+      codex: { provider: 'codex', status: 'ok', updatedAt: at, session: win5(used), usageMetadata: { readingAccount: { accountId: null, email: readEmail } } },
+      antigravity: { provider: 'antigravity', status: 'ok', updatedAt: at, usageMetadata: { account: { id: null, email: readEmail } }, buckets: [{ id: 'gemini-5h', name: 'Gemini Models · Five Hour', group: 'Gemini Models', ...win5(used) }] }
+    }
+  })
+
+  // 1. Shared A (100% used) -> Shared B top-level with stale A Antigravity reading & Claude fetching:
+  //    neither A's Gemini 0% nor A's Claude 0% cache leaks into B's rows, flat, or remaining-usage.json.
+  let data: any = snap('a', 100, NOW)
+  const acc = createAccounts({ clock: () => NOW, readText: () => '', read: async () => structuredClone(data) })
+  const usage = createUsage({ accounts: acc, roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' }, clock: () => NOW, readLimits: () => ({ series: {} }) })
+  await usage.limitsOnly()
+  const keyA = acc.agyKey
+  assert.ok(keyA.length > 0)
+
+  data = snap('b', 21, NOW - 2 * MIN)
+  data.rateLimits.antigravity = snap('a', 100, NOW).rateLimits.antigravity
+  data.rateLimits.claude = { provider: 'claude', status: 'fetching', updatedAt: NOW, usageMetadata: { readingAccount: { accountId: null } } }
+  data.rateLimits.codex = { provider: 'codex', status: 'ok', updatedAt: NOW, session: win5(100), usageMetadata: { readingAccount: { accountId: null, email: emailOf('a') } } }
+  await acc.refresh(true)
+  assert.notEqual(acc.agyKey, keyA, 'shared switch A->B must change agyKey')
+  const uSwitch = await usage.limitsOnly()
+  assert.deepEqual(uSwitch.limits, [], 'mismatched Gemini/Codex readings and prior Claude cache must not leak into B')
+  const remSwitch = buildRemainingUsage(uSwitch, { now: NOW }).sources
+  assert.equal(remSwitch.antigravity_gemini.remaining_percent, null)
+  assert.equal(remSwitch.claude_subscription.remaining_percent, null)
+  assert.equal(remSwitch.codex.remaining_percent, null)
+
+  // 2. Normalized email match (mixed case + surrounding spaces) is accepted cleanly and keeps same agyKey.
+  data = snap('b', 21, NOW - 2 * MIN, { emailRaw: '  B@Example.Invalid ', readEmail: 'b@example.invalid' })
+  await acc.refresh(true)
+  const keyB = acc.agyKey
+  const uNorm = await usage.limitsOnly()
+  assert.deepEqual(uNorm.limits.map((l: any) => [l.provider, l.left, l.stale]), [['claude', 79, false], ['codex', 79, false], ['antigravity', 79, false]])
+  data = snap('b', 21, NOW - 2 * MIN, { emailRaw: 'b@example.invalid', readEmail: 'B@EXAMPLE.INVALID' })
+  await acc.refresh(true)
+  assert.equal(acc.agyKey, keyB, 'normalized email must produce a stable agyKey')
+
+  // 3. Subjectless shared A->B switch invalidates agyKey & discards late in-flight agy 0% response.
+  const pending: ((v: any) => void)[] = []
+  let now = NOW
+  let qData: any = snap('a', 100, NOW - MIN, { subject: false })
+  const qAcc = createAccounts({ clock: () => now, readText: () => '', read: async () => structuredClone(qData) })
+  const qUsage = createUsage({
+    accounts: qAcc,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    clock: () => now,
+    readLimits: () => ({ series: {} }),
+    agyQuotas: () => new Promise(r => pending.push(r))
+  })
+  await qAcc.refresh(true)
+  const oldKey = qAcc.agyKey
+  const reqA = qUsage.refreshAgyQuotas()
+  now += 3000
+  qData = snap('b', 21, NOW - 2 * MIN, { subject: false })
+  await qAcc.refresh(true)
+  assert.notEqual(qAcc.agyKey, oldKey, 'subjectless email-only switch must change agyKey')
+  const reqB = qUsage.refreshAgyQuotas()
+  assert.equal(pending.length, 2, 'subjectless switch must issue a new agy request')
+  pending[0]([{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 100, left: 0, resetsAt: reset, at: NOW, stale: false, source: 'agy' }])
+  pending[1]([])
+  await Promise.all([reqA, reqB])
+  const uLate = await qUsage.limitsOnly()
+  assert.equal(uLate.providers.find((p: any) => p.id === 'antigravity').limits[0].left, 79)
+  assert.equal(buildRemainingUsage(uLate, { now }).sources.antigravity_gemini.remaining_percent, 79)
+
+  // 4. Zero emails, subjects or org UUIDs leak in outputs or agyKey.
+  const dump = JSON.stringify({ uSwitch, uNorm, uLate, keys: [keyA, keyB, oldKey, qAcc.agyKey], rem: buildRemainingUsage(uLate, { now }) })
+  for (const secret of ['a@example.invalid', 'b@example.invalid', 'B@Example.Invalid', 'subj-a', 'subj-b', 'org-a', 'org-b']) {
+    assert.ok(!dump.includes(secret), 'must never expose ' + secret)
+  }
+})
+
+test('unattributed default history never overwrites shared Claude/Gemini/Codex current 79% or leaks pace, while same-principal observations and managed-ID newer exhaustion work', async () => {
+  const MIN = 60000
+  const reset = NOW + 120 * MIN
+  let now = NOW + 2 * MIN
+  const win5 = (usedPercent: number) => ({ usedPercent, windowMinutes: 300, resetsAt: reset })
+  const sharedSnap = (k: string, used: number, at: number, { anonymous = false } = {}) => ({
+    claude: anonymous
+      ? { activeAccountId: null, accounts: [], systemDefault: { hasAuth: true } }
+      : { activeAccountId: null, accounts: [], systemDefaultEmail: `${k}@example.invalid`, systemDefaultOrganizationUuid: `org-${k}` },
+    codex: anonymous
+      ? { activeAccountId: null, accounts: [], systemDefault: { hasAuth: true } }
+      : { activeAccountId: null, accounts: [], systemDefault: { hasAuth: true, email: `${k}@example.invalid` } },
+    antigravity: anonymous
+      ? { activeAccountId: null, selectedAccountId: null, accounts: [], currentAccount: { identityKnown: true, authMethod: 'oauth-personal' } }
+      : { activeAccountId: null, selectedAccountId: null, accounts: [], currentAccount: { email: `${k}@example.invalid`, subject: `subj-${k}`, identityKnown: true, authMethod: 'oauth-personal' } },
+    rateLimits: {
+      claude: { provider: 'claude', status: 'ok', updatedAt: at, session: win5(used), usageMetadata: { readingAccount: { accountId: null } } },
+      codex: { provider: 'codex', status: 'ok', updatedAt: at, session: win5(used), usageMetadata: { readingAccount: { accountId: null } } },
+      antigravity: { provider: 'antigravity', status: 'ok', updatedAt: at, usageMetadata: { account: { id: null } }, buckets: [{ id: 'gemini-5h', name: 'Gemini Models · Five Hour', group: 'Gemini Models', ...win5(used) }] }
+    }
+  })
+
+  // 1. First read of shared user B with unattributed 100% `default` history on disk across Claude, Codex & Gemini:
+  //    all three MUST keep live 79%, pace=null (withheld), and remaining-usage.json=79% (never overwritten to 0%!).
+  const defaultPt = { windowMinutes: 300, points: [[NOW / 1000, 100, reset / 1000]] }
+  const series: any = {
+    'local|claude|default|session': defaultPt,
+    'local|codex|default|session': defaultPt,
+    'local|antigravity|default|gemini-5h': defaultPt
+  }
+  let data: any = sharedSnap('b', 21, NOW - 2 * MIN)
+  const acc = createAccounts({ clock: () => now, readText: () => '', read: async () => structuredClone(data) })
+  const usage = createUsage({ accounts: acc, roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' }, clock: () => now, readLimits: () => ({ series }) })
+  const uFirst = await usage.limitsOnly()
+  for (const p of ['claude', 'codex', 'antigravity']) {
+    const row = uFirst.providers.find((x: any) => x.id === p).limits[0]
+    assert.equal(row.left, 79, `${p} must keep verified live 79% despite default 100% history`)
+    assert.equal(row.stale, false)
+    assert.equal(row.pace, null, `${p} must withhold pace on first observation with only unattributed default history`)
+  }
+  const remFirst = buildRemainingUsage(uFirst, { now }).sources
+  assert.deepEqual([remFirst.claude_subscription.remaining_percent, remFirst.codex.remaining_percent, remFirst.antigravity_gemini.remaining_percent], [79, 79, 79])
+
+  // 2. Same verified shared principal B observed over >= 1h builds in-memory same-principal pace,
+  //    and switching to shared principal C (or signing out) immediately clears B's history so C starts with pace=null!
+  const t0 = NOW - 150 * MIN, tReset = NOW + 150 * MIN
+  const mkB = (agoMin: number, used: number) => ({
+    ...sharedSnap('b', used, NOW - agoMin * MIN),
+    rateLimits: {
+      claude: { provider: 'claude', status: 'ok', updatedAt: NOW - agoMin * MIN, session: { usedPercent: used, windowMinutes: 300, resetsAt: tReset }, usageMetadata: { readingAccount: { accountId: null } } },
+      codex: { provider: 'codex', status: 'ok', updatedAt: NOW - agoMin * MIN, session: { usedPercent: used, windowMinutes: 300, resetsAt: tReset }, usageMetadata: { readingAccount: { accountId: null } } },
+      antigravity: { provider: 'antigravity', status: 'ok', updatedAt: NOW - agoMin * MIN, usageMetadata: { account: { id: null } }, buckets: [{ id: 'gemini-5h', name: 'Gemini Models · Five Hour', group: 'Gemini Models', usedPercent: used, windowMinutes: 300, resetsAt: tReset }] }
+    }
+  })
+  const accObs = createAccounts({ clock: () => now, readText: () => '', read: async () => structuredClone(data) })
+  const usageObs = createUsage({ accounts: accObs, roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' }, clock: () => now, readLimits: () => ({ series }) })
+  for (const [ago, u] of [[120, 10], [60, 40], [0, 70]]) {
+    now = NOW - ago * MIN
+    data = mkB(ago, u)
+    await accObs.refresh(true)
+  }
+  const uSameB = await usageObs.limitsOnly()
+  assert.equal(uSameB.providers.find((x: any) => x.id === 'claude').limits[0].pace?.runsOut, true, 'verified same-principal observations compute pace')
+  // Switch to C -> B's observations cleared immediately, C gets 79% & pace=null!
+  now = NOW + MIN
+  data = sharedSnap('c', 21, NOW)
+  await accObs.refresh(true)
+  const uSwitchC = await usageObs.limitsOnly()
+  assert.equal(uSwitchC.providers.find((x: any) => x.id === 'claude').limits[0].left, 79)
+  assert.equal(uSwitchC.providers.find((x: any) => x.id === 'claude').limits[0].pace, null, 'switching shared B->C clears in-memory observations')
+
+  // 3. Anonymous shared login (no email/subject/org) keeps verified current 79% but never carries pace across polls.
+  let anonNow = NOW - 120 * MIN
+  let anonData: any = sharedSnap('x', 10, anonNow, { anonymous: true })
+  const accAnon = createAccounts({ clock: () => anonNow, readText: () => '', read: async () => structuredClone(anonData) })
+  const usageAnon = createUsage({ accounts: accAnon, roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' }, clock: () => anonNow, readLimits: () => ({ series }) })
+  for (const [ago, u] of [[120, 10], [60, 40], [0, 70]]) {
+    anonNow = NOW - ago * MIN
+    anonData = sharedSnap('x', u, anonNow, { anonymous: true })
+    await accAnon.refresh(true)
+  }
+  const uAnon = await usageAnon.limitsOnly()
+  assert.equal(uAnon.providers.find((x: any) => x.id === 'claude').limits[0].left, 30)
+  assert.equal(uAnon.providers.find((x: any) => x.id === 'claude').limits[0].pace, null, 'anonymous shared login withholds pace when principal cannot be verified')
+
+  // 4. Control: stable managed account ID still adopts strictly newer local exhaustion (98% -> 100%) while rejecting `default` and `other`,
+  //    and non-exhausted live readings remain authoritative over minor newer history drift.
+  const managedSeries = {
+    'local|claude|default|session': defaultPt,
+    'local|claude|other|session': defaultPt,
+    'local|claude|managed-b|session': { windowMinutes: 300, points: [[(NOW - 60 * MIN) / 1000, 90, reset / 1000], [NOW / 1000, 100, reset / 1000]] },
+    'local|codex|managed-c|weekly': { windowMinutes: 10080, points: [[NOW / 1000, 5, (NOW + 6 * DAY) / 1000]] }
+  }
+  const accMan = createAccounts({
+    clock: () => NOW + 2 * MIN,
+    readText: () => '',
+    read: async () => ({
+      claude: { activeAccountId: 'managed-b', accounts: [{ id: 'managed-b' }] },
+      codex: { activeAccountId: 'managed-c', accounts: [{ id: 'managed-c' }] },
+      antigravity: { activeAccountId: null, accounts: [] },
+      rateLimits: {
+        claude: { provider: 'claude', status: 'ok', updatedAt: NOW - MIN, session: win5(98), usageMetadata: { readingAccount: { accountId: 'managed-b' } } },
+        codex: { provider: 'codex', status: 'ok', updatedAt: NOW - MIN, weekly: { usedPercent: 4, windowMinutes: 10080, resetsAt: NOW + 6 * DAY }, usageMetadata: { readingAccount: { accountId: 'managed-c' } } }
+      }
+    })
+  })
+  const uMan = await createUsage({ accounts: accMan, roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' }, clock: () => NOW + 2 * MIN, readLimits: () => ({ series: managedSeries }) }).limitsOnly()
+  assert.equal(uMan.providers.find((x: any) => x.id === 'claude').limits[0].left, 0)
+  assert.equal(uMan.providers.find((x: any) => x.id === 'claude').limits[0].pace?.basis, 'exhausted')
+  assert.equal(uMan.providers.find((x: any) => x.id === 'codex').limits[0].left, 96, 'non-exhausted live reading stays authoritative')
+  assert.equal(buildRemainingUsage(uMan, { now: NOW + 2 * MIN }).sources.claude_subscription.remaining_percent, 0)
+})
+
+test('expired or stale core Gemini windows never demote valid model windows, while per-cycle valid core Gemini still takes priority', async () => {
+  const MIN = 60000
+  const mkAcc = (id: string) => ({ accounts: [{ id }], activeAccountId: id })
+  const mkB = (id: string, group: string, used: number, mins: number, resetsAt: number) => ({
+    id, name: `${group} · ${mins === 300 ? 'Five Hour' : 'Weekly'}`, group, usedPercent: used, windowMinutes: mins, resetsAt
+  })
+
+  // 1. Managed B has live valid gemini-pro (79%, 5h) + expired 55m-ago gemini-5h (0%) in local series:
+  //    expired series ghost must NOT demote gemini-pro or emit 0% in remaining-usage.json!
+  const uExpiredSeries = await createUsage({
+    clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series: { 'local|antigravity|b|gemini-5h': { windowMinutes: 300, points: [[(NOW - 120 * MIN) / 1000, 100, (NOW - 55 * MIN) / 1000]] } } }),
+    accounts: createAccounts({
+      clock: () => NOW, readText: () => '',
+      read: async () => ({
+        claude: mkAcc('b'), codex: { accounts: [], activeAccountId: null }, antigravity: mkAcc('b'),
+        rateLimits: {
+          antigravity: {
+            provider: 'antigravity', status: 'ok', updatedAt: NOW - 2 * MIN,
+            usageMetadata: { readingAccount: { accountId: 'b' } },
+            buckets: [mkB('gemini-pro', 'Gemini Pro', 21, 300, NOW + 120 * MIN)]
+          }
+        }
+      })
+    })
+  }).limitsOnly()
+  const agExp = uExpiredSeries.providers.find((p: any) => p.id === 'antigravity')
+  assert.deepEqual(agExp.limits.map((l: any) => [l.window, l.pool, l.left, l.stale]), [['gemini-pro', 'primary', 79, false]])
+  assert.equal(buildRemainingUsage(uExpiredSeries, { now: NOW }).sources.antigravity_gemini.remaining_percent, null)
+
+  // 2. Live expired gemini-5h (resetsAt <= now) + valid weekly core (66%) + valid 5h gemini-pro (79%):
+  //    valid weekly core does NOT cover 5h cycle, and expired 5h core does NOT demote valid 5h gemini-pro!
+  const pvMixedCycles = buildProviderViews({
+    parsed: parseAllProviders({
+      claude: { accounts: [], activeAccountId: null },
+      codex: { accounts: [], activeAccountId: null },
+      antigravity: mkAcc('b'),
+      rateLimits: {
+        antigravity: {
+          provider: 'antigravity', status: 'ok', updatedAt: NOW - 2 * MIN,
+          usageMetadata: { readingAccount: { accountId: 'b' } },
+          buckets: [
+            mkB('gemini-5h', 'Gemini Models', 100, 300, NOW - 10 * MIN),
+            mkB('gemini-weekly', 'Gemini Models', 34, 10080, NOW + 3400 * MIN),
+            mkB('gemini-pro', 'Gemini Pro', 21, 300, NOW + 120 * MIN),
+            mkB('gemini-pro-weekly', 'Gemini Pro', 90, 10080, NOW + 3400 * MIN)
+          ]
+        }
+      }
+    }),
+    now: NOW
+  })
+  const agCycles = pvMixedCycles.providers.find((p: any) => p.id === 'antigravity')
+  assert.equal(agCycles.limits.find((l: any) => l.window === 'gemini-pro').pool, 'primary', 'expired 5h core + valid weekly core must NOT demote valid 5h model')
+  assert.equal(agCycles.limits.find((l: any) => l.window === 'gemini-pro-weekly').pool, 'extra', 'valid weekly core DOES demote weekly model sub-bucket')
+  assert.equal(agCycles.limits.find((l: any) => l.window === 'gemini-weekly').pool, 'primary')
+
+  // 3. Non-expired stale fromSeries gemini-5h must ALSO not demote valid 5h gemini-pro!
+  const pvStaleSeries = buildProviderViews({
+    parsed: parseAllProviders({
+      claude: { accounts: [], activeAccountId: null },
+      codex: { accounts: [], activeAccountId: null },
+      antigravity: mkAcc('b'),
+      rateLimits: {
+        antigravity: {
+          provider: 'antigravity', status: 'ok', updatedAt: NOW - 2 * MIN,
+          usageMetadata: { readingAccount: { accountId: 'b' } },
+          buckets: [mkB('gemini-pro', 'Gemini Pro', 21, 300, NOW + 120 * MIN)]
+        }
+      }
+    }),
+    agyLimits: [{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 100, left: 0, resetsAt: NOW + 60 * MIN, at: NOW - 30 * MIN, stale: false, fromSeries: true, source: 'orca' }],
+    now: NOW
+  })
+  const agStale = pvStaleSeries.providers.find((p: any) => p.id === 'antigravity')
+  assert.equal(agStale.limits.find((l: any) => l.window === 'gemini-5h').stale, true)
+  assert.equal(agStale.limits.find((l: any) => l.window === 'gemini-pro').pool, 'primary', 'stale core fallback must NOT demote valid model')
+})
+
+test('antigravity.activeAccountId without accounts array recovers matching ID history on agy failure while rejecting sign-out, empty/mismatched lists, default, foreign and late replies', async () => {
+  const MIN = 60000
+  const base = {
+    claude: { accounts: [{ id: 'c1' }], activeAccountId: 'c1' },
+    codex: { accounts: [{ id: 'x1' }], activeAccountId: 'x1' }
+  }
+  const series = {
+    'local|antigravity|b|gemini-weekly': { windowMinutes: 10080, points: [[(NOW - 5000) / 1000, 11, (NOW + DAY) / 1000]] },
+    'local|antigravity|default|gemini-5h': { windowMinutes: 300, points: [[(NOW - 5000) / 1000, 99, (NOW + HOUR) / 1000]] },
+    'local|antigravity|a|gemini-5h': { windowMinutes: 300, points: [[(NOW - MIN) / 1000, 50, (NOW + HOUR) / 1000]] },
+    'local|antigravity|a|gemini-weekly': { windowMinutes: 10080, points: [[(NOW - MIN) / 1000, 70, (NOW + DAY) / 1000]] }
+  }
+
+  // 1. Omitted accounts array with explicit activeAccountId='a': after agy fails, recovers ONLY 'a' 50%/30% (ignoring 'b' and 'default').
+  const runCase = async (antigravity: any, agyReading: any = undefined) => {
+    const acc = createAccounts({
+      clock: () => NOW, readText: () => '',
+      read: async () => ({ ...base, antigravity, rateLimits: agyReading ? { antigravity: agyReading } : {} })
+    })
+    const u = await createUsage({
+      accounts: acc, clock: () => NOW,
+      roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+      readLimits: () => ({ series }),
+      agyQuotas: async () => { throw Error('agy unavailable') }
+    }).limitsOnly()
+    return { acc, u, agy: u.limits.filter((l: any) => l.provider === 'antigravity') }
+  }
+
+  const ok = await runCase({ activeAccountId: 'a' })
+  assert.deepEqual(ok.agy.map((l: any) => [l.window, l.left, l.source, l.stale]), [
+    ['gemini-5h', 50, 'orca', false],
+    ['gemini-weekly', 30, 'orca', false]
+  ])
+  assert.equal(buildRemainingUsage(ok.u, { now: NOW }).sources.antigravity_gemini.remaining_percent, 30)
+  assert.equal(buildRemainingUsage(ok.u, { now: NOW }).sources.antigravity_gemini.source, 'orca-usage-readings.json')
+
+  // 2. Rejections preserved: empty accounts:[], malformed accounts:null, mismatched accounts:[{id:'b'}], unattributed 'default', blank/pipe id, bare null, and explicit signed_out.
+  for (const [label, sec, reading] of [
+    ['empty accounts', { accounts: [], activeAccountId: 'a' }, undefined],
+    ['malformed accounts', { accounts: null, activeAccountId: 'a' }, undefined],
+    ['id conflict with accounts', { accounts: [{ id: 'b' }], activeAccountId: 'a' }, undefined],
+    ['default id', { activeAccountId: 'default' }, undefined],
+    ['blank id', { activeAccountId: '   ' }, undefined],
+    ['pipe id', { activeAccountId: 'a|b' }, undefined],
+    ['bare null', { activeAccountId: null }, undefined],
+    ['explicit signed_out', { activeAccountId: 'a' }, { provider: 'antigravity', status: 'unavailable', updatedAt: NOW, usageMetadata: { failureKind: 'signed_out' } }]
+  ] as any) {
+    const res = await runCase(sec, reading)
+    assert.deepEqual(res.agy, [], label + ' must be rejected')
+    assert.equal(res.acc.agySignedOut, true, label + ' must mark agySignedOut')
+  }
+
+  // 3. Reading ID conflict (active 'a' without accounts vs readingAccount 'b') rejects 'b' live buckets and marks 'a' fallback stale.
+  const mis = await runCase({ activeAccountId: 'a' }, {
+    provider: 'antigravity', status: 'ok', updatedAt: NOW,
+    usageMetadata: { readingAccount: { accountId: 'b' } },
+    buckets: [{ id: 'gemini-5h', name: 'Gemini', usedPercent: 99, windowMinutes: 300, resetsAt: NOW + HOUR }]
+  })
+  assert.ok(!mis.agy.some((l: any) => l.left === 1), 'mismatched account b bucket must be rejected')
+  assert.ok(mis.agy.every((l: any) => l.stale === true), 'fallback during mismatch stays stale')
+
+  // 4. Late agy response on a -> b switch without accounts array is discarded via agyKey/agyGen.
+  let active = 'a'
+  const pending: ((v: any) => void)[] = []
+  const swAcc = createAccounts({ clock: () => NOW, readText: () => '', read: async () => ({ ...base, antigravity: { activeAccountId: active }, rateLimits: {} }) })
+  const swUsage = createUsage({
+    accounts: swAcc, clock: () => NOW,
+    roots: { orca: '/tmp/nonexistent-bc', claude: [], codex: [], antigravity: [], bots: '' },
+    readLimits: () => ({ series }),
+    agyQuotas: () => new Promise(r => pending.push(r))
+  })
+  await swAcc.refresh(true)
+  const keyA = swAcc.agyKey
+  const reqA = swUsage.refreshAgyQuotas()
+  active = 'b'
+  await swAcc.refresh(true)
+  assert.notEqual(swAcc.agyKey, keyA, 'a->b switch without accounts must change agyKey')
+  const reqB = swUsage.refreshAgyQuotas()
+  pending[0]([{ provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 95, left: 5, resetsAt: NOW + HOUR, at: NOW, stale: false, source: 'agy' }])
+  pending[1]([])
+  await Promise.all([reqA, reqB])
+  const uAfter = await swUsage.limitsOnly()
+  assert.deepEqual(uAfter.limits.filter((l: any) => l.provider === 'antigravity').map((l: any) => [l.window, l.left]), [['gemini-weekly', 89]])
 })

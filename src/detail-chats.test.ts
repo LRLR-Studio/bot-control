@@ -37,7 +37,14 @@ test('Chats show idle and answering sessions, direct worker targets, folds and c
  assert.match(await p.evalJs(text('.s-chats .cnt')),/^1 active$/)
  assert.deepEqual((await got()).map(([k,,n]:any[])=>[k,n]),[[home,1],[side,3]])
  assert.match((await got())[0][1],/Idle/);assert.match((await got())[1][1],/Answering/)
- assert.match(await p.evalJs(text(child(3))),/Waiting.*15 min/i)
+ // Dispatch 3 started 15 minutes ago but began waiting on its command only a minute ago.
+ const held=child(3)
+ assert.equal(await p.evalJs(text(held+' .branch-held')),'Waiting on a command')
+ assert.equal(await p.evalJs(text(held+' .duration')),'1 min')
+ assert.match(await p.evalJs(`document.querySelector('${held}').title`),/Waiting on a command · 1 min · Open this worker in Orca$/)
+ const session='.s-activity [data-key="cw:w:dispatch-3"]'
+ assert.equal(await p.evalJs(text(session+' .tm time')),'15 min')
+ assert.match(await p.evalJs(text(session+' .aux')),/waiting on a command · 1 min/i)
  assert.match(await p.evalJs(text('.s-now')),/Check the wind/)
  assert.deepEqual(await p.evalJs('[...document.querySelectorAll(".s-queue .fold,.s-activity .fold")].map(b=>b.ariaExpanded)'),['false','false'])
  assert.ok(await p.evalJs('document.querySelector("#detail .d-head .chat").hidden'))

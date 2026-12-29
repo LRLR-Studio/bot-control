@@ -48,7 +48,7 @@ const others = (s: State) => page(s).seen.filter(id => id !== s.open), pick = (a
 for (const [name, at] of [['the first bot is pressed', 0], ['a bot in the middle is pressed', .5], ['the last bot is pressed', 1]] as const) row(name, pick(at), (p, s) => p.open(s.open!), s => s.tab === 'map' && others(s).length > 0 && !covered(s), 'one')
 row('the details are closed', with_({ open: null }), p => p.close(), s => !!s.open, 'one')
 row('the settings are opened', with_({ open: null, setup: true, at: null }), p => p.settings(true), s => !s.setup && !covered(s), 'one')
-row('the settings are closed', with_({ setup: false }), p => p.settings(false), s => !!s.setup, 'one')
+row('the settings are closed', with_({ setup: false, at: null }), p => p.settings(false), s => !!s.setup, 'one')
 // Bots, their names and places, the layout file. They come with a whole read, so only while reading works.
 const NEW = { id: 'bot-new', name: 'Newcomer' }, SECOND = { id: 'bot-two', name: 'web.two' }, projects = (s: State): any[] => s.raw?.projects || [], entry = (s: State, id: string) => { const n = s.bots.find(b => b.id === id)!.name; return Object.keys(s.raw?.bots || {}).find(k => k === id || k === n) || id }
 const goes = (s: State, id: string): State => ({ ...s, bots: s.bots.filter(b => b.id !== id), open: s.open === id ? null : s.open, at: s.at === id ? null : s.at, asks: s.asks.filter(x => x !== id), put: s.put.filter(x => x !== id) })
@@ -88,6 +88,7 @@ choice('botView', 'map', 'list', 'Bot view')
 choice('layout', 'scatter', 'orbit', 'Map layout'); choice('groupCircles', 'on', 'off', 'Group circles', 'none'); choice('projectAreas', 'off', 'on', 'Project areas', 'none')
 choice('allTab', 'on', 'off', 'All projects tab'); choice('traces', '10h', 'day', 'Lines stay', 'none'); choice('places', 'file', 'auto', 'Places', '', s => !!s.seats); choice('motion', 'on', 'off', 'Motion', 'none'); choice('theme', 'dark', 'light', 'Theme', 'none'); choice('clock', '24h', '12h', 'Clock', 'none')
 choice('botDetails', 'chats', 'tasks', 'Bot details', 'none')
+choice('completedPreview', '10', '20', 'Completed workers', 'none')
 choice('timeline', 'off', 'on', 'Work timeline', 'none'); choice('putOff', 'off', 'on', 'Put off decisions', 'none'); choice('answerTimes', 'off', 'on', 'Waiting times', 'none')
 choice('open', 'last', 'bots', 'Open on', 'none') // not 'work': what is opened anew here is then taken to its tab by hand
 row('Worker cards', s => ({ ...s, cards: !s.cards }), p => p.cards(), mapUp, 'none')
@@ -113,7 +114,7 @@ for (const c of CHANGES.slice(-2)) c.reads = true
 export { CHANGES }
 
 // ---- What it begins with ----
-const start = (more: Partial<State>): State => ({ bots: [], raw: null, seats: null, busy: {}, asks: [], says: [], width: 1600, height: 900, tab: 'map', project: 'all', open: null, at: null, prefs: { layout: 'scatter', groupCircles: 'on', projectAreas: 'off', allTab: 'on', traces: '10h', places: 'file', motion: 'on', theme: 'dark', clock: '24h', open: 'last', botDetails: 'chats' }, cards: false, fails: false, old: false, hand: false, put: [], ...more })
+const start = (more: Partial<State>): State => ({ bots: [], raw: null, seats: null, busy: {}, asks: [], says: [], width: 1600, height: 900, tab: 'map', project: 'all', open: null, at: null, prefs: { layout: 'scatter', groupCircles: 'on', projectAreas: 'off', allTab: 'on', traces: '10h', places: 'file', motion: 'on', theme: 'dark', clock: '24h', open: 'last', botDetails: 'chats', completedPreview: '10' }, cards: false, fails: false, old: false, hand: false, put: [], ...more })
 const madeStart = (n: number, projects: number, groups: boolean, more: Partial<State> = {}) => start({ bots: madeBots(n), raw: madeLayout(n, projects, groups), busy: { [madeId(1)]: 2 }, ...more })
 export const STARTS: Record<string, State> = {
   'nobody': start({}), '14 bots without projects': madeStart(14, 0, false), 'one project in groups': madeStart(9, 1, true),

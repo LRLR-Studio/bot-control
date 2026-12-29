@@ -33,7 +33,7 @@ import { networkInterfaces } from 'node:os'
 import { extname } from 'node:path'
 import { cleanPlans } from './plans.mjs'
 import { LSOF_BIN, TAILSCALE_BINS } from './paths.mjs'
-import { ALLOWED_REASONS, SAFE_REASONS } from './usage-agents.mjs'
+import { ALLOWED_REASONS, SAFE_REASONS, sanitizeText } from './usage-agents.mjs'
 import './state.js'
 import './layout.js'
 const { safePlaceName } = globalThis.BotState
@@ -269,9 +269,13 @@ export function createWebView({ log = () => {}, secret = randomBytes(32) } = {})
     if ('lastError' in out) out.lastError = noPaths(out.lastError)
     return out
   }
-  const cleanPace = p => isObj(p) ? pick(p, ['runsOut', 'exhausted', 'hoursLeft', 'beforeResetHours', 'hoursToReset', 'ratePerHour']) : null
+  const cleanPace = p => isObj(p) ? pick(p, ['runsOut', 'exhausted', 'hoursLeft', 'beforeResetHours', 'hoursToReset', 'ratePerHour', 'basis']) : null
   const cleanLimit = l => {
-    const o = pick(l, ['provider', 'window', 'label', 'minutes', 'used', 'left', 'resetsAt', 'at', 'stale', 'source', 'notStarted'])
+    const o = pick(l, ['provider', 'window', 'pool', 'label', 'minutes', 'used', 'left', 'resetsAt', 'at', 'stale', 'source', 'notStarted'])
+    if (typeof o.window === 'string') {
+      const cleaned = sanitizeText(o.window, 48)
+      if (!cleaned || cleaned !== o.window.trim()) o.window = cleaned || 'limit'
+    }
     if (l.pace !== undefined) o.pace = cleanPace(l.pace)
     return o
   }

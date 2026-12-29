@@ -4,6 +4,10 @@ Ask what the owner wants. Change only Bot Control's own settings. Work locally a
 
 ## Before editing
 
+To compare accounts for the same model, expand the provider in the local Usage table or timeline and open **Compare accounts**. Respect `read.usage`, `look.hideUsage` and `usage.hidden`. Account numbers are temporary local aliases. The active mark identifies the current login. Keep last observations separate from verified readings. Never add balances, assign token histories to accounts by model name, request credentials, switch accounts or change worker selection.
+
+For Codex credits, use the local Usage view and expand Codex. Both `read.usage` values `full` and `limits` support this. Respect `off`, `look.hideUsage` and `usage.hidden`. A missing row means the balance is unavailable. Only an explicit zero means zero. Leave `usage.apiCredit`, the remaining file and worker selection unchanged. Never fetch credentials or query a provider to fill a missing balance.
+
 Obtain explicit permission before enabling or widening web access, changing `usage.remainingFile`, reading more data (including prompts, transcripts, paired machines, account queries or background checks), turning on notifications, or deleting any picture or bot entry. Do not infer approval from a request for a different appearance. Never automatically send a message or follow a link in a layout.
 
 On startup after an update from 1.1.1, a one-time import can create or update `layout.json` before the panel opens. It adds only missing preferences with saved, non-default values. If the file appears or changes while you work, read it again and merge your edits before writing.
@@ -46,7 +50,9 @@ Use nested objects. For example `look.theme` means `{"look":{"theme":"dark"}}`. 
 | `look.botView` | "map", "list" | `"map"` | Bots | The default above 639 pixels. |
 | `list.folded` | list of strings | `[]` | Bots | Group keys saved when folding a list. |
 | `look.botDetails` | "chats", "tasks" | `"chats"` | menu | Group workers by chat or start with Now. |
+| `look.completedPreview` | "10", "5", "20" | `"10"` | menu | Preview the latest completed workers per bot in the last 24 hours. Show more reveals the rest. |
 | `usage.view` | "table", "timeline" | `"table"` | menu | Compare providers or show reset times. |
+| `usage.paceGuide` | "off", "on" | `"off"` | menu | In agent details, show how much is left versus an even pace and the average rate allowed until reset. |
 | `look.timeline` | "off", "on" | `"off"` | menu | Add a List and Timeline switch to Work: when each bot’s workers ran and what waited for you in the last 24 hours. |
 | `look.putOff` | "off", "on" | `"off"` | menu | Leave a waiting decision out for an hour or until tomorrow, also from the status bar and alerts. In this Orca only. Nothing is sent. |
 | `look.answerTimes` | "off", "on" | `"off"` | menu | Show how long each decision has waited, and how long your answer took. |
@@ -131,6 +137,7 @@ All three start off. They change only what is shown here, never an item or an an
 - `look.timeline` "on" adds a List and Timeline switch to Work. The timeline covers the last 24 hours from what the panel already has. Striped bars have an approximate time, and a blank means no record. It never means the bot was idle.
 - `look.putOff` "on" adds buttons to put a waiting decision off for an hour or until 09:00 tomorrow. It applies to this Orca only. Until then it is not in the decision counts, the status bar, the next decision command or the alerts for new decisions. All windows of this Orca show the same. It returns at that time, when brought back by hand or when the bot asks something else. An alert already shown is not repeated. The bot still waits and nothing is sent. If the list cannot be read, every decision shows. Which decisions are put off is not a setting: do not add them to the file.
 - `look.answerTimes` "on" shows how long a decision has waited. "At least" means the time of the question is not known. After an answer sent here it shows how long that took, until the bot moves on.
+- `usage.paceGuide` "on" adds a separate even-pace reference line inside expanded agent details (remaining percentage-point delta versus an even schedule and average percentage points per hour allowed until reset). It stays distinct from the burn-rate estimate and hides whenever a limit is stale, unreadable, loading, not started, past reset, or has an unknown window length.
 
 The browser view can show the timeline and the waiting times. It cannot put a decision off.
 
@@ -164,3 +171,4 @@ Each fragment is a narrow merge into existing settings.
 24. “Show when each bot worked today” → `{"look":{"timeline":"on"}}`
 25. “Let me put decisions off until tomorrow” → `{"look":{"putOff":"on"}}`
 26. “Show how long decisions wait” → `{"look":{"answerTimes":"on"}}`
+27. “Show even-pace reference in usage details” → `{"usage":{"paceGuide":"on"}}`

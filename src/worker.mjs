@@ -12,6 +12,7 @@ import { createBotNames, createMarks, createQuick, ALL_FILES } from './quick.mjs
 import { buildRemainingUsage, createUsage, dropUsageCache, formatUsageCacheAge, loadUsageCache, REMAINING_USAGE_FILE, saveUsageCache, writeRemainingUsage } from './usage.mjs'
 import { readAgyQuotas } from './usage-agy.mjs'
 import { createAccounts } from './usage-accounts.mjs'
+import { localCreditFields } from './usage-codex-credits.mjs'
 import { normalizeAgentKey } from './usage-agents.mjs'
 import { createAgyPlan } from './usage-agy-plan.mjs'
 import { createPromptGate, createPrompts } from './prompts.mjs'
@@ -672,13 +673,17 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
         const uid = typeof i.uid === 'string' ? i.uid : bot + '#' + i.number
         const extra = itemExtra(i, status, ids.get(i.chat?.id), index0, bot)
         // Only Orca's file says when a question was asked. It still holds while nothing about the item changed since.
-        const was = itemsByUid.get(uid)
+        const was = previousItem(uid, bot, i.number)
         if (status === 'needs_you' && !extra.askedAt && was?.[2] === status && was[6]?.askedAt && was[6].updatedAt === extra.updatedAt && was[4] === (extra.outside ? '' : text(i.question?.text))) extra.askedAt = was[6].askedAt
         if (status === 'waiting') { waiting.push({ bot, note: extra.note }); nextWaiting.set(uid, { bot, note: extra.note }) }
         if (waitAlert(i, now)) warnings.push(warning('waiting',{bot:metaObj[bot]?.name||bot,id:i.number}))
         const row = itemRow(bot, i, status, routes.get(i.chat?.id), extra)
+        // A reassignment keeps the UID and number. Separate bot reads can
+        // straddle it, including when one came from the saved map.
+        const prior = nextItems.get(uid)
+        if (prior !== undefined) items[prior][6].unsure = extra.unsure = true
+        nextItems.set(uid, items.length)
         items.push(row)
-        nextItems.set(uid, row)
       }
     }
     return { starters, starterOf }
@@ -1047,7 +1052,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     botMeta = new Map(Object.entries(metaObj))
     homeBySlug = nextHomeBySlug; homeById = nextHomeById
     chatBots = nextChatBots; routesByChat = nextRoutes; chatInfo = nextChatInfo; waitingByUid = nextWaiting
-    itemsByUid = new Map([...nextItems.keys()].map((uid, n) => [uid, output.items[n]]))
+    itemsByUid = new Map([...nextItems].map(([uid, n]) => [uid, output.items[n]]))
     dispatchLinks = links
     disputedChats = duplicateChats
     uncertainActivity = new Set(starters?.conflicts)
@@ -1284,7 +1289,7 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
           if(context.cards){const c=itemCard(i.bot,said),n=context.cards.findIndex(x=>x.bot===c.bot&&x.number===c.number)
             if(n>=0)context.cards[n]={...context.cards[n],...c,all:context.cards[n].all.length>c.all.length?context.cards[n].all:c.all};else context.cards.push(c)}
           if(shown(status,Number(i.closedAt)||0,clock()))
-            itemsByUid.set(i.uid,itemRow(i.bot,said,status,routesByChat.get(i.chatId),itemExtra(said,status,chatInfo.get(i.chatId),index,i.bot,itemsByUid.get(i.uid)?.[6]||null)))
+            itemsByUid.set(i.uid,itemRow(i.bot,said,status,routesByChat.get(i.chatId),itemExtra(said,status,chatInfo.get(i.chatId),index,i.bot,previousItem(i.uid,i.bot,i.number)?.[6]||null)))
           else itemsByUid.delete(i.uid)
           const before=JSON.stringify(waitingByUid.get(i.uid)||null)
           if(status==='waiting')waitingByUid.set(i.uid,{bot:i.bot,note:text(i.wait)})
@@ -1473,12 +1478,18 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     },
     async openItem(input){
       const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number)
-      if (!bot || !Number.isInteger(number) || !last?.items?.some(i => i[0] === bot && i[1] === number)) return { ok: false }
+      const row = currentItem(bot, number)
+      if (!bot || !Number.isInteger(number) || !row || row[6]?.unsure) return { ok: false }
+      if (input.task !== undefined && (input.task !== taskKey(row) || row[2] !== 'needs_you')) return { ok: false }
       const id = orcaBotIds.get(bot) || (validBotId(bot) && botIds.has(bot) ? bot : null)
       if (!id) return { ok: false }
       let copied = false
       const copy = typeof input?.copy === 'string' ? input.copy.trim().slice(0, 500) : ''
       if (copy && opener.copy) { try { copied = !!(await opener.copy(copy)) } catch {} }
+      if (copy) {
+        const current = currentItem(bot, number)
+        if (!current || current[6]?.unsure || taskKey(current) !== taskKey(row) || current[2] !== row[2]) return { ok: false, copied }
+      }
       const url = opener.platform === 'darwin' ? botLink(id, number) : null
       if (!url) return { ok: false, copied, reason: 'unsupported' }
       await opener.openUrl(url)
@@ -1486,16 +1497,16 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     },
     // A board row as the answer book reads it: whether it waits for the owner, whether that is only what the saved map says, and its question's words.
     askRow(bot,number){
-      const row = last?.items?.find(i => i[0] === bot && i[1] === number)
+      const row = currentItem(bot, number)
       if (!row || !inlineDecision(row)) return null
       const choice = globalThis.BotState.ask({ question: row[4], options: row[6]?.options })
-      return { task: 't:' + (row[6]?.uid || bot + '#' + number), prompt: choice.text,
+      return { task: taskKey(row), prompt: choice.text,
         open: row[2] === 'needs_you', unsure: !!row[6]?.unsure, q: questionSig(row), labels: choice.options.map(o => o.label) }
     },
     // Sends one answer now. The panel's answers come through createAnswerBook, which sends each question's once.
     async answer(input,signal){
       const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number), label = typeof input?.label === 'string' ? input.label : ''
-      const row = last?.items?.find(i => i[0] === bot && i[1] === number)
+      const row = currentItem(bot, number)
       if (!bot || !row || row[2] !== 'needs_you' || !label || !inlineDecision(row)) return { ok: false, reason: 'not_open' }
       if (row[6]?.unsure) return { ok: false, reason: 'unread' }
       const asks = (row[6]?.options || []).filter(q => Array.isArray(q?.options))
@@ -1511,8 +1522,17 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
       return { ok: true, messageId: typeof r?.messageId === 'string' ? r.messageId : null, to: bot, at: clock() }
     }
   }
+  function previousItem(uid, bot, number) {
+    const row = itemsByUid.get(uid)
+    return row?.[0] === bot && row[1] === number ? row : null
+  }
+  function currentItem(bot, number) {
+    const matches = last?.items?.filter(i => i[0] === bot && i[1] === number)
+    return matches?.length === 1 ? matches[0] : null
+  }
   return self
 }
+const taskKey = row => 't:' + (row[6]?.uid || row[0] + '#' + row[1])
 function inlineDecision(row) {
   const x = row[6]
   return !x?.outside && !globalThis.BotState.unclearDecision(row[4], x?.options, x?.context)
@@ -2026,6 +2046,7 @@ export function createUsageRunner({
   }
   return {
     scan, local, choose, botDetail, backgroundLimits,
+    localDetails: (usage, panel, view) => localCreditFields(accounts, usage, panel, view),
     get outsideLimits() {
       const latest=usageSvc?.last
       return (quota && (!latest || quota.at>latest.at) ? quota : latest)?.limits || []
@@ -2286,12 +2307,12 @@ export default function activate(orca){
   })
   // 0.8.0: token usage by model and by bot, and Orca's rate-limit readings.
   // 0.9.1: force=true bypasses the 60 s cache and re-reads all local usage sources on demand.
-  handle('usage',async(input)=>{
+  handle('usage',async(input,{panel}={})=>{
     await ready
     const known=await prefs.ready(),now=prefs.view().prefs.usage
     if(!known||now===null)return {missing:'unsure'}
     if(now==='off')return {missing:'off'}
-    try{const u=await localUsage(4000,input?.force===true);return u?{...u,...(Array.isArray(u.providers)?{providers:u.providers.map(p=>p.reason?{...p,reason:reasonKey(p.reason)}:p)}:{}),via:'local'}:{missing:'unavailable'}}
+    try{const u=await localUsage(4000,input?.force===true);return u?{...u,...usageRunner.localDetails(u,panel,prefs.view()),...(Array.isArray(u.providers)?{providers:u.providers.map(p=>p.reason?{...p,reason:reasonKey(p.reason)}:p)}:{}),via:'local'}:{missing:'unavailable'}}
     catch(err){console.warn('Usage failed:',err?.code||err?.name||'error');return {missing:'failed'}}
   })
   handle('usageBot',async(input,{panel,signal}={})=>{
