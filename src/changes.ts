@@ -89,6 +89,7 @@ choice('layout', 'scatter', 'orbit', 'Map layout'); choice('groupCircles', 'on',
 choice('allTab', 'on', 'off', 'All projects tab'); choice('traces', '10h', 'day', 'Lines stay', 'none'); choice('places', 'file', 'auto', 'Places', '', s => !!s.seats); choice('motion', 'on', 'off', 'Motion', 'none'); choice('theme', 'dark', 'light', 'Theme', 'none'); choice('clock', '24h', '12h', 'Clock', 'none')
 choice('botDetails', 'chats', 'tasks', 'Bot details', 'none')
 choice('completedPreview', '10', '20', 'Completed workers', 'none')
+choice('usageDisplay', 'left', 'used', 'Usage percentages', 'none')
 choice('timeline', 'off', 'on', 'Work timeline', 'none'); choice('putOff', 'off', 'on', 'Put off decisions', 'none'); choice('answerTimes', 'off', 'on', 'Waiting times', 'none')
 choice('open', 'last', 'bots', 'Open on', 'none') // not 'work': what is opened anew here is then taken to its tab by hand
 row('Worker cards', s => ({ ...s, cards: !s.cards }), p => p.cards(), mapUp, 'none')

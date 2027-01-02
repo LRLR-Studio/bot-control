@@ -1,10 +1,12 @@
 // 0.15.6: whose limits Usage shows. Claude and Codex are read for the account Orca has active, from
 // `orca account list --json`; another account's numbers never fill in for it. The reply holds emails and
 // account ids: only what is named here is taken, ids stay inside this module, and nothing is logged.
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildProviderViews, hasIdentityConflict, parseAllProviders, resolveActiveAccountId, windowLabel } from './usage-agents.mjs'
+import { extractOrcaGrokContext } from './usage-grok-plan.mjs'
+import { formatClaudeTierValue, formatCodexPlanValue, opaquePlanAccountKey, sanitizePlanLabel } from './usage-plans.mjs'
 import { codexCreditDetail } from './usage-codex-credits.mjs'
 import { compareLimits, comparisonWindows, validTime, windows } from './usage-multi-account.mjs'
 
@@ -17,82 +19,97 @@ const normStr = v => typeof v === 'string' ? v.trim() : ''
 // Internal-only SHA-256 fingerprint for a shared/system-default login (never logged or returned raw).
 // Returns null when no distinguishing principal cue (subject, normalized email, org, or provider account id)
 // is present so unattributed shared logins never carry prior cache across unknown switches.
+const GENERIC_PROV_ID = /^(?:grok(?:\s+account)?|oauth|cli|account|default|unknown|none|null|undefined|system|user|local|anonymous|anon|guest|me|self)$/i
+const cleanPrincipal = (v, { lowercase = false } = {}) => {
+  const s = normStr(v)
+  if (!s || GENERIC_PROV_ID.test(s)) return ''
+  return lowercase || s.includes('@') ? s.toLowerCase() : s
+}
+function provenanceIdentityOf(meta) {
+  const raw = normStr(meta?.authProvenance)
+  if (!raw) return ''
+  const m = /^(.+?)\s+\([^()]{1,64}\)\s*$/.exec(raw)
+  const prefix = (m ? m[1] : raw).trim()
+  return cleanPrincipal(prefix)
+}
+
 function sharedPrincipalKey(provider, section, fallbackReading = null) {
   const sec = isObj(section) ? section : null
-  const subject = normStr(sec?.currentAccount?.subject || sec?.systemDefault?.subject)
-  const email = normEmail(sec?.currentAccount?.email || sec?.systemDefaultEmail || sec?.systemDefault?.email)
-  const org = normStr(sec?.systemDefaultOrganizationUuid || sec?.systemDefault?.organizationUuid)
-  const provAcc = normStr(sec?.systemDefault?.providerAccountId || sec?.systemDefault?.accountId)
+  const subject = cleanPrincipal(sec?.currentAccount?.subject || sec?.systemDefault?.subject)
+  const email = cleanPrincipal(sec?.currentAccount?.email || sec?.systemDefaultEmail || sec?.systemDefault?.email, { lowercase: true })
+  const org = cleanPrincipal(sec?.systemDefaultOrganizationUuid || sec?.systemDefault?.organizationUuid)
+  const provAcc = cleanPrincipal(sec?.systemDefault?.providerAccountId || sec?.systemDefault?.accountId)
   if (subject || email || org || provAcc) {
     return 'sys:' + createHash('sha256').update(JSON.stringify([provider, subject, email, org, provAcc])).digest('hex').slice(0, 24)
   }
   if (!sec && isObj(fallbackReading)) {
     const who = isObj(fallbackReading.usageMetadata?.readingAccount) ? fallbackReading.usageMetadata.readingAccount : null
     const acct = isObj(fallbackReading.usageMetadata?.account) ? fallbackReading.usageMetadata.account : null
-    const rSub = normStr(who?.subject || acct?.subject)
-    const rEmail = normEmail(who?.email || acct?.email)
-    const rOrg = normStr(who?.organizationUuid || acct?.organizationUuid)
-    if (rSub || rEmail || rOrg) {
-      return 'sys:' + createHash('sha256').update(JSON.stringify([provider, rSub, rEmail, rOrg, ''])).digest('hex').slice(0, 24)
+    const rSub = cleanPrincipal(who?.subject || acct?.subject)
+    const rEmail = cleanPrincipal(who?.email || acct?.email, { lowercase: true })
+    const rOrg = cleanPrincipal(who?.organizationUuid || acct?.organizationUuid)
+    const rLogin = cleanPrincipal(fallbackReading.usageMetadata?.loginIdentity)
+    const rProv = cleanPrincipal(provenanceIdentityOf(fallbackReading.usageMetadata))
+    if (rSub || rEmail || rOrg || rLogin || rProv) {
+      return 'sys:' + createHash('sha256').update(JSON.stringify([provider, rSub, rEmail, rOrg, rLogin, rProv])).digest('hex').slice(0, 24)
     }
   }
   return null
 }
 
-const CLAUDE_TIER_NAME = { pro: 'Pro', max: 'Max', ultra: 'Ultra', team: 'Team', enterprise: 'Enterprise', free: 'Free' }
 export function formatClaudeTier(tier) {
-  if (typeof tier !== 'string') return ''
-  const raw = tier.trim().toLowerCase()
-  if (!raw) return ''
-  const maxN = /(?:^|_)max_(\d+)x$/.exec(raw)
-  if (maxN) return 'Max ' + maxN[1] + 'x'
-  const core = raw.replace(/^(?:default_)?claude_/, '')
-  return CLAUDE_TIER_NAME[core] || ''
+  return formatClaudeTierValue(tier)
 }
 export function formatClaudePlan(planDisplayName, tier) {
-  const name = typeof planDisplayName === 'string' ? planDisplayName.trim() : ''
+  const name = sanitizePlanLabel(planDisplayName)
   const t = formatClaudeTier(tier)
   if (name && t && name.toLowerCase() !== t.toLowerCase()) return `${name} (${t})`
   return name || t || null
 }
-// `prolite` is what Codex reports; "Pro Lite" is our spelling of it (no official one found).
-const CODEX_PLAN = { free: 'Free', go: 'Go', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' }
 export function formatCodexPlan(planType) {
-  if (typeof planType !== 'string') return null
-  const raw = planType.trim().toLowerCase()
-  if (!raw || raw === 'unknown' || raw === 'none') return null
-  if (CODEX_PLAN[raw]) return CODEX_PLAN[raw]
-  if (/^[a-z][a-z0-9]*$/.test(raw)) return raw[0].toUpperCase() + raw.slice(1)
-  return null
+  return formatCodexPlanValue(planType)
 }
 
 // "Ultra" is only in the account's own .claude.json. It counts when that file is of the same
 // organization and names the same tier as Orca's reading; otherwise the tier stands alone.
 function claudePlan(section, id, tier, home, readText) {
   const t = formatClaudeTier(tier)
-  if (!t) return ''
+  if (!t) return { plan: '', by: '' }
   const acc = id === null ? null : section.accounts.find(a => a?.id === id)
   const file = id === null ? home : typeof acc?.home === 'string' && acc.home ? join(acc.home, '.claude.json') : ''
   const org = id === null ? section.systemDefaultOrganizationUuid : acc?.organizationUuid
+  const secEmail = normEmail(id === null ? (section.currentAccount?.email || section.systemDefaultEmail || section.systemDefault?.email) : acc?.email)
   try {
     const o = JSON.parse(readText(file)).oauthAccount
-    if (org && o.organizationUuid === org && formatClaudeTier(o.organizationRateLimitTier) === t) return formatClaudePlan(o.planDisplayName, tier) || t
+    const fileEmail = normEmail(o?.emailAddress)
+    if (org && o.organizationUuid === org && formatClaudeTier(o.organizationRateLimitTier) === t && (!secEmail || !fileEmail || fileEmail === secEmail)) {
+      const merged = formatClaudePlan(o.planDisplayName, tier)
+      if (merged && merged !== t) return { plan: merged, by: 'claudeConfig' }
+      return { plan: merged || t, by: 'orca' }
+    }
   } catch {}
-  return t
+  return { plan: t, by: 'orca' }
 }
 
 const WINDOWS = ['session', 'weekly', 'fableWeekly', 'monthly']
 function entryOf(provider, section, reading, claudeConfig, readText) {
   const id = resolveActiveAccountId(section, { requireAccounts: true })
   if (id === undefined) return null
-  const out = { id, plan: '', limits: [], mismatched: false }
+  const out = { id, plan: '', planBy: '', limits: [], mismatched: false }
   const who = reading?.usageMetadata?.readingAccount
   // Just after a switch the reading can still be of the account before.
   if (!isObj(reading) || !isObj(who) || who.accountId !== id || hasIdentityConflict(section, id, reading)) {
     if (isObj(reading)) out.mismatched = true
     return out
   }
-  out.plan = (provider === 'claude' ? claudePlan(section, id, reading.planType, claudeConfig, readText) : formatCodexPlan(reading.planType)) || ''
+  if (provider === 'claude') {
+    const cp = claudePlan(section, id, reading.planType, claudeConfig, readText)
+    out.plan = cp.plan || ''
+    out.planBy = cp.by || ''
+  } else {
+    out.plan = formatCodexPlan(reading.planType) || ''
+    out.planBy = out.plan ? 'orca' : ''
+  }
   const at = reading.updatedAt
   if (!Number.isFinite(at) || at <= 0) return out
   for (const w of WINDOWS) {
@@ -126,6 +143,19 @@ export function seriesLimits(series, provider, id, { host = 'local' } = {}) {
   return [...byWin.values()].filter(Boolean)
 }
 
+function metadataPrincipalKey(provider, reading) {
+  const meta = isObj(reading?.usageMetadata) ? reading.usageMetadata : null
+  if (!meta) return null
+  const acct = isObj(meta.account) ? meta.account : null
+  const aid = cleanPrincipal(acct?.id)
+  const sub = cleanPrincipal(acct?.subject)
+  const email = cleanPrincipal(acct?.email, { lowercase: true })
+  const loginId = cleanPrincipal(meta.loginIdentity)
+  const provBase = cleanPrincipal(provenanceIdentityOf(meta))
+  if (!aid && !sub && !email && !loginId && !provBase) return null
+  return 'login:' + createHash('sha256').update(JSON.stringify([provider, aid, sub, email, loginId, provBase])).digest('hex').slice(0, 24)
+}
+
 // Internal-only account identity key per provider (never returned, serialized or logged).
 // Used solely to ensure cached limits from one account never carry over to another account or after sign-out.
 function accountKeysOf(result, claude, codex, agyId, agySharedKey, providers) {
@@ -141,6 +171,7 @@ function accountKeysOf(result, claude, codex, agyId, agySharedKey, providers) {
     const reading = rl[id]
     const aid = resolveActiveAccountId(sec)
     if (aid !== undefined) { keys[id] = aid === null ? sharedPrincipalKey(id, sec) : 'id:' + aid; continue }
+    if (p.mismatched) { keys[id] = null; continue }
     const who = reading?.usageMetadata?.readingAccount
     if (isObj(who) && typeof who.accountId === 'string' && who.accountId) { keys[id] = 'id:' + who.accountId; continue }
     if (isObj(who) && who.accountId === null) { keys[id] = sharedPrincipalKey(id, isObj(sec) ? sec : null, isObj(sec) ? null : reading); continue }
@@ -148,7 +179,10 @@ function accountKeysOf(result, claude, codex, agyId, agySharedKey, providers) {
       ? reading.usageMetadata.failureKind.trim().toLowerCase().replace(/[\s-]+/g, '_')
       : ''
     const authLost = fk === 'signed_out' || fk === 'missing_auth' || fk === 'not_configured' || fk === 'auth_expired' || fk === 'unauthenticated'
-    keys[id] = (!authLost && (p.limits?.length || p.money || p.status === 'error' || p.fetching)) ? '__single__' : null
+    if (authLost) { keys[id] = null; continue }
+    const metaKey = metadataPrincipalKey(id, reading) || sharedPrincipalKey(id, null, reading)
+    if (metaKey) { keys[id] = metaKey; continue }
+    keys[id] = (p.limits?.length || p.money || p.status === 'error' || p.fetching) ? '__single__' : null
   }
   return keys
 }
@@ -199,7 +233,12 @@ function parse(result, claudeConfig, readText, now) {
     if (rid !== undefined) accountIds[id] = rid
   }
   const accountKeys = accountKeysOf(result, claude, codex, effectiveAgyId, agySharedKey, providers)
+  const managedRosters = {}
+  for (const id of Object.keys(providers)) {
+    if (Array.isArray(result[id]?.accounts)) managedRosters[id] = true
+  }
   const agyKeySeed = effectiveAgyId ? 'id|' + effectiveAgyId : (agySharedKey ? 'sys|' + agySharedKey : (agyConnected && agyActive === null ? 'anon' : ''))
+  const grokContext = extractOrcaGrokContext(result, providers.grok, accountKeys.grok || '', now)
   const reading = result.rateLimits?.codex
   const owner = reading?.usageMetadata?.readingAccount
   const creditDetail = codex && !codex.mismatched && (codex.id === null ? result.codex.systemDefault?.hasAuth === true : codex.id.trim()) &&
@@ -213,10 +252,12 @@ function parse(result, claudeConfig, readText, now) {
     agyConnected,
     agyMismatched: !!providers.antigravity?.mismatched,
     // Says only whether the Antigravity account changed; no id, email or subject can be read back from it.
-    agyKey: agyKeySeed ? createHash('sha256').update('agy|' + agyKeySeed).digest('hex').slice(0, 16) : '',
+    agyKey: agyKeySeed && !providers.antigravity?.mismatched ? createHash('sha256').update('agy|' + agyKeySeed).digest('hex').slice(0, 16) : '',
+    grokContext,
     providers,
     accountIds,
-    accountKeys
+    accountKeys,
+    managedRosters
   }
 }
 
@@ -227,8 +268,32 @@ const MAX_SHARED_OBS = 120
 
 export function createAccounts({ read, claudeConfig = '', clock = Date.now, readText = p => readFileSync(p, 'utf8') }) {
   let good = null, ok = false, readAt = 0, flight = null, turn = 0, seq = 0
+  let agyEpoch = 0, lastAgyState = ''
+  let grokEpoch = 0, lastGrokState = ''
   let prevProviders = {}, obsHistory = {}
+  const targetTokens = new Map()
+  const targetOf = (provider, planKey) => {
+    if (!provider || !planKey) return ''
+    const k = provider + '|' + planKey
+    let tok = targetTokens.get(k)
+    if (!tok) {
+      tok = 'pt-' + randomBytes(8).toString('hex')
+      targetTokens.set(k, tok)
+    }
+    return tok
+  }
   const comparison = createAccountComparison()
+  const trackAgyState = () => {
+    const next = ok ? `${good?.agyConnected ? 1 : 0}|${good?.agyMismatched ? 1 : 0}|${good?.agyKey || ''}` : 'err'
+    if (next !== lastAgyState) { lastAgyState = next; agyEpoch++ }
+  }
+  const trackGrokState = () => {
+    const gc = ok ? good?.grokContext : null
+    const next = ok && gc?.eligible
+      ? `1|${gc.bindingKey}|${gc.windowSig}`
+      : ok ? `0|${gc?.connected ? 1 : 0}|${gc?.mismatched ? 1 : 0}|${gc?.hasOrcaPlan ? 1 : 0}` : 'err'
+    if (next !== lastGrokState) { lastGrokState = next; grokEpoch++ }
+  }
   return {
     refresh(force = false) {
       if (!force && flight) return flight
@@ -239,6 +304,8 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
         if (mine !== turn || gen !== seq) return false
         try {
           good = parse(r, claudeConfig, readText, clock()); ok = true
+          trackAgyState()
+          trackGrokState()
           try { comparison.replace(r, good.accountIds, clock()) } catch { comparison.clear() }
           for (const id of new Set([...Object.keys(prevProviders), ...Object.keys(obsHistory), ...Object.keys(good.providers || {})])) {
             const p = good.providers?.[id]
@@ -273,7 +340,7 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
               }
             }
           }
-        } catch { ok = false }
+        } catch { ok = false; trackAgyState(); trackGrokState() }
         readAt = clock()
         if (flight === run) flight = null
         return ok
@@ -281,7 +348,7 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
       return run
     },
     // Usage was turned off: an answer still on its way opens no file and counts for nothing.
-    stop() { turn++; seq++; flight = null; readAt = 0; good = null; ok = false; prevProviders = {}; obsHistory = {}; comparison.clear() },
+    stop() { turn++; seq++; agyEpoch++; lastAgyState = ''; grokEpoch++; lastGrokState = ''; flight = null; readAt = 0; good = null; ok = false; prevProviders = {}; obsHistory = {}; targetTokens.clear(); comparison.clear() },
     // {limits, plan}: plan is '' when the provider has an account whose plan is not known now, and
     // undefined when there is nothing to name.
     view(provider, series) {
@@ -290,7 +357,7 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
       const known = ok ? good.has[provider] || !!e : !!e || own
       return { limits, plan: ok && e?.plan ? e.plan : known ? '' : undefined }
     },
-    providerViews({ series = null, agyLimits = [], geminiPlan = '', credit = null, tokenProviders = new Set(), runningByAgent = {}, now = clock() } = {}) {
+    providerViews({ series = null, agyLimits = [], geminiPlan = '', grokPlan = '', credit = null, tokenProviders = new Set(), runningByAgent = {}, now = clock(), customPlans = {}, planBindings = null, askGemini = 'limits' } = {}) {
       const parsed = {}
       for (const [id, p] of Object.entries(good?.providers || {})) parsed[id] = { ...p, limits: (p.limits || []).map(l => ({ ...l })) }
       for (const p of ['claude', 'codex']) {
@@ -304,13 +371,15 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
           if (!ok && parsed[p].connected) { parsed[p].unreadable = true; if (!parsed[p].reason) parsed[p].reason = 'Could not read' }
         } else if (v.limits.length || v.plan !== undefined) {
           parsed[p] = {
-            id: p, name: p === 'claude' ? 'Claude' : 'Codex', plan: v.plan || '', status: ok ? 'ok' : 'error',
+            id: p, name: p === 'claude' ? 'Claude' : 'Codex', plan: v.plan || '', planBy: v.plan ? 'orca' : '', status: ok ? 'ok' : 'error',
             connected: true, unreadable: !ok, fetching: false, reason: !ok ? 'Could not read' : '',
             readAt: v.limits[0]?.at || 0, source: 'orca', accounts: null,
             limits: v.limits.map(l => ({ ...l, label: windowLabel(l.window), source: l.source || 'orca' })), money: null
           }
         }
       }
+      const planAccountKeys = ok ? Object.fromEntries(Object.entries(good?.accountKeys || {}).map(([id, ak]) => [id, opaquePlanAccountKey(id, ak)]).filter(([, k]) => !!k)) : {}
+      const planTargets = ok ? Object.fromEntries(Object.entries(planAccountKeys).map(([id, pk]) => [id, targetOf(id, pk)]).filter(([, t]) => !!t)) : {}
       const views = buildProviderViews({
         parsed,
         previous: prevProviders,
@@ -320,21 +389,45 @@ export function createAccounts({ read, claudeConfig = '', clock = Date.now, read
         accountIds: good?.accountIds || {},
         agyLimits,
         geminiPlan,
+        grokPlan,
         credit,
         tokenProviders,
         runningByAgent,
         now,
-        accountsOk: ok
+        accountsOk: ok,
+        customPlans,
+        planBindings,
+        planAccountKeys,
+        planTargets,
+        managedRosters: good?.managedRosters || {},
+        askGemini
       })
       if (ok) good?.creditDetail?.remember(views.providers)
       if (ok) comparison.remember(views.providers, series)
       return views
     },
+    planKey(provider) { return ok ? opaquePlanAccountKey(provider, good?.accountKeys?.[provider]) : '' },
+    planKeys() { return ok ? Object.fromEntries(Object.entries(good?.accountKeys || {}).map(([id, ak]) => [id, opaquePlanAccountKey(id, ak)]).filter(([, k]) => !!k)) : {} },
+    planTarget(provider) { const pk = ok ? opaquePlanAccountKey(provider, good?.accountKeys?.[provider]) : ''; return pk ? targetOf(provider, pk) : '' },
+    planTargets() { return ok ? Object.fromEntries(Object.entries(good?.accountKeys || {}).map(([id, ak]) => { const pk = opaquePlanAccountKey(id, ak); return [id, pk ? targetOf(id, pk) : ''] }).filter(([, t]) => !!t)) : {} },
+    hasAutoPlan(provider) {
+      if (!ok || !good) return false
+      const p = good.providers?.[provider]
+      return !!(p && p.connected && !p.mismatched && !p.unreadable && sanitizePlanLabel(p.plan))
+    },
     localComparisons: (providers, hidden) => ok && !flight ? comparison.forView(providers, hidden, clock()) : {},
     localCodexCredits: providers => ok && !flight ? good?.creditDetail?.forView(providers, clock()) ?? null : null,
-    agyLimits: series => !good?.agyConnected ? [] : seriesLimits(series, 'antigravity', good?.agyId).map(l => ({ ...l, stale: !ok || !!good?.agyMismatched, fromSeries: true })),
+    agyLimits: series => (!ok || !good?.agyConnected || good?.agyMismatched || !good?.agyKey) ? [] : seriesLimits(series, 'antigravity', good?.agyId).map(l => ({ ...l, stale: false, fromSeries: true })),
     get agySignedOut() { return ok && !good?.agyConnected },
-    get agyKey() { return ok ? good.agyKey : '' }
+    get agyMismatched() { return ok && !!good?.agyMismatched },
+    get agyKey() { return ok ? good.agyKey : '' },
+    get agyEpoch() { return agyEpoch },
+    get grokContext() {
+      if (!ok || !good?.grokContext) {
+        return { eligible: false, hasOrcaPlan: false, connected: false, mismatched: false, bindingKey: '', windowSig: '', updatedAt: 0, email: '', periods: {}, epoch: grokEpoch }
+      }
+      return { ...good.grokContext, epoch: grokEpoch }
+    }
   }
 }
 

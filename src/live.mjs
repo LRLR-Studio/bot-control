@@ -78,23 +78,79 @@ export function mapMessage(row) {
 
 // DB item statuses to the CLI's: `working` is shown as in_progress.
 const STATUS = { planned: 'planned', working: 'in_progress', waiting: 'waiting', needs_you: 'needs_you', done: 'done', canceled: 'canceled' }
-// A question event's asked options: [{prompt, options: [label], recommended}].
+// Canonical Orca bot-item event ID: normalizes SQLite numeric 501 / "501" and CLI "e501" to "e501".
+export function normalizeEventId(raw) {
+  if (raw === null || raw === undefined) return ''
+  const s = String(raw).trim()
+  if (!s) return ''
+  const m = /^e?(\d+)$/i.exec(s)
+  return m ? 'e' + m[1].replace(/^0+(?=\d)/, '') : s.slice(0, 128)
+}
+// A question event's asked options: [{prompt, options: [label], recommended, multi?}].
 function asked(question) {
   const qs = parse(question).ask?.questions
   return Array.isArray(qs) ? qs.slice(0, 8).map(q => ({
     prompt: String(q?.prompt || ''),
     options: (Array.isArray(q?.options) ? q.options : []).slice(0, 8).map(o => String(o?.label ?? o ?? '')),
-    recommended: Number.isInteger(q?.recommended) ? q.recommended : null
+    recommended: Number.isInteger(q?.recommended) ? q.recommended : null,
+    ...(q?.multi === true ? { multi: true } : {})
   })) : []
 }
+// Determines whether owner comments after `question_event` provide concrete evidence of a partial
+// answer to this specific multi-question bundle. Ordinary/plain comments or unrelated text never
+// trigger `partiallyAnswered: true`; indeterminate prose withholds the hint (`undefined`).
+export function isPartialAnswerEvidence(questionData, eventId, commentRows) {
+  const qs = asked(questionData)
+  if (qs.length <= 1) return false
+  const rows = Array.isArray(commentRows) ? commentRows : []
+  if (!rows.length) return false
+  const canonId = normalizeEventId(eventId)
+  const prompts = qs.map(q => q.prompt.trim().toLowerCase()).filter(Boolean)
+  const optSet = new Set(qs.flatMap(q => q.options.map(o => o.trim().toLowerCase())).filter(Boolean))
+  let matched = false
+  let indeterminate = false
+  for (const row of rows) {
+    const d = parse(row?.data)
+    if (d.plain === true) continue
+    if (typeof d.answers === 'string') {
+      const ansId = normalizeEventId(d.answers)
+      if (!canonId || ansId !== canonId) continue
+      if (Array.isArray(d.skipped) && d.skipped.length > 0) { matched = false; continue }
+      if (Array.isArray(d.decisions) && d.decisions.some(x => x && typeof x === 'object')) { matched = true; continue }
+      if (typeof d.text === 'string' && d.text.trim()) { matched = true; continue }
+      continue
+    }
+    const txt = typeof d.text === 'string' ? d.text.trim() : ''
+    if (!txt) continue
+    const low = txt.toLowerCase()
+    if (optSet.has(low)) { matched = true; continue }
+    const lines = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    const hasPromptAnswer = lines.some(line => {
+      const ll = line.toLowerCase()
+      return prompts.some(p => {
+        if (!ll.startsWith(p)) return false
+        const rest = line.slice(p.length).trim()
+        return /^(?:→|->|:)\s*\S/.test(rest)
+      })
+    })
+    if (hasPromptAnswer) { matched = true; continue }
+    indeterminate = true
+  }
+  if (matched) return true
+  return indeterminate ? undefined : false
+}
+
 // An `items` row (and its question and wait events: {data, created_at}) as a plain record.
 // waitAt is when the wait started (the wait event's time), used only for how long it has waited.
 // askedAt: the same for its question. Without one the panel only says how long it waited at least.
-export function mapItem(row, question, wait, waitAt = null, askedAt = null) {
+export function mapItem(row, question, wait, waitAt = null, askedAt = null, partiallyAnswered = undefined) {
   const ask = row.status === 'needs_you' && parse(question).ask
   const cut = ask && (ask.context?.length > 4000 || ask.questions?.length > 8 || ask.questions?.some?.(q => q?.options?.length > 8))
+  const eventId = row.status === 'needs_you' ? normalizeEventId(row.question_event) : ''
   return {
     ...(cut ? {outside:true} : {}),
+    ...(eventId ? {eventId} : {}),
+    ...(row.status === 'needs_you' && typeof partiallyAnswered === 'boolean' ? {partiallyAnswered} : {}),
     uid: String(row.uid),
     botId: String(row.owner_bot_id),
     number: Number(row.number),
@@ -134,6 +190,7 @@ const SQL = {
   dispatches: "SELECT d.dispatch_id, d.state, p.presence FROM worker_dispatches d LEFT JOIN worker_presence p USING (dispatch_id) WHERE d.state IN ('starting','ready','stopping')",
   items: 'SELECT uid, number, owner_bot_id, chat_id, title, status, question_event, wait_event, last_event_id, snoozed_until, updated_at, created_at, closed_at FROM items WHERE last_event_id > ? ORDER BY last_event_id',
   event: 'SELECT data, created_at FROM item_events WHERE id = ?',
+  partial: "SELECT data FROM item_events WHERE item_uid = ? AND id > ? AND kind = 'commented' AND json_extract(actor, '$.kind') = 'owner' ORDER BY id LIMIT 20",
   // Worker state changes since the last read, by the row's own change time (ms). Orca writes
   // updated_at in two text forms; unixepoch() reads both.
   workers: "SELECT dispatch_id, state, CAST(round(unixepoch(updated_at, 'subsec') * 1000) AS INTEGER) AS at FROM worker_dispatches WHERE unixepoch(updated_at, 'subsec') * 1000 > ? ORDER BY at LIMIT 500",
@@ -218,7 +275,15 @@ export function createFileReader({ dir = ORCA_DIR, open }) {
         if (rows.length) {
           lastEvent = Number(rows.at(-1).last_event_id)
           const ev = id => id == null ? null : stmt('bot-items.sqlite', 'event').get(id) || null
-          out.items = rows.map(r => { const w = ev(r.wait_event), q = ev(r.question_event); return mapItem(r, q?.data, w?.data, w?.created_at, q?.created_at) })
+          let partialCheck = true
+          const isPartial = (r, q) => {
+            if (!partialCheck || r.status !== 'needs_you' || r.question_event == null) return undefined
+            try {
+              const cRows = stmt('bot-items.sqlite', 'partial').all(r.uid, r.question_event)
+              return isPartialAnswerEvidence(q?.data, normalizeEventId(r.question_event), cRows)
+            } catch { partialCheck = false; return undefined }
+          }
+          out.items = rows.map(r => { const w = ev(r.wait_event), q = ev(r.question_event); return mapItem(r, q?.data, w?.data, w?.created_at, q?.created_at, isPartial(r, q)) })
         }
       }
       if (which.has('orchestration.db') || which.has('bot-work.sqlite') || which.has('agent-session-domain.db')) {

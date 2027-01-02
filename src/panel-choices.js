@@ -15,7 +15,8 @@ const choiceLayout=(()=>{
   const b=target?.closest?.('.dq [data-act=item]');
   return b&&JSON.stringify([b.dataset.bot,b.dataset.number,b.closest('.dq').dataset.task]);
  }
- const focused=area=>area.contains(document.activeElement)&&document.activeElement.matches('.opt,[data-reselect],.dq [data-act=undo]');
+ const DQ_CTL='.opt,[data-reselect],.dq [data-act=undo],.dq .opt-other-in,.dq [data-act=draft-copy],.dq [data-act=draft-open],.dq [data-act=draft-cancel],.dq [data-act=stale-copy],.dq [data-act=stale-dismiss]';
+ const focused=area=>area.contains(document.activeElement)&&document.activeElement.matches(DQ_CTL);
  const inside=(r,x,y)=>r.left<=x&&x<r.right&&r.top<=y&&y<r.bottom;
  const box=el=>el.getBoundingClientRect();
  function release(){
@@ -64,7 +65,7 @@ const choiceLayout=(()=>{
  document.addEventListener('pointerleave',()=>{pointer=spot=track=null;release()});
  document.addEventListener('focusout',e=>{
   // Native Tab can move directly to a neighbour before focusin fires.
-  if(pending.size&&!e.relatedTarget?.matches?.('.opt,[data-reselect]'))setTimeout(release,0);
+  if(pending.size&&!e.relatedTarget?.matches?.(DQ_CTL))setTimeout(release,0);
  },true);
  document.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')spot=track=null},true);
  // Follow content that actually travelled past the pointer, whether by
@@ -188,7 +189,7 @@ const choiceLayout=(()=>{
   if(spot)beforeDraw();
   const q=focused(area)?document.activeElement.closest('.dq'):pointer?.block;
   if(!q||!area.contains(q)||!area.offsetWidth||q.dataset.view!==choiceView()||
-     !q.querySelector('.opt:not(:disabled),[data-reselect],[data-act=undo]:focus')){
+     !q.querySelector('.opt:not(:disabled),[data-reselect],[data-act=undo]:focus,.opt-other-in:not(:disabled)')){
    pending.delete(area);return false;
   }
   if(!pending.has(area)){
@@ -199,12 +200,50 @@ const choiceLayout=(()=>{
   for(const block of area.querySelectorAll('.dq[data-owner]')){
    const t=choiceTask(block),pick=answers.get(block.dataset.owner);
    const changed=!t||[...block.querySelectorAll('.opt')].some(b=>!offered(t,b));
-   if(!changed&&block.dataset.answer===(pick?.id||'')&&block.dataset.phase===(pick?.phase||''))continue;
-   const focus=block.contains(document.activeElement),h=box(block).height;
+   const copiedTag=pick?.phase==='opened'?String(pick?.copied!==false):'';
+   if(!changed&&block.dataset.answer===(pick?.id||'')&&block.dataset.phase===(pick?.phase||'')&&(block.dataset.copied||'')===copiedTag)continue;
+   const activeEl=document.activeElement,focus=block.contains(activeEl),wasTyping=focus&&activeEl.matches('.opt-other-in'),h=box(block).height;
+   const oldTask=block.dataset.task,oldOwner=block.dataset.owner;
    if(changed){
-    block.innerHTML='<button type="button" data-reselect>'+safe(T.ansNotNow)+'</button>';
-    for(const key of ['owner','q','prompt','task','answer'])delete block.dataset[key];
-    if(focus)block.firstChild.focus({preventScroll:true});
+    if(wasTyping)composingInputs.delete(activeEl);
+    const staleHtml=staleForTask(oldTask);
+    const liveTask=wasTyping&&oldTask?taskByKey(oldTask):null;
+    if(wasTyping&&liveTask?.needsYou&&!liveTask.outside&&aKey(liveTask)===oldOwner){
+     // Sequential next question on the same item while user was typing in Other:
+     // show preserved stale draft + clean fresh question immediately, and move focus safely off the new input.
+     const tmp=document.createElement('template');tmp.innerHTML=decisionBlock(liveTask);
+     const next=tmp.content.firstElementChild;
+     for(const key of Object.keys(block.dataset))delete block.dataset[key];
+     Object.assign(block.dataset,next.dataset);
+     block.replaceChildren(...next.childNodes);
+     block.style.removeProperty('height');block.style.removeProperty('overflow');
+     measure(area,pending.get(area));
+     (block.querySelector('[data-act="stale-copy"]')||block.querySelector('[data-act="stale-dismiss"]'))?.focus({preventScroll:true});
+     if(staleHtml)toast(T.ansNotNow);
+     continue;
+    }
+    block.innerHTML=(staleHtml||'')+'<button type="button" data-reselect>'+safe(T.ansNotNow)+'</button>';
+    for(const key of ['owner','q','event','prompt','task','answer','phase','copied','multi','bundle'])delete block.dataset[key];
+    if(focus)(block.querySelector('[data-act="stale-copy"]')||block.querySelector('[data-reselect]'))?.focus({preventScroll:true});
+   }else if(wasTyping){
+    // Keep the active Other textarea node, focus, selection, and Korean IME composition intact
+    // when another window posts an opened/answer notice on the same question.
+    if(block===q&&pick&&!mineIds.has(pick.id)&&heldPick(pick))toast(T.ansAlready);
+    const tmp=document.createElement('template');tmp.innerHTML=decisionBlock(t);
+    const next=tmp.content.firstElementChild;
+    block.dataset.answer=next.dataset.answer||'';
+    block.dataset.phase=next.dataset.phase||'';
+    block.dataset.copied=next.dataset.copied||'';
+    const curFoot=block.querySelector('.dq-foot'),nextFoot=next.querySelector('.dq-foot');
+    if(curFoot&&nextFoot)curFoot.replaceWith(nextFoot);
+    const disabledAll=!!(data?.cached||heldPick(pick)||!answersReady);
+    for(const opt of block.querySelectorAll('.opt'))opt.disabled=disabledAll;
+    const draftBox=block.querySelector('.dq-draft');
+    if(draftBox){
+     if(heldPick(pick))draftBox.hidden=true;
+     else syncDraftDom(t,activeEl);
+    }
+    continue;
    }else{
     if(block===q&&pick&&!mineIds.has(pick.id)&&heldPick(pick))toast(T.ansAlready);
     // Other windows, Undo and the countdown must remain current here too.
@@ -231,10 +270,11 @@ const choiceLayout=(()=>{
   if(!a||!b)return false;
   if(a===b)return true;
   const x=a.closest('.dq')?.dataset,y=b.closest('.dq')?.dataset;
-  return x&&y&&x.owner===y.owner&&x.task===y.task&&x.q===y.q&&x.prompt===y.prompt&&a.dataset.choice===b.dataset.choice;
+  return x&&y&&x.owner===y.owner&&x.task===y.task&&x.q===y.q&&(x.event||'')===(y.event||'')&&x.prompt===y.prompt&&(a.dataset.qIndex||'')===(b.dataset.qIndex||'')&&a.dataset.choice===b.dataset.choice;
  }
  function moved(e){
   if(!e.detail)return false;
+  if(e.target.closest?.('[data-act="stale-copy"],[data-act="stale-dismiss"]'))return false;
   const x=e.clientX,y=e.clientY,b=e.target.closest?.('.opt');
   if(near(x,y)&&spot.item&&spot.item!==original(e.target))return true;
   if(near(x,y)&&(spot.blocked&&b||changed(b)))return true;
@@ -291,9 +331,12 @@ const choiceLayout=(()=>{
   const count=group.querySelector('.cnt');
   if(count)count.textContent=next?.querySelector('.cnt')?.textContent||'0';
   if(work)area.querySelector('.summary').replaceWith(tmp.content.querySelector('.summary'));
+  const staleNext=tmp.content.querySelector('.dq-stale-wrap'),staleNow=area.querySelector('.dq-stale-wrap');
+  if(staleNow&&staleNow!==group.nextSibling)staleNow.remove();
   while(group.nextSibling)group.nextSibling.remove();
+  if(staleNext)group.after(staleNext);
   next?.remove();
-  for(const el of [...tmp.content.children])if(!el.matches('.scope-bar'))area.append(el);
+  for(const el of [...tmp.content.children])if(!el.matches('.scope-bar,.dq-stale-wrap'))area.append(el);
  }
  function scrolledTo(e){
   if(!spot?.scrolling||spot.blocked||!near(e.clientX,e.clientY))return false;

@@ -33,7 +33,8 @@ import { networkInterfaces } from 'node:os'
 import { extname } from 'node:path'
 import { cleanPlans } from './plans.mjs'
 import { LSOF_BIN, TAILSCALE_BINS } from './paths.mjs'
-import { ALLOWED_REASONS, SAFE_REASONS, sanitizeText } from './usage-agents.mjs'
+import { ALLOWED_REASONS, canonicalAgyPoolGroup, canonicalLimitLabel, canonicalWindowKey, limitPool, SAFE_REASONS } from './usage-agents.mjs'
+import { formatTrustedGrokCliPlan, SAFE_PLAN_BY, SAFE_PLAN_REASONS, SAFE_PLAN_SOURCES, sanitizePlanLabel } from './usage-plans.mjs'
 import './state.js'
 import './layout.js'
 const { safePlaceName } = globalThis.BotState
@@ -41,7 +42,7 @@ const { safePlaceName } = globalThis.BotState
 export const WEB_HOST = '127.0.0.1'
 export const WEB_PORT = 47632
 export const READ_REQUESTS = ['status', 'snapshot', 'messages', 'usage', 'usageBot', 'saved', 'art', 'plans']
-export const ACTION_REQUESTS = ['openChat', 'openItem', 'openWorker', 'answer', 'answerUndo', 'answers', 'webState', 'webOpen', 'prefs', 'setPrefs', 'layoutForm', 'setLayout', 'setPicture', 'undoLayout', 'setOwnerName']
+export const ACTION_REQUESTS = ['openChat', 'openItem', 'copyAnswer', 'openWorker', 'answer', 'answerUndo', 'answers', 'webState', 'webOpen', 'prefs', 'setPrefs', 'layoutForm', 'setLayout', 'setPicture', 'undoLayout', 'setOwnerName']
 export const COOKIE = '__Host-bc-web'
 export const CSRF_HEADER = 'x-bot-control-csrf'
 export { TAILSCALE_BINS }
@@ -270,18 +271,73 @@ export function createWebView({ log = () => {}, secret = randomBytes(32) } = {})
     return out
   }
   const cleanPace = p => isObj(p) ? pick(p, ['runsOut', 'exhausted', 'hoursLeft', 'beforeResetHours', 'hoursToReset', 'ratePerHour', 'basis']) : null
+  const SAFE_LIMIT_SOURCES = new Set(['orca', 'agy', 'orca+agy', 'opencode'])
   const cleanLimit = l => {
-    const o = pick(l, ['provider', 'window', 'pool', 'label', 'minutes', 'used', 'left', 'resetsAt', 'at', 'stale', 'source', 'notStarted'])
-    if (typeof o.window === 'string') {
-      const cleaned = sanitizeText(o.window, 48)
-      if (!cleaned || cleaned !== o.window.trim()) o.window = cleaned || 'limit'
+    const o = pick(l, ['provider', 'window', 'pool', 'minutes', 'used', 'left', 'resetsAt', 'at', 'stale', 'source', 'notStarted'])
+    if (typeof o.provider === 'string' && !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(o.provider)) delete o.provider
+    o.window = canonicalWindowKey(typeof o.window === 'string' ? o.window : '', 'limit')
+    if (o.pool !== undefined && o.pool !== 'primary' && o.pool !== 'extra') {
+      o.pool = limitPool(o.provider || '', o.window, '', '')
     }
+    if (o.source !== undefined && !SAFE_LIMIT_SOURCES.has(o.source)) o.source = 'orca'
+    const pg = typeof l.poolGroup === 'string' ? canonicalAgyPoolGroup(l.poolGroup, { strict: true }) : ''
+    if (pg) o.poolGroup = pg
+    if (l.gptPool === 'dedicated') {
+      const provenDedicated = o.provider === 'antigravity' && o.pool === 'extra'
+        && (o.window === 'gpt-5h' || o.window === 'gpt-weekly' || pg === 'GPT' || pg === 'GPT models' || pg === 'GPT-OSS')
+      o.gptPool = provenDedicated ? 'dedicated' : null
+    } else if (l.gptPool === 'shared') {
+      const provenShared = o.provider === 'antigravity' && o.pool === 'extra'
+        && (pg === 'Claude and GPT models' || pg === 'Third-party and GPT models')
+      o.gptPool = provenShared ? 'shared' : null
+    } else if (l.gptPool === null) {
+      o.gptPool = null
+    }
+    o.label = canonicalLimitLabel(o.provider || '', o.window, o.poolGroup || '', o.gptPool ?? null, typeof l.label === 'string' ? l.label : '', o.minutes ?? null)
     if (l.pace !== undefined) o.pace = cleanPace(l.pace)
     return o
   }
   const cleanMoney = m => isObj(m) ? pick(m, ['kind', 'used', 'limit', 'remaining', 'currency', 'start', 'resetsAt', 'day', 'estimate', 'label', 'stale']) : null
+  const SAFE_AUTO_PLAN_BY = new Set(['orca', 'agy', 'claudeConfig', 'grokCli'])
   const cleanProvider = p => {
-    const o = pick(p, ['id', 'name', 'plan', 'connected', 'fetching', 'unreadable', 'readAt', 'source'])
+    const o = pick(p, ['id', 'name', 'connected', 'fetching', 'unreadable', 'readAt', 'source'])
+    const rawSrc = typeof p.planSource === 'string' ? p.planSource : undefined
+    const rawBy = typeof p.planBy === 'string' ? p.planBy : ''
+    const safeReason = typeof p.planReason === 'string' && SAFE_PLAN_REASONS.has(p.planReason) ? p.planReason : ''
+    // Strict allow-list: ONLY verified automatic plans (planSource === 'auto' with trusted
+    // non-layout provenance) and the fixed literal 'Claude API credit' (configured) may expose a
+    // plan string to the read-only browser view. Custom plans expose only the empty local-only
+    // marker; missing/forged planSource or layout provenance never forwards plan text.
+    if (rawSrc === 'auto' && SAFE_AUTO_PLAN_BY.has(rawBy)) {
+      o.plan = rawBy === 'grokCli'
+        ? (p.id === 'grok' && typeof p.plan === 'string' ? formatTrustedGrokCliPlan(p.plan) : '')
+        : (typeof p.plan === 'string' ? sanitizePlanLabel(p.plan) : '')
+      o.planSource = o.plan ? 'auto' : 'none'
+      if (o.plan) o.planBy = rawBy
+      if (safeReason) o.planReason = safeReason
+    } else if (rawSrc === 'custom') {
+      o.plan = ''
+      o.planSource = 'custom'
+      o.planBy = 'layout'
+      o.planReason = safeReason || 'notReported'
+    } else if (rawSrc === 'configured') {
+      if (p.plan === 'Claude API credit') {
+        o.plan = 'Claude API credit'
+        o.planSource = 'configured'
+        o.planBy = 'layout'
+      } else {
+        o.plan = ''
+        o.planSource = 'none'
+      }
+      if (safeReason) o.planReason = safeReason
+    } else {
+      o.plan = ''
+      if (rawSrc === 'none') {
+        o.planSource = 'none'
+        if (rawBy === 'layout') o.planBy = 'layout'
+      }
+      if (safeReason) o.planReason = safeReason
+    }
     if (p.reason) o.reason = SAFE_REASONS.has(p.reason) || ALLOWED_REASONS.has(p.reason) ? p.reason : 'Could not read'
     if (isObj(p.accounts)) o.accounts = pick(p.accounts, ['count', 'active'])
     if (isObj(p.running)) o.running = pick(p.running, ['chats', 'workers'])
@@ -299,6 +355,20 @@ export function createWebView({ log = () => {}, secret = randomBytes(32) } = {})
     const out = only(u, USAGE_KEYS, 'usage')
     if (Array.isArray(out.limits)) out.limits = out.limits.filter(isObj).map(cleanLimit)
     if (Array.isArray(out.providers)) out.providers = out.providers.filter(isObj).map(cleanProvider)
+    if (isObj(out.plans)) {
+      const cleanProvById = Array.isArray(out.providers) ? new Map(out.providers.filter(isObj).map(p => [p.id, p])) : null
+      const cleanPlansMap = {}
+      if (cleanProvById) {
+        for (const [k, v] of Object.entries(out.plans)) {
+          if (!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(k) || typeof v !== 'string') continue
+          const cp = cleanProvById.get(k)
+          if (!cp || cp.planSource !== 'auto' || !cp.plan) continue
+          const cleaned = sanitizePlanLabel(v)
+          if (cleaned && cleaned === cp.plan) cleanPlansMap[k] = cp.plan
+        }
+      }
+      out.plans = cleanPlansMap
+    }
     if (Array.isArray(out.unconnected)) out.unconnected = out.unconnected.filter(isObj).map(x => pick(x, ['id', 'name']))
     if (Array.isArray(out.agents)) out.agents = out.agents.filter(isObj).map(a => pick(a, ['bot', 'today', 'week', 'chat', 'worker', 'models', 'byAgent']))
     if (Array.isArray(out.models)) out.models = out.models.filter(isObj).map(m => pick(m, ['id', 'provider', 'hours', 'days']))

@@ -1,7 +1,7 @@
 /* 0.11.0: the browser view (src/web.js). Read-only: the buttons that act in Orca are hidden; the
    ones that also show state (a card's "● Chat | ● 2 workers", work chips) stay and a press says
    "view only". The connection bar sits over the page at the bottom and never moves it. */
-.bc-web .dq .opt:not(.on),.bc-web .dq .opts:not(:has(.opt.on)),.bc-web .dq-foot .lnk,.bc-web:not(.bc-chats) .pk-chat,.bc-web #peek .pk-arr,.bc-web:not(.bc-chats) .d-head .chat,
+.bc-web .dq .opt:not(.on),.bc-web .dq .opts:not(:has(.opt.on)),.bc-web .dq .opt-other,.bc-web .dq .dq-draft,.bc-web .dq .dq-stale,.bc-web .dq-stale-wrap,.bc-web .dq-foot .lnk,.bc-web:not(.bc-chats) .pk-chat,.bc-web #peek .pk-arr,.bc-web:not(.bc-chats) .d-head .chat,
 .bc-web .hov[data-act="item"],.bc-web .ab[data-act="item"],.bc-web:not(.bc-chats) .ab[data-act="chat"],.bc-web .ab[data-act="worker"],.bc-web:not(.bc-chats) .d-open .ext{display:none!important}
 .bc-web #peek .pk-btn{cursor:default}
 /* A decision answered in Orca (0.10.4): the chosen option alone, with its spinner, and the panel's own line on
@@ -28,5 +28,6 @@
 .web-conn.wc-ok .wc-dot{background:var(--mint)}
 .web-conn .wc-retry{flex:none;margin-left:auto;padding:2px var(--s2,8px);border:1px solid var(--line);border-radius:var(--r1,4px);background:transparent;color:var(--fg);font:inherit;cursor:pointer;min-height:28px}
 .web-conn .wc-retry[hidden]{display:none}
-/* The toast sits above the bar while both show. */
+/* The toast sits above the bar while both show, and the page keeps bottom clearance for the shared Usage footer. */
+html.bc-web:not([data-web-conn="live"]) #app{padding-bottom:calc(var(--pad) + var(--web-conn-h,48px) + var(--s4) + env(safe-area-inset-bottom,0px))}
 html.bc-web:not([data-web-conn="live"]) #toast{bottom:calc(var(--s4,16px) + var(--web-conn-h,48px) + 8px + env(safe-area-inset-bottom,0px))}

@@ -6,7 +6,7 @@ const FRESH = 20 * 60000, RETENTION = 14 * 86400000
 export const windows = {
   claude: ['session', 'weekly', 'fableWeekly', 'monthly'],
   codex: ['session', 'weekly', 'monthly'],
-  antigravity: ['gemini-5h', 'gemini-weekly', '3p-5h', '3p-weekly', 'gemini-pro', 'gemini-flash'],
+  antigravity: ['gemini-5h', 'gemini-weekly', '3p-5h', '3p-weekly', 'gpt-5h', 'gpt-weekly', 'gemini-pro', 'gemini-flash'],
   opencode: []
 }
 export const validTime = (at, now) => Number.isSafeInteger(at) && at > 0 && at <= now && now - at <= RETENTION

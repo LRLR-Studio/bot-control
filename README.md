@@ -128,11 +128,11 @@ whatever the list in Orca says. This is what it does:
   **Change it with your AI** copies instructions only when pressed. Paste them into the assistant you choose.
   For examples and the read-only checker, see [the AI guide](docs/for-ai.md). Browser choices stay on that device.
   The optional remaining usage file keeps its separate destination checks.
-- **It starts** the `orca` command, and `agy` for your Gemini limits if you have it. When you press something, it can start `open` to open an item or
+- **It starts** the `orca` command, and `agy` for your Gemini limits if you have it. An optional **Grok plan** check (off by default) can run local `grok whoami --format json` and `grok usage --json` only when Orca omits Grok’s plan, verifying email, period and reset time in memory. When you press something, it can start `open` to open an item or
   `pbcopy` to put text on your clipboard. `tailscale` and `lsof` run only in the unsupported browser view.
-- **It sends nothing to the internet itself.** `agy` asks Google for your limits. If you have bots on a paired computer, Orca asks that computer.
+- **It sends nothing to the internet itself.** `agy` asks Google for your limits, and `grok` asks xAI only if you turn **Grok plan** on. If you have bots on a paired computer, Orca asks that computer.
 
-You can turn off the prompts, the token counts, the Gemini limits and the questions to paired computers in the settings, under **What is read**.
+You can turn off the prompts, the token counts, the Gemini limits, the Grok plan check and the questions to paired computers in the settings, under **What is read**.
 The full list of files, programs and times is in [what it reads](docs/what-it-reads.md).
 
 | Orca asks for | Why |
@@ -191,6 +191,9 @@ and open it there. The tab and the side panel are designed to keep separate view
   [why](docs/what-it-reads.md).
 
 ## Updating, turning off, removing
+
+**Updating from 1.3.0 to 1.4.0.** This update adds no Orca permissions, commands, shortcuts or panels.
+Usage now appears as one shared footer below both **Bots** and **Work** by default, **Others** reply drafts start on (copying drafts to review and submit in Orca), and the optional **Grok plan** local CLI check starts off. See the [changelog](CHANGELOG.md#140) for details.
 
 **Updating from 1.2.0 to 1.3.0.** This update adds no Orca permissions, commands, shortcuts or panels.
 The new **Even pace guide** starts off. **Completed workers** shows the ten most recent completions per bot

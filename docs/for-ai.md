@@ -24,7 +24,7 @@ A broken file leaves the last readable layout on screen. A bad presentation fiel
 
 With `look.language` set to `auto`, the panel uses Orca’s language. After the worker starts, the status bar and desktop notifications can appear in English until a panel opens and provides its locale. The read-only web view follows the browser language by default and keeps its language choice in that browser. Changing the web language does not change the host setting.
 
-Use nested objects. For example `look.theme` means `{"look":{"theme":"dark"}}`. The choices below use the stored spelling. The panel presets change only presentation. Standard and Reset look and map restore all presentation defaults, including text size, map view, list filters, folds and colours. They leave reading choices, identity, status bar and notifications alone. Simple reduces motion and detail. Everything favours details and worker cards. Find a bot temporarily shows the list. Clear the query and press Escape to leave search. Choosing a view explicitly sets the preferred view. For closer rows choose `look.density=compact`. The separate `list.look=compact` selects the one-line format.
+Use nested objects. For example `look.theme` means `{"look":{"theme":"dark"}}`. The choices below use the stored spelling. The panel presets change only presentation. Standard and Reset look and map restore all presentation defaults, including text size, map view, list filters, folds and colours. They leave reading choices, identity, status bar and notifications alone. Simple reduces motion and detail. Everything favours details and worker cards. Find a bot temporarily shows the list. Clear the query and press Escape to leave search. Choosing a view explicitly sets the preferred view. For closer rows choose `look.density=compact`. The separate `list.look=compact` selects the one-line format. By default, Usage appears as one shared footer below both Bots and Work; set `look.hideUsage` to `"on"` to hide it or `look.tabOrder` to `"usageFirst"` to place it above both views.
 
 <!-- start choices -->
 | Path | Choices | Default | Where | Meaning |
@@ -52,10 +52,12 @@ Use nested objects. For example `look.theme` means `{"look":{"theme":"dark"}}`. 
 | `look.botDetails` | "chats", "tasks" | `"chats"` | menu | Group workers by chat or start with Now. |
 | `look.completedPreview` | "10", "5", "20" | `"10"` | menu | Preview the latest completed workers per bot in the last 24 hours. Show more reveals the rest. |
 | `usage.view` | "table", "timeline" | `"table"` | menu | Compare providers or show reset times. |
+| `usage.display` | "left", "used" | `"left"` | menu | Show rate limits as percentage left or percentage used. |
 | `usage.paceGuide` | "off", "on" | `"off"` | menu | In agent details, show how much is left versus an even pace and the average rate allowed until reset. |
 | `look.timeline` | "off", "on" | `"off"` | menu | Add a List and Timeline switch to Work: when each bot’s workers ran and what waited for you in the last 24 hours. |
 | `look.putOff` | "off", "on" | `"off"` | menu | Leave a waiting decision out for an hour or until tomorrow, also from the status bar and alerts. In this Orca only. Nothing is sent. |
 | `look.answerTimes` | "off", "on" | `"off"` | menu | Show how long each decision has waited, and how long your answer took. |
+| `look.otherReply` | "on", "off" | `"on"` | menu | Show an inline Other field on question cards to draft, review, copy, and finish in the original Orca item. |
 | `map.layout` | "scatter", "orbit" | `"scatter"` | menu | Arrange ungrouped bots. |
 | `map.groupCircles` | "on", "off" | `"on"` | menu | Outline groups. |
 | `map.projectAreas` | "off", "on" | `"off"` | menu | Colour project areas on All. |
@@ -66,9 +68,9 @@ Use nested objects. For example `look.theme` means `{"look":{"theme":"dark"}}`. 
 | `read.prompts` | "on", "off" | `"on"` | menu | Show prompt lines and allow Detailed previews. |
 | `look.fontSize` | "normal", "large", "small" | `"normal"` | menu | Scale text outside the fixed map cards. |
 | `look.density` | "normal", "compact", "roomy" | `"normal"` | menu | Change list and detail spacing. |
-| `look.tabOrder` | "default", "workFirst", "usageFirst" | `"default"` | file | Place Work or Usage first. |
+| `look.tabOrder` | "default", "workFirst", "usageFirst" | `"default"` | file | Place Work first in the tabs, or place Usage above Bots and Work. |
 | `look.hideWork` | "off", "on" | `"off"` | file | Hide the Work tab. |
-| `look.hideUsage` | "off", "on" | `"off"` | file | Hide the tab without changing background export. Use read.usage to stop reading. |
+| `look.hideUsage` | "off", "on" | `"off"` | file | Hide the Usage footer on Bots and Work without changing background export. Use read.usage to stop reading. |
 | `look.hiddenBots` | list of strings | `[]` | file | Bot IDs to omit from Bots. Work and decisions remain available. |
 | `look.accent` | #rrggbb or empty | `""` | file | Highlight controls with a six-digit hex colour. |
 | `look.needsColor` | #rrggbb or empty | `""` | file | Colour for waiting decisions. |
@@ -107,6 +109,8 @@ Use nested objects. For example `look.theme` means `{"look":{"theme":"dark"}}`. 
 | seats | A local filename for existing fixed places. Do not invent seat data. |
 | usage.marks | Local filenames for claude, codex and gemini. A logo or mark can also be an object with file and style (plain, tint or plate). |
 | usage.askGemini | "limits" by default, "no" to stop or "limits and plan" to query the plan too. The latter creates an empty agy conversation. |
+| usage.askGrok | "no" by default, or "plan" to run local `grok whoami --format json` and `grok usage --json` only when Orca omits Grok’s plan. Runs in a minimal environment under a shared 8-second cap, verifies exact email before and after `usage` plus period and reset time in memory only, never overrides an Orca-verified plan or usage limits, and never stores emails or raw output. Switching or signing out of only the local `grok` CLI without an Orca account or reset-cycle change is picked up on manual Refresh, reset rollover or cache expiry (up to 6 hours). |
+| usage.plans | Optional fallback plan labels keyed by provider id (for example `{"grok":"SuperGrok Heavy"}`, up to 20 entries, 40 characters each, no emails, paths, ids or keys). Can be set, edited or cleared directly from an agent's expanded Usage details in the local Orca panel (verified against the active account from edit start through save, clear and undo, and bound to its opaque fingerprint; unidentifiable accounts or unavailable storage block invalid saves with a reason while preserving existing values and allowing safe clearing; if Orca reports no account cues for a provider, the manual label cannot be separated per account and always stays marked as Custom). Shown locally and marked as Custom only when automatic verification is unavailable; never overrides a provider-verified plan, account switch, error or stale reading, never sends arbitrary text or account keys to the read-only browser view, and is never written to `remaining-usage.json`. |
 | usage.apiCredit, usage.notes | Credit has monthlyUsd and an ISO since date. Up to five named notes with ends or note are copied into the remaining file. |
 | usage.remainingFile | "auto" updates a pre-existing export. false stops it. true or a safe JSON destination inside the home folder enables writing. Never change without permission. |
 | otherComputers | true by default. false stops requests to paired computers. |
@@ -137,9 +141,10 @@ All three start off. They change only what is shown here, never an item or an an
 - `look.timeline` "on" adds a List and Timeline switch to Work. The timeline covers the last 24 hours from what the panel already has. Striped bars have an approximate time, and a blank means no record. It never means the bot was idle.
 - `look.putOff` "on" adds buttons to put a waiting decision off for an hour or until 09:00 tomorrow. It applies to this Orca only. Until then it is not in the decision counts, the status bar, the next decision command or the alerts for new decisions. All windows of this Orca show the same. It returns at that time, when brought back by hand or when the bot asks something else. An alert already shown is not repeated. The bot still waits and nothing is sent. If the list cannot be read, every decision shows. Which decisions are put off is not a setting: do not add them to the file.
 - `look.answerTimes` "on" shows how long a decision has waited. "At least" means the time of the question is not known. After an answer sent here it shows how long that took, until the bot moves on.
+- `look.otherReply` "on" (default) shows an inline **Other** custom-answer field on question cards in Work and Bot details, alongside multi-question bundles and multi-select choices. Because Orca plugins do not expose an official direct owner-answer API for custom, multi-select or multi-question replies, Bot Control never auto-sends them or disguises a handoff message as a formal answer: it preserves your draft across live updates, formats the reply in Orca’s own format for review and copy, and opens the verified original Orca item (`bot`, item number, task UID, question signature and question event) to finish there. Set `look.otherReply` to `"off"` to hide the inline Other box while keeping multi-question and multi-select review.
 - `usage.paceGuide` "on" adds a separate even-pace reference line inside expanded agent details (remaining percentage-point delta versus an even schedule and average percentage points per hour allowed until reset). It stays distinct from the burn-rate estimate and hides whenever a limit is stale, unreadable, loading, not started, past reset, or has an unknown window length.
 
-The browser view can show the timeline and the waiting times. It cannot put a decision off.
+The browser view can show the timeline and the waiting times. It cannot put a decision off, edit custom answers, copy, or send replies.
 
 ## Examples
 
@@ -172,3 +177,5 @@ Each fragment is a narrow merge into existing settings.
 25. “Let me put decisions off until tomorrow” → `{"look":{"putOff":"on"}}`
 26. “Show how long decisions wait” → `{"look":{"answerTimes":"on"}}`
 27. “Show even-pace reference in usage details” → `{"usage":{"paceGuide":"on"}}`
+28. “Hide the inline Other answer box on question cards” → `{"look":{"otherReply":"off"}}`
+29. “Label my Grok plan as SuperGrok Heavy when Orca does not report it” → `{"usage":{"plans":{"grok":"SuperGrok Heavy"}}}` (displayed locally as Custom only while automatic verification is unavailable; never inferred from model, spend or usage percent, and never sent to the web view)

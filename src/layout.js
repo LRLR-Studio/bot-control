@@ -18,9 +18,10 @@
 //       "label", "icon": one of ICONS in panel.js, "was": ["an older name"], "seat": "a name in the seats file" } },
 //   "seats": "seats.json",
 //   "usage": { "marks": { "claude|codex|gemini": "a.svg" | { "file": "a.svg", "style": "plain|tint|plate" } },
-//       "apiCredit": { "monthlyUsd": 50, "since": "2026-05-01T09:00:00+02:00" }, "askGemini": "limits|limits and plan|no",
+//       "apiCredit": { "monthlyUsd": 50, "since": "2026-05-01T09:00:00+02:00" }, "askGemini": "limits|limits and plan|no", "askGrok": "no|plan",
 //       "remainingFile": "auto" | true | false | "~/a folder/a name.json" (paths.mjs remainingFileAt),
-//       "notes": { "my_trial": { "ends": "2026-12-31", "note": "trial" } } },
+//       "notes": { "my_trial": { "ends": "2026-12-31", "note": "trial" } },
+//       "plans": { "grok": "SuperGrok Heavy" } },
 //   "otherComputers": true | false,
 //   "web": { "on": true, "devices": ["<the name Tailscale's MagicDNS gives a device>"] } }
 // The seats file holds places found ahead of time: { "spheres": {}, "seats": {}, "turn": {}, "tall": {}, "tallTurn": {} }, each may be left out.
@@ -81,7 +82,7 @@ const file = v => typeof v === 'string' ? v.slice(0, 100) : ''
 
 const drawn = v => { const p = isObj(v) ? v : { file: v }; return file(p.file) ? { file: file(p.file), style: STYLES.includes(p.style) ? p.style : 'plain' } : null } // a picture and how it is drawn
 
-const EMPTY = Object.freeze({ projects: [], more: 0, shared: { title: 'Shared', icon: '', defaultTitle: true }, owner: { names: [], photo: '' }, bots: [], seats: '', usage: Object.freeze({ apiCredit: null, askGemini: 'limits', remainingFile: 'auto', notes: Object.freeze({}) }), otherComputers: true, web: Object.freeze({ on: false, devices: '', usageDetails: false }), marks: Object.freeze({}), odd: [], skipped: [] })
+const EMPTY = Object.freeze({ projects: [], more: 0, shared: { title: 'Shared', icon: '', defaultTitle: true }, owner: { names: [], photo: '' }, bots: [], seats: '', usage: Object.freeze({ apiCredit: null, askGemini: 'limits', askGrok: 'no', remainingFile: 'auto', notes: Object.freeze({}), plans: Object.freeze({}) }), otherComputers: true, web: Object.freeze({ on: false, devices: '', usageDetails: false }), marks: Object.freeze({}), odd: [], skipped: [] })
 // The part about reading. odd: the fields with a value nobody understands, told on the screen.
 const isDay = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().startsWith(v) // 31 February is none
 function readUsage(raw, skipped) {
@@ -90,8 +91,27 @@ function readUsage(raw, skipped) {
   const bad = odd.length > 0
   const c = one(u, 'apiCredit', 'usage.apiCredit', c => isObj(c) && Number.isFinite(c.monthlyUsd) && c.monthlyUsd > 0 && typeof c.since === 'string' && Number.isFinite(Date.parse(c.since)), null, null)
   return { usage: { apiCredit: c && { monthlyUsd: c.monthlyUsd, since: Date.parse(c.since) }, askGemini: bad ? 'no' : one(u, 'askGemini', 'usage.askGemini', v => ['limits', 'limits and plan', 'no'].includes(v), 'limits', 'no'),
-    remainingFile: bad ? false : one(u, 'remainingFile', 'usage.remainingFile', v => typeof v === 'boolean' || v === 'auto' || typeof v === 'string' && v.length <= 1000 && /^[~/].*\.json$/.test(v), 'auto', false), notes: readNotes(u, skipped) },
+    askGrok: bad ? 'no' : one(u, 'askGrok', 'usage.askGrok', v => ['no', 'plan'].includes(v), 'no', 'no'),
+    remainingFile: bad ? false : one(u, 'remainingFile', 'usage.remainingFile', v => typeof v === 'boolean' || v === 'auto' || typeof v === 'string' && v.length <= 1000 && /^[~/].*\.json$/.test(v), 'auto', false), notes: readNotes(u, skipped), plans: readPlans(u, skipped) },
   otherComputers: one(raw, 'otherComputers', 'otherComputers', v => typeof v === 'boolean', true, false), odd }
+}
+// User-specified fallback plan labels shown only when a provider's plan cannot be verified automatically.
+// Always distinguished from verified plans in the UI and never written to remaining-usage.json.
+const MAX_PLANS = 20, PLAN_MAX = 40
+const PLAN_SENTINEL = /^(?:unknown|none|null|undefined|default|unspecified|n\/a|-+)$/i
+const PLAN_SECRET = /(?:[\w.+-]+@[\w-]+(?:\.[\w-]+)*|(?:~|\/(?:Users|home|private|var|tmp|opt|Applications|Volumes|Library))\/|(?:[A-Za-z]:\\|\\\\[\w.-]+\\)|\b(?:sk|org|key|tok|api|proj|sess|acct|usr|pat)[-_][A-Za-z0-9._-]{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{24,}\b)/i
+function readPlans(u, skipped) {
+  const p = u.plans, out = [], bad = (k, why) => skipped.push('usage.plans.' + (k.length > 40 ? text(k, 39) + '…' : text(k)) + ' ' + why)
+  if (p !== undefined && !isObj(p)) skipped.push('usage.plans is not understood')
+  for (const [k, v] of Object.entries(isObj(p) ? p : {}).slice(0, 40)) {
+    const clean = typeof v === 'string' ? text(v, PLAN_MAX) : ''
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(k) || k in {}) bad(k, 'needs a provider id such as grok')
+    else if (typeof v !== 'string' || !clean || PLAN_SENTINEL.test(clean) || Array.from(v.trim()).length > PLAN_MAX || /[\p{Cc}\p{Cf}]/u.test(v)) bad(k, 'needs a plain plan name of ' + PLAN_MAX + ' characters at most')
+    else if (PLAN_SECRET.test(v)) bad(k, 'must not contain an email, path, id or key')
+    else if (out.length === MAX_PLANS) bad(k, 'is one too many: ' + MAX_PLANS + ' at most')
+    else out.push([k, clean])
+  }
+  return Object.fromEntries(out)
 }
 // Lines of one's own that are copied into remaining-usage.json, beside the ones Bot Control writes there itself (TAKEN).
 const TAKEN = ['claude_api_credit', 'antigravity_gemini', 'antigravity_claude_gpt', 'codex', 'claude_subscription'], MAX_NOTES = 5
@@ -308,5 +328,5 @@ function open(v, bots, shown, all) {
     return [id, { ...b, proj, dock, free, every, hub: false, side: b.side || (dock || every ? 0 : REST), title: free ? '' : b.title }]
   })) }
 }
-root.BotLayout = { ALL, EVERY, EMPTY, SHARED, SIDES, NAMES, REST, GLYPHS, signOf, read, view, cleanView, cleanSeats, table, classifyBots, arrange, MAX_PROJECTS, STYLES, text, madeId, nice, rowsOf, entriesOf, faults }
+root.BotLayout = { ALL, EVERY, EMPTY, SHARED, SIDES, NAMES, REST, GLYPHS, signOf, read, view, cleanView, cleanSeats, table, classifyBots, arrange, MAX_PROJECTS, MAX_PLANS, PLAN_MAX, PLAN_SECRET, PLAN_SENTINEL, STYLES, text, madeId, nice, rowsOf, entriesOf, faults }
 })(globalThis)

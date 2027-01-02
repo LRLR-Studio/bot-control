@@ -71,8 +71,8 @@ function takePrefs(v){
  if(booted&&data&&(other('listLook')||other('prompts')))botList.changed();
  if(booted&&other('botView'))ui.findList=false;
  if(booted&&data&&(other('botView')||other('listFolded')))drawMap();
- if((other('usageView')||other('paceGuide'))&&booted)drawUsage();
- if(booted&&data&&['timeline','putOff','answerTimes'].some(other))render();
+ if((other('usageView')||other('usageDisplay')||other('paceGuide'))&&booted)drawUsage();
+ if(booted&&data&&['timeline','putOff','answerTimes','otherReply'].some(other))render();
  if(MAP_KEYS.some(other))useMapPrefs(mapChoices());
  if(other('usage')&&booted){if(was.usage===null&&next.usage==='full'&&!usageData?.missing)drawUsage();else usageChanged()}
  drawSettings();
@@ -130,7 +130,7 @@ const customView=(()=>{
   for(const [key,name] of Object.entries({accent:'blue',needsColor:'owner',workingColor:'mint',quietColor:'gold',failedColor:'red'})){
    if(prefsNow[key])root.style.setProperty('--'+name,prefsNow[key]);else root.style.removeProperty('--'+name);
   }
-  const host=$('#mapview'),usage=$('#usage');
+  const host=$('.views'),usage=$('#usage');
   if(prefsNow.tabOrder==='usageFirst'&&host.firstElementChild!==usage)host.prepend(usage);
   else if(prefsNow.tabOrder!=='usageFirst'&&host.lastElementChild!==usage)host.append(usage);
   if(other('usageRange')&&prefsNow.usageRange!=='last')ui.usage={...ui.usage,range:prefsNow.usageRange};
@@ -203,8 +203,9 @@ const SET_ROWS=()=>[
  {key:'botDetails',name:I18.t('ui.botDetails'),title:I18.t('ui.groupWorkersByChatOrStartWith'),words:{chats:I18.t('work.list.headings.2'),tasks:I18.t('ui.tasks')}},
  {key:'completedPreview',words:{'5':'5','10':'10','20':'20'}},
  {key:'usageView',name:I18.t('usage.viewLabel'),title:I18.t('ui.howAgentLimitsAreShownUnderUsage'),words:{table:I18.t('usage.viewTable'),timeline:I18.t('usage.viewTimeline')},when:()=>prefsNow.usage!=='off'},
+ {key:'usageDisplay',words:{left:I18.t('usage.modeLeft'),used:I18.t('usage.modeUsed')},when:()=>prefsNow.usage!=='off'},
  {key:'paceGuide',words:{on:I18.t('ui.on'),off:I18.t('ui.off')},when:()=>prefsNow.usage!=='off'},
- ...['timeline','putOff','answerTimes'].map(key=>({key,orca:key==='putOff',words:{on:I18.t('ui.on'),off:I18.t('ui.off')}})),
+ ...['timeline','putOff','answerTimes','otherReply'].map(key=>({key,orca:key==='putOff'||key==='otherReply',words:{on:I18.t('ui.on'),off:I18.t('ui.off')}})),
  ...PREF_LIST.filter(p=>p.show==='menu'&&['density','fontSize','listSort','hideIdle'].includes(p.key)).map(p=>({key:p.key,words:Object.fromEntries(p.values.map(v=>[v,I18.t('choice.'+v)]))})),
  {key:'marks',part:'set-marks',orca:true}, // drawn by panel-setup.js
  {key:'layout',head:I18.t('work.list.map'),name:I18.t('ui.mapLayout'),title:I18.t('ui.howBotsWithoutAProjectOrGroup'),words:{scatter:I18.t('ui.scattered'),orbit:I18.t('ui.orbits')},when:p=>!layoutNow.seats&&(!p.length||p.length===1&&!p[0].groups.length||PROJECT_LIST.includes('shared'))},
@@ -220,6 +221,7 @@ const SET_ROWS=()=>[
  {key:'prompts',name:I18.t('ui.yourPrompts'),help:()=>!prefsNow.prompts?UNSURE():prefsNow.usage==='full'?T.list.promptsUsage:T.list.prompts,words:{on:I18.t('ui.show'),off:I18.t('ui.off')},orca:true},
  // file: kept in the layout file under this name, not with the choices above; Reset leaves it.
  {key:'askGemini',file:true,name:I18.t('ui.geminiLimits'),title:I18.t('ui.askedOfTheAntigravityCliAgy'),help:()=>fileNow('askGemini')==='limits and plan'?I18.t('ui.leavesAnEmptyConversationInAntigravityAgy'):'',words:{limits:I18.t('ui.limits'),'limits and plan':I18.t('ui.limitsAndPlan'),no:I18.t('ui.off')},when:()=>prefsNow.usage!=='off'},
+ {key:'askGrok',file:true,name:I18.t('ui.grokPlan'),title:I18.t('ui.askedOfTheGrokCli'),help:()=>I18.t('ui.grokPlanHelp'),words:{plan:I18.t('ui.plan'),no:I18.t('ui.off')},when:()=>prefsNow.usage!=='off'},
  {key:'otherComputers',file:true,name:I18.t('ui.botsOnPairedComputers'),words:{true:I18.t('ui.on'),false:I18.t('ui.off')}}
 ].map(r=>{
  const p=PREF_LIST.find(c=>c.key===r.key);
@@ -260,10 +262,10 @@ function drawSettings(){
 }
 // The settings stand in the column of the details (asideOn in panel.js): opening one closes the other, without a second slide.
 function setupShown(on){if(!on){setupClosed();ui.setBot=null}ui.setup=on;setEl.hidden=!on;detail.classList.toggle('setup',on);detail.setAttribute('aria-labelledby',on?'s-title':'d-title');$('#settings').setAttribute('aria-expanded',String(on))}
-// Switching to full-screen settings takes the page content out of flow. Do it on
+// Switching between side-by-side and full-screen details/settings changes page flow. Do it on
 // window resize, before the root ResizeObserver measures the document's height.
 addEventListener('resize',()=>{
- if(ui.setup&&!ui.full&&$('#app').clientWidth&&!wide())layoutMode();
+ if(asideOn()&&$('#app').clientWidth&&(ui.full===wide()))layoutMode();
 });
 // setFrom: the button elsewhere that opened them; closing them goes back there while it still stands.
 let setFrom=null;

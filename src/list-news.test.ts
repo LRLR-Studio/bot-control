@@ -30,12 +30,18 @@ test('Now first holds finished rows until both pointer and focus leave',{skip:!h
     const rows="[...document.querySelectorAll('#bot-now .bl-entry')].map(e=>e.dataset.row)"
     const pos="document.querySelector('#bot-now [data-row=id-helper]').getBoundingClientRect().top"
     const before=await p.evalJs(pos)
-    await p.hover('#bot-now .bl-home')
+    const [nx,ny]=await p.hover('#bot-now .bl-home')
     await p.evalJs(live({items:[item('id-harbor-gift',9,'needs_you','Route',{},'Where?')]}))
     await p.waitFor("document.querySelector('#bot-now .bl-finished')")
     assert.deepEqual(await p.evalJs(rows),['id-lead','id-helper','id-harbor-gift'])
     assert.equal(await p.evalJs(pos),before)
+    // With default inline Other input visible at 360px, scroll #bot-now by real wheel while hovering inside it
+    // so id-helper .bl-home is inside #bot-now's visible bounds before pressing it.
+    const dy=await p.evalJs("(()=>{const n=document.querySelector('#bot-now').getBoundingClientRect(),r=document.querySelector('#bot-now [data-row=id-helper] .bl-home').getBoundingClientRect();return r.bottom>n.bottom-4?Math.ceil(r.bottom-n.bottom+60):0})()")
+    if(dy>0){await p.wheel(nx,ny,0,dy);await sleep(100)}
+    assert.ok(await p.evalJs("(()=>{const b=document.querySelector('#bot-now [data-row=id-helper] .bl-home'),r=b.getBoundingClientRect();return document.elementFromPoint(r.left+r.width*.3,r.top+r.height*.25)?.closest('.bl-home')===b})()"))
     await p.press('#bot-now [data-row=id-helper] .bl-home')
+    assert.equal(await p.evalJs("document.activeElement===document.querySelector('#bot-now [data-row=id-helper] .bl-home')"),true)
     await p.mouse('mouseMoved',3,3)
     assert.deepEqual(await p.evalJs(rows),['id-lead','id-helper','id-harbor-gift'])
     await p.key('/')

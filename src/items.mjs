@@ -4,25 +4,27 @@
 import { DAY, SHORT, text, timestamp } from './words.mjs'
 import { requestFor } from './mail.mjs'
 import './state.js'
-const { parseOptions } = globalThis.BotState
+const { parseOptions, normalizeEventId } = globalThis.BotState
 
 // A decision as Orca keeps it (0.6.0): the item list gives `question.decisions`
-// [{question, replies: [{label, recommended}]}], an item's question event `question.ask`
-// {context, questions: [{prompt, options, recommended}]}. Only when neither is there are the options
+// [{question, replies: [{label, recommended}], multi?}], an item's question event `question.ask`
+// {context, questions: [{prompt, options, recommended, multi?}]}. Only when neither is there are the options
 // parsed from the text. context is the text around the question, without the question and options.
 export function askOf(q, status) {
   if (status !== 'needs_you' || !q || typeof q !== 'object') return {options: [], context: ''}
-  const outside = {outside:true, options:[], context:''}
+  const eventId = normalizeEventId(q.eventId)
+  const partiallyAnswered = typeof q.partiallyAnswered === 'boolean' ? q.partiallyAnswered : undefined
+  const outside = {outside:true, options:[], context:'', ...(eventId ? {eventId} : {})}
   if (q.outside || (q.ask?.context?.length || 0) > 4000 || (q.decisions?.length || q.ask?.questions?.length || 0) > 8) return outside
   const t = String(q.text || '')
   const label = o => o?.label ?? o
   let options
   if (Array.isArray(q.decisions) && q.decisions.length) options = q.decisions.slice(0, 8).map(d => {
     const rs = (Array.isArray(d?.replies) ? d.replies : []).slice(0, 8), r = rs.findIndex(x => x?.recommended === true)
-    return {prompt: d?.question || '', options: rs.map(label), recommended: r >= 0 ? r : null}
+    return {prompt: d?.question || '', options: rs.map(label), recommended: r >= 0 ? r : null, ...(d?.multi === true ? {multi: true} : {})}
   })
   else if (Array.isArray(q.ask?.questions) && q.ask.questions.length) options = q.ask.questions.slice(0, 8).map(x => ({prompt: x?.prompt || '',
-    options: (Array.isArray(x?.options) ? x.options : []).slice(0, 8).map(label), recommended: Number.isInteger(x?.recommended) ? x.recommended : null}))
+    options: (Array.isArray(x?.options) ? x.options : []).slice(0, 8).map(label), recommended: Number.isInteger(x?.recommended) ? x.recommended : null, ...(x?.multi === true ? {multi: true} : {})}))
   else {
     // Read one past the display limit so omitted options cannot pass for a complete set.
     options = parseOptions(t, 9)
@@ -32,7 +34,7 @@ export function askOf(q, status) {
       globalThis.BotState.unclearDecision(t, options, q.ask?.context)) return outside
   options = options.filter(o => o.prompt || o.options.length)
   const context = typeof q.ask?.context === 'string' ? text(q.ask.context) : contextOf(t, options)
-  return {options, context: context.trim().slice(0, 4000)}
+  return {options, context: context.trim().slice(0, 4000), ...(eventId ? {eventId} : {}), ...(typeof partiallyAnswered === 'boolean' ? {partiallyAnswered} : {})}
 }
 // The text before the first question line, else the text without its question and option lines.
 export function contextOf(t, options) {
@@ -52,13 +54,13 @@ export function prLinks(links) {
 // `links` says it does not know them.
 export const fromFile = i => ({
   uid: i.uid, number: Number(i.number), title: i.title, status: i.status,
-  question: { text: i.question, outside:i.outside, ...(i.askedAt ? { at: i.askedAt } : {}), ...(Array.isArray(i.options) && i.options.length ? { ask: { questions: i.options, context:i.context } } : {}) },
+  question: { text: i.question, outside:i.outside, ...(normalizeEventId(i.eventId) ? { eventId: normalizeEventId(i.eventId) } : {}), ...(typeof i.partiallyAnswered === 'boolean' ? { partiallyAnswered: i.partiallyAnswered } : {}), ...(i.askedAt ? { at: i.askedAt } : {}), ...(Array.isArray(i.options) && i.options.length ? { ask: { questions: i.options, context:i.context } } : {}) },
   ...(i.chatId ? { chat: { id: i.chatId } } : {}), wait: { text: i.wait, at: i.waitAt }, snoozedUntil: i.snoozedUntil, updatedAt: i.updatedAt, createdAt: i.createdAt, closedAt: i.closedAt
 })
 // A row of the saved map in the words of the command, for a bot whose list has not come since the worker started. unsure: it may be over by now.
 export const fromSaved = ([, number, status, title, question, , x]) => ({
   unsure: true, uid: x?.uid, number: Number(number), title, status,
-  question: { text: question, outside:x?.outside, ...(x?.askedAt ? { at: x.askedAt } : {}), ...(x?.options?.length ? { ask: { questions: x.options, context: x.context || '' } } : {}) },
+  question: { text: question, outside:x?.outside, ...(normalizeEventId(x?.eventId) ? { eventId: normalizeEventId(x.eventId) } : {}), ...(x?.partiallyAnswered ? { partiallyAnswered: true } : {}), ...(x?.askedAt ? { at: x.askedAt } : {}), ...(x?.options?.length ? { ask: { questions: x.options, context: x.context || '' } } : {}) },
   wait: { text: x?.note, at: x?.waitAt }, snoozedUntil: x?.snoozedUntil, updatedAt: x?.updatedAt, createdAt: x?.createdAt, closedAt: x?.closedAt,
   links: [...(x?.links || []).map(l => ({ kind: 'dispatch', ref: l.id, startedAt: l.startedAt, settledAt: l.settledAt, state: l.state, report: { subject: l.report } })),
     ...(x?.prs || []).map(p => ({ kind: 'pr', ref: String(p.url).replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/, '$1#$2') })),
@@ -70,8 +72,10 @@ export function itemExtra(i, status, chat, index, bot, prev = null) {
   const note = status==='waiting' ? text(i.wait?.text || i.wait?.note) : ''
   const known = Array.isArray(i.links) || !prev, links = known ? i.links || [] : []
   const wakes = links.filter(l=>l.kind==='automation'&&l.active).map(l=>timestamp(l.wakesAt)).filter(Boolean)
-  const {options: asked, context, outside} = askOf(i.question, status)
+  const {options: asked, context, outside, eventId, partiallyAnswered} = askOf(i.question, status)
   const askedAt = status==='needs_you' ? timestamp(i.question?.at)||0 : 0
+  const sameEvent = status==='needs_you' && !!eventId && eventId === normalizeEventId(prev?.eventId)
+  const partial = status==='needs_you' && (partiallyAnswered === true || (partiallyAnswered === undefined && sameEvent && prev?.partiallyAnswered === true))
   return {
     uid: typeof i.uid==='string'?i.uid:null,
     waitAt: status==='waiting' ? timestamp(i.wait?.at)||prev?.waitAt||null : null,
@@ -80,7 +84,7 @@ export function itemExtra(i, status, chat, index, bot, prev = null) {
     wakesAt: !known ? prev.wakesAt||null : wakes.length ? Math.max(...wakes) : null,
     request: status==='waiting' && index ? requestFor(bot, note, index) : null,
     chat: chat ? {name:text(chat.title||''),home:!!chat.home,closed:!!chat.closed} : prev?.chat||null,
-    ...(outside ? {outside:true} : {}), ...(askedAt ? {askedAt} : {}), options: asked,
+    ...(outside ? {outside:true} : {}), ...(eventId ? {eventId} : {}), ...(partial ? {partiallyAnswered:true} : {}), ...(askedAt ? {askedAt} : {}), options: asked,
     context,
     prs: known ? prLinks(links) : prev.prs||[],
     updatedAt: timestamp(i.updatedAt)||null,

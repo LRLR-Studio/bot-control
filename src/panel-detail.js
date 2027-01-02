@@ -107,7 +107,7 @@ const detailChats=(()=>{
  // Identify the actual control, including multiple worker buttons in one item.
  // The decision layout owns its options and keeps the original elements attached.
  function identity(el){
-  if(!el||!detail.contains(el)||!el.matches('button')||el.matches('.opt,[data-reselect]'))return '';
+  if(!el||!detail.contains(el)||!el.matches('button')||el.matches('.opt,[data-reselect]')||el.closest('.dq'))return '';
   const d=el.dataset;
   return JSON.stringify([ui.selected,el.closest('.sec')?.dataset.sec,el.closest('[data-key]')?.dataset.key,
     d.act||el.className,d.id,d.token,d.tab,d.bot,d.number,d.who,d.url]);
@@ -143,7 +143,7 @@ const detailChats=(()=>{
   // The activity summary can wrap as more chats become active. Keep the
   // original decision element and compensate for a change in header height.
   const choice=detail.querySelector('.dq .opt:hover,.dq [data-reselect]:hover')||
-    (dBody.contains(a)&&a.matches('.opt,[data-reselect]')?a:null);
+    (dBody.contains(a)&&(a.matches('.opt,[data-reselect],.opt-other-in')||a.closest('.dq'))?a:null);
   if(choice){
    const y=choice.getBoundingClientRect().top;
    return ()=>{if(choice.isConnected&&choice.offsetWidth)align(choice,y)};

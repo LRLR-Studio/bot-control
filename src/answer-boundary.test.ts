@@ -10,7 +10,9 @@ const labelAt = (x:number, y:number) => `document.elementFromPoint(${x},${y})?.c
 test('Work never sends the neighbour of a displaced answer after two three-pixel ticks', { skip: !hasChrome }, () =>
   withPanel('choice-edge-', clean, async p => {
     const s = crowd()
-    s.items = bots.map((b, i) => make(b, 7+i, [2,3,4,1][i]))
+    // With default inline Other input visible, u10 is taller, so u9 needs 5 choices
+    // for its displaced lower-edge option to overlap its old heading with an adjacent option 6px below.
+    s.items = bots.map((b, i) => make(b, 7+i, [2,3,5,1][i]))
     const change = live({ items: s.items.slice(0, 3) })
     const boot = async () => {
       await p.boot(s, { width: 1200, height: 900 })

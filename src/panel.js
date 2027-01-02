@@ -1,7 +1,7 @@
 // Bot Control panel (0.6.0; version shown in the header comes from orca-plugin.json through the worker): Now (what needs the owner, task first), Map (bots and their messages), and
 // one details view per bot (a column on the right when the map keeps 368 px, else a full switch).
 // Every change to the data goes through BotState.deriveState (src/state.js); this file only draws.
-const {i18n:I18,deriveState,phrase,gist,fill,ask,askLine,groups,CLOSED,STRINGS:T,usageAgents,activeWorkTasks,workTrace,resolvedSummary,workerWords,countLive,projectOf,PROJECT_META,TRACE_MIN,ownerText,normalizeOwnerName,setOwnerName,timeZone,tzLabel,tzParts,formatTz,formatTime,formatDateTime,formatMd,formatMdShort,formatHm,formatMdHm,formatDayLabel}=window.BotState;
+const {i18n:I18,deriveState,phrase,gist,fill,ask,askLine,formatDecisionAnswer,normalizeEventId,groups,CLOSED,STRINGS:T,usageAgents,activeWorkTasks,workTrace,resolvedSummary,workerWords,countLive,projectOf,PROJECT_META,TRACE_MIN,ownerText,normalizeOwnerName,setOwnerName,timeZone,tzLabel,tzParts,formatTz,formatTime,formatDateTime,formatMd,formatMdShort,formatHm,formatMdHm,formatDayLabel}=window.BotState;
 const ownerName=()=>normalizeOwnerName(data?.ownerName??'');
 const meName=()=>ownerText('name',ownerName());
 const whereText=w=>{const s=String(w||'').trim();return s?(/^(?:the|this)\s+/i.test(s)?s:I18.lang==='en'?'the '+s:s):I18.t('ui.theOtherOrca')};
@@ -27,7 +27,7 @@ let pressIn=null,pressBy='',pressAt=0,lateDraw=null,lateTimer=0;
 function runLate(){clearTimeout(lateTimer);pressIn=null;const l=lateDraw;lateDraw=null;l?.draw(l.force)}
 function pressEnd(){if(!pressIn)return;clearTimeout(lateTimer);lateTimer=setTimeout(runLate,HOLD_AFTER)}
 function pressStart(el,e){
- if(e.type==='pointerdown'?e.button!==0:e.key!==' ')return;
+ if(e.type==='pointerdown'?e.button!==0:e.key!==' '||typing(e.target))return;
  if(lateDraw&&lateDraw.el!==el)runLate();
  clearTimeout(lateTimer);pressIn=el;pressBy=e.type;pressAt=Date.now();
 }
@@ -171,6 +171,7 @@ function working(){
 function derive(){
  if(!data)return null;
  st=deriveState({...data,workers:jobs,flows,answering:answering(),putOff:putOff.active()},Date.now(),working());
+ reconcileDrafts();
  window.botControlState=st;
  return st;
 }
@@ -518,6 +519,7 @@ function answering(){
 // Only the item's status ends it. An older worker (no 'send') opens the
 // original item with the option copied instead. ansFoot shows delivery.
 const ANSWER_WHY=()=>({not_open:I18.t('ui.theItemNoLongerWaitsForYou'),no_option:I18.t('ui.thatOptionIsNoLongerOffered'),send_failed:I18.t('ui.orcaRefusedTheHandoff'),
+ unsupported:I18.t('ui.directSubmitUnavailableForThisQuestion'),
  unknown:I18.t('ui.itIsNotClearWhetherItWent'),closed:I18.t('ui.botControlStoppedBeforeItWent'),
  unread:I18.t('ui.orcaHasNotAnsweredForThisBot')});
 // 0:42, 3:05, 1 h 5 min: since the phase began. Counted in place every second (tickAnswers).
@@ -532,34 +534,162 @@ function ansFoot(t,p,openIt){
  if(p.phase==='sent'){const tip=fill(T.ansSentTip,{o:p.label,a,w:clockText(p.at),n:t.number});
   return late?line('late',safe(fill(T.ansLate,{a})),'',true,tip)+chat+(againOn.has(p.id)?'':'<button class="lnk" data-act="again" title="'+safe(fill(T.ansAgainTip,{a,n:t.number}))+'">'+T.ansAgain+'</button>'):line('sent',safe(fill(T.ansSent,{a,n:t.number})),'',true,tip)+openIt}
  if(p.phase==='failed')return '<span class="answered fail">'+safe(fill(T.sendFailedWhy,{r:p.why||ANSWER_WHY().send_failed}))+'</span>'+(p.unknown?chat:openIt);
- return '<span class="answered open"><span class="ok" aria-hidden="true">✓</span><span>'+fillQ(p.copied===false?T.pickedRowNoCopy:T.pickedRow,p.label)+'</span></span>'+openIt;
+ if(p.copied===false)return '<span class="answered fail">'+safe(I18.t('work.draftOpenedNoCopyFoot'))+'</span>'+(p.id?'<button class="lnk" data-act="undo">'+safe(I18.t('work.staleDismiss'))+'</button>':'')+openIt;
+ return '<span class="answered open"><span class="ok" aria-hidden="true">✓</span><span>'+safe(I18.t('work.draftOpenedOther'))+'</span></span>'+(p.id?'<button class="lnk" data-act="undo">'+safe(I18.t('work.staleDismiss'))+'</button>':'')+openIt;
 }
+const askEventId=t=>normalizeEventId(t?.eventId);
 function choiceTask(q){
  const t=taskByKey(q.dataset.task);
  return t?.needsYou&&!t.outside&&!data.cached&&data.bots.includes(t.bot)&&
-  aKey(t)===q.dataset.owner&&askSig(t)===q.dataset.q&&ask(t).text===JSON.parse(q.dataset.prompt)?t:null;
+  aKey(t)===q.dataset.owner&&askSig(t)===q.dataset.q&&askEventId(t)===(q.dataset.event||'')&&ask(t).text===JSON.parse(q.dataset.prompt)?t:null;
 }
 function offered(t,b){
- return t&&ask(t).options.find(o=>o.label===JSON.parse(b.dataset.choice));
+ if(!t)return null;
+ const a=ask(t),qi=b.dataset.qIndex!==undefined?Number(b.dataset.qIndex):0;
+ const g=a.groups[qi];
+ return g&&g.options.find(o=>o.label===JSON.parse(b.dataset.choice));
+}
+// Unsubmitted drafts for multi-question bundles, multi-select questions, and Other (custom) replies.
+// Keyed by stable task key (t:uid); validated against live (bot, number, q, eventId) on every derive().
+const questionDrafts=new Map(),staleDrafts=new Map(),composingInputs=new WeakSet();
+function draftFor(t,create=false){
+ let d=questionDrafts.get(t.key);
+ const q=askSig(t),ev=askEventId(t);
+ if(d&&(d.bot!==t.bot||d.number!==t.number||d.q!==q||d.eventId!==ev))d=null;
+ if(!d&&create){
+  const a=ask(t);
+  d={task:t.key,bot:t.bot,number:t.number,q,eventId:ev,title:t.title,groups:a.groups,byQ:{},active:false};
+  questionDrafts.set(t.key,d);
+ }
+ return d||null;
+}
+function draftSummary(t,d){
+ const a=ask(t);
+ return formatDecisionAnswer(a.groups,d?.byQ||{});
+}
+function draftRawText(d){
+ const fmt=formatDecisionAnswer(d.groups||[],d.byQ||{});
+ if(fmt.valid)return fmt.text;
+ return Object.values(d.byQ||{}).map(e=>String(e?.other||'').trim()).filter(Boolean).join('\n');
+}
+function draftHasAny(d){
+ if(!d)return false;
+ for(const e of Object.values(d.byQ||{})){
+  if((e.picks&&e.picks.length)||(typeof e.other==='string'&&e.other.length>0))return true;
+ }
+ return false;
+}
+function reconcileDrafts(){
+ if(!st||!data||data.cached)return;
+ for(const [k,d] of [...questionDrafts]){
+  for(const ta of document.querySelectorAll('.dq[data-task="'+CSS.escape(k)+'"] .opt-other-in')){
+   if(ta.closest('.dq')?.dataset.owner!==d.bot+'#'+d.number)continue;
+   const qi=Number(ta.dataset.qIndex||0),cur=d.byQ[qi]||(d.byQ[qi]={picks:[],other:'',useOther:false});
+   if(ta.value&&ta.value!==cur.other){cur.other=ta.value;if(!d.groups?.[qi]?.multi)cur.useOther=true}
+  }
+  const matches=st.tasks.filter(x=>x.key===k);
+  const t=matches.length===1?matches[0]:null;
+  const liveOk=!!(t&&t.needsYou&&!t.outside&&!t.unsure&&t.bot===d.bot&&t.number===d.number&&askSig(t)===d.q&&askEventId(t)===d.eventId);
+  if(liveOk){d.groups=ask(t).groups;continue}
+  // Transient unsure snapshot on same owner/question: keep draft untouched until resolved, block actions via choiceTask/unsure.
+  if(t&&t.unsure&&t.needsYou&&t.bot===d.bot&&t.number===d.number&&askSig(t)===d.q&&askEventId(t)===d.eventId)continue;
+  const saved=draftRawText(d).trim();
+  questionDrafts.delete(k);
+  if(!saved)continue;
+  const reason=!t||!t.needsYou?'closed':(t.bot!==d.bot||t.number!==d.number)?'reassigned':'changed';
+  const sid=k+'|'+d.eventId+'|'+d.q;
+  staleDrafts.set(sid,{id:sid,task:k,bot:d.bot,number:d.number,title:d.title,reason,text:saved,at:Date.now()});
+  if(staleDrafts.size>20)staleDrafts.delete(staleDrafts.keys().next().value);
+ }
+}
+function staleBannerHtml(s){
+ const msgKey=s.reason==='reassigned'?'work.staleReassigned':s.reason==='closed'?'work.staleClosed':'work.staleTitle';
+ return '<div class="dq-stale" data-stale-id="'+safe(s.id)+'" role="status">'+
+  '<p class="dq-stale-title">'+safe(I18.t(msgKey))+(s.title?' <span class="mut">#'+s.number+' · '+safe(s.title)+'</span>':'')+'</p>'+
+  '<pre class="dq-stale-text">'+safe(s.text)+'</pre>'+
+  '<div class="dq-acts"><button type="button" class="btn dq-btn" data-act="stale-copy" data-stale-id="'+safe(s.id)+'">'+safe(I18.t('work.staleCopy'))+'</button>'+
+  '<button type="button" class="lnk" data-act="stale-dismiss" data-stale-id="'+safe(s.id)+'">'+safe(I18.t('work.staleDismiss'))+'</button></div></div>';
+}
+function staleForTask(taskKey){
+ return [...staleDrafts.values()].filter(s=>s.task===taskKey).map(staleBannerHtml).join('');
+}
+function orphanStaleHtml(visibleTasks,botFilter=null){
+ const shown=new Set(visibleTasks);
+ const list=[...staleDrafts.values()].filter(s=>!shown.has(s.task)&&(!botFilter||s.bot===botFilter));
+ return list.length?'<div class="dq-stale-wrap">'+list.map(staleBannerHtml).join('')+'</div>':'';
 }
 const choiceView=()=>JSON.stringify([ui.project,ui.tab,ui.selected,ui.workFilter,ui.scopeAllDecisions]);
 function decisionBlock(t){
- const a=ask(t),pick=answers.get(aKey(t));
+ const a=ask(t),pick=answers.get(aKey(t)),staleHtml=staleForTask(t.key);
  // A personal reply belongs in the original item. Opening it never submits a choice.
  const write=!orca.web&&!pick&&!data?.cached;
  const openIt='<button class="lnk" data-act="item" data-bot="'+safe(t.bot)+'" data-number="'+t.number+'" title="'+safe(write?I18.t('work.writeInOrcaTip'):T.openItemTip)+'"'+(data?.cached?' disabled':'')+'>'+safe(write?I18.t('work.writeInOrca'):T.openItem)+' ↗</button>';
- if(a.outside)return '<div class="dq" data-task="'+safe(t.key)+'"><p class="q2">'+safe(T.askOutside)+'</p>'+openIt+putOff.bar(t)+waitLine(t)+'</div>';
- if(a.empty)return '<div class="dq" data-task="'+safe(t.key)+'"><div class="evl">'+storyLine(t)+'</div><div class="dq-foot">'+openIt+putOff.bar(t)+'</div>'+waitLine(t)+'</div>';
+ if(a.outside)return '<div class="dq" data-task="'+safe(t.key)+'">'+staleHtml+'<p class="q2">'+safe(T.askOutside)+'</p>'+openIt+putOff.bar(t)+waitLine(t)+'</div>';
+ if(a.empty)return '<div class="dq" data-task="'+safe(t.key)+'">'+staleHtml+'<div class="evl">'+storyLine(t)+'</div><div class="dq-foot">'+openIt+putOff.bar(t)+'</div>'+waitLine(t)+'</div>';
  const ck='ctx:'+t.key,full=isOpen(ck,false),who=nameOf(t.bot);
  const held=heldPick(pick),late=held&&pastLate(pick);
- let h='<div class="dq" data-view="'+safe(choiceView())+'" data-owner="'+safe(aKey(t))+'" data-prompt="'+safe(JSON.stringify(a.text))+'" data-task="'+safe(t.key)+'" data-q="'+safe(askSig(t))+'" data-phase="'+safe(pick?.phase||'')+'" data-answer="'+safe(pick?.id||'')+'"><p class="q2">'+rich(a.text||T.askNone)+'</p>';
- if(a.context)h+='<p class="ctx'+(full?' full':'')+'" data-act="ctx" title="'+safe(full?T.contextLess:T.contextMore)+'">'+rich(a.context)+'</p>';
- h+='<div class="opts" role="group" aria-label="'+safe(a.text)+'">'+a.options.map((o,i)=>{
-  const on=(held||pick?.phase==='opened')&&pick.label===o.label;
-  const tip=data?.answer==='send'?fill(T.pickSendTip,{o:o.label,a:who}):fill(T.pickTip,{o:o.label});
-  return '<button class="opt'+(o.recommended?' rec':'')+(on?' on':'')+(on&&held?late?' late':' going':'')+'" data-act="pick" data-choice="'+safe(JSON.stringify(o.label))+'" data-i="'+i+'" data-label="'+safe(o.label)+'" aria-pressed="'+!!on+'" title="'+safe(held?T.ansHeldTip:tip)+'"'+(data?.cached||held||!answersReady?' disabled':'')+'>'+
-   '<span class="nb" aria-hidden="true">'+(on&&held?late?'!':'<i class="spin"></i>':i+1)+'</span><span class="ol">'+safe(o.label)+'</span>'+(o.recommended?'<span class="rt">'+T.recommended+'</span>':'')+'</button>'}).join('')+'</div>';
- h+='<div '+(orca.web?'data-web-answer="'+safe(I18.t('web.answer'))+'" ':'')+'class="dq-foot'+(pick?' has-ans p-'+pick.phase:'')+'">'+(pick?ansFoot(t,pick,openIt):(a.more?'<span>'+safe(fill(T.askMore,{n:a.more}))+'</span>':'')+openIt+putOff.bar(t))+'</div>';
+ const draft=draftFor(t),fmt=draftSummary(t,draft);
+ const showOther=!orca.web&&prefsNow.otherReply!=='off';
+ const isManual=a.bundle||a.multi||(!a.options.length&&showOther);
+ const showDraft=!orca.web&&!held&&(isManual||!!draft?.active||draftHasAny(draft));
+ const disabledAll=data?.cached||held||!answersReady;
+ let h='<div class="dq" data-view="'+safe(choiceView())+'" data-owner="'+safe(aKey(t))+'" data-prompt="'+safe(JSON.stringify(a.text))+'" data-task="'+safe(t.key)+'" data-q="'+safe(askSig(t))+'" data-event="'+safe(askEventId(t))+'" data-multi="'+String(a.multi)+'" data-bundle="'+String(a.bundle)+'" data-phase="'+safe(pick?.phase||'')+'" data-answer="'+safe(pick?.id||'')+'" data-copied="'+safe(pick?.phase==='opened'?String(pick?.copied!==false):'')+'">';
+ if(staleHtml)h+=staleHtml;
+ if(a.bundle){
+  if(a.context)h+='<p class="ctx'+(full?' full':'')+'" data-act="ctx" title="'+safe(full?T.contextLess:T.contextMore)+'">'+rich(a.context)+'</p>';
+  if(t.partiallyAnswered)h+='<p class="dq-partial">'+safe(I18.t('work.partialHint'))+'</p>';
+  h+='<div class="dq-bundle">';
+ }
+ for(const g of a.groups){
+  const entry=draft?.byQ?.[g.index]||{picks:[],other:'',useOther:false};
+  const pickedSet=new Set(entry.picks||[]);
+  h+='<div class="dq-q" data-q-index="'+g.index+'" data-q-multi="'+String(g.multi)+'">';
+  if(a.bundle){
+   h+='<div class="dq-q-head"><span class="dq-q-num">'+(g.index+1)+'.</span><p class="q2">'+rich(g.prompt||T.askNone)+'</p>'+(g.multi?'<span class="dq-badge">'+safe(I18.t('work.multiHint'))+'</span>':'')+'</div>';
+  }else{
+   h+='<div class="dq-q-head"><p class="q2">'+rich(g.prompt||a.text||T.askNone)+'</p>'+(g.multi?'<span class="dq-badge">'+safe(I18.t('work.multiHint'))+'</span>':'')+'</div>';
+   if(a.context)h+='<p class="ctx'+(full?' full':'')+'" data-act="ctx" title="'+safe(full?T.contextLess:T.contextMore)+'">'+rich(a.context)+'</p>';
+  }
+  if(g.options.length){
+   h+='<div class="opts'+(g.multi?' is-multi':'')+'" role="'+(g.multi?'group':a.bundle?'radiogroup':'group')+'" aria-label="'+safe(g.prompt||a.text)+'">'+g.options.map((o,i)=>{
+    if(!a.bundle&&!g.multi){
+     const on=(held||pick?.phase==='opened')&&pick.label===o.label;
+     const tip=data?.answer==='send'?fill(T.pickSendTip,{o:o.label,a:who}):fill(T.pickTip,{o:o.label});
+     return '<button class="opt'+(o.recommended?' rec':'')+(on?' on':'')+(on&&held?late?' late':' going':'')+'" data-act="pick" data-q-index="'+g.index+'" data-choice="'+safe(JSON.stringify(o.label))+'" data-i="'+i+'" data-label="'+safe(o.label)+'" aria-pressed="'+!!on+'" title="'+safe(held?T.ansHeldTip:tip)+'"'+(disabledAll?' disabled':'')+'>'+
+      '<span class="nb" aria-hidden="true">'+(on&&held?late?'!':'<i class="spin"></i>':i+1)+'</span><span class="ol">'+safe(o.label)+'</span>'+(o.recommended?'<span class="rt">'+T.recommended+'</span>':'')+'</button>';
+    }
+    const on=pickedSet.has(o.label);
+    const act=g.multi?'toggle-opt':'pick-bundle';
+    const role=g.multi?'checkbox':'radio';
+    return '<button type="button" class="opt '+(g.multi?'opt-multi':'opt-bundle')+(o.recommended?' rec':'')+(on?' on':'')+'" role="'+role+'" aria-checked="'+String(on)+'" data-act="'+act+'" data-q-index="'+g.index+'" data-choice="'+safe(JSON.stringify(o.label))+'" data-i="'+i+'" data-label="'+safe(o.label)+'"'+(disabledAll?' disabled':'')+'>'+
+     '<span class="nb" aria-hidden="true">'+(on?'✓':i+1)+'</span><span class="ol">'+safe(o.label)+'</span>'+(o.recommended?'<span class="rt">'+T.recommended+'</span>':'')+'</button>';
+   }).join('')+'</div>';
+  }
+  if(showOther){
+   const otherOn=!!(entry.other&&entry.other.trim());
+   h+='<label class="opt-other'+(otherOn?' on':'')+'" data-q-index="'+g.index+'">'+
+    '<span class="opt-other-lbl">'+safe(I18.t('work.otherLabel'))+'</span>'+
+    '<textarea class="opt-other-in" rows="1" data-act="other-input" data-q-index="'+g.index+'" placeholder="'+safe(I18.t('work.otherPlaceholder'))+'" aria-label="'+safe(I18.t('work.otherLabel')+(g.prompt?' · '+g.prompt:''))+'"'+(disabledAll?' disabled':'')+'>'+safe(entry.other||'')+'</textarea>'+
+    '</label>';
+  }
+  h+='</div>';
+ }
+ if(a.bundle)h+='</div>';
+ if(!orca.web&&!held&&(showOther||isManual)){
+  const progress=a.bundle?'<span class="dq-progress">'+safe(I18.t('work.bundleProgress',{n:fmt.answered,m:fmt.total}))+'</span> · ':'';
+  const canAct=fmt.valid&&!data?.cached&&!t.unsure;
+  h+='<div class="dq-draft"'+(showDraft?'':' hidden')+'>'+
+   '<p class="dq-note">'+progress+safe(I18.t('work.directUnsupported'))+'</p>'+
+   '<span class="dq-preview-lbl"'+(fmt.valid?'':' hidden')+'>'+safe(I18.t('work.draftPreview'))+'</span>'+
+   '<pre class="dq-preview"'+(fmt.valid?'':' hidden')+'>'+safe(fmt.text)+'</pre>'+
+   '<p class="dq-blank"'+(fmt.valid?' hidden':'')+'>'+safe(I18.t('work.draftBlank'))+'</p>'+
+   '<div class="dq-acts">'+
+   '<button type="button" class="btn dq-btn" data-act="draft-copy"'+(canAct?'':' disabled')+'>'+safe(I18.t('work.draftCopy'))+'</button>'+
+   '<button type="button" class="btn dq-btn primary" data-act="draft-open"'+(canAct?'':' disabled')+'>'+safe(I18.t('work.draftOpen'))+' ↗</button>'+
+   '<button type="button" class="lnk" data-act="draft-cancel">'+safe(I18.t('work.draftCancel'))+'</button>'+
+   '</div></div>';
+ }
+ h+='<div '+(orca.web?'data-web-answer="'+safe(I18.t('web.answer'))+'" ':'')+'class="dq-foot'+(pick?' has-ans p-'+pick.phase:'')+'">'+(pick?ansFoot(t,pick,openIt):openIt+putOff.bar(t))+'</div>';
  return h+waitLine(t)+'</div>';
 }
 // In a section the state it is named for goes without saying: only a state that differs keeps its tag
@@ -689,6 +819,8 @@ function drawNow(){
   html+='<div class="scope-bar" role="status"><span>'+safe(I18.t('scope.other',{n:otherDec,a:others.length>1?I18.t('scope.projects',{n:others.length}):otherName}))+'</span><span><button type="button" data-act="scope-all-dec">'+I18.t('ui.showAllDecisions')+'</button> · <button type="button" data-act="switch-project" data-project="'+safe(other)+'">'+safe(I18.t('scope.switch',{a:otherName}))+'</button></span></div>';
  }
  if(!list.length)html+='<ul class="tasks" aria-label="'+I18.t('ui.tasks')+'"><li class="empty-now">'+(f==='open'?(unreadIn(scopedBotSet())?T.notAllRead:T.nothingOpen)+' <button data-act="tab-map">'+T.seeBots+'</button>':T.nothingHere+' <button data-act="filter" data-filter="open">'+T.showOpen+'</button>')+'</li></ul>';
+ const orphanNow=orphanStaleHtml(list.filter(r=>r.needsYou).map(r=>r.key));
+ if(orphanNow)html+=orphanNow;
  for(const g of groups(list)){
   const def={...GSEC[g.id],title:T.sections[g.id]};
   const k='now:g:'+f+':'+g.id;
@@ -755,31 +887,54 @@ function taskByKey(k){
  const matches=st?.tasks?.filter(t=>t.key===k);
  return matches?.length===1?matches[0]:null;
 }
-async function openItem(bot,number,copy='',task){
- try{const r=await orca.plugin.request('openItem',{bot,number,copy,...(task?{task}:{})},{timeoutMs:15000});return r||{ok:false}}catch{return {ok:false}}
+async function openItem(bot,number,copy='',task,q='',eventId=''){
+ const ev=normalizeEventId(eventId),hasEv=copy!==''||ev!=='';
+ try{const r=await orca.plugin.request('openItem',{bot,number,copy,...(task?{task}:{}),...(copy&&q?{q}:{}),...(hasEv?{eventId:ev}:{})},{timeoutMs:15000});return r||{ok:false}}catch{return {ok:false}}
+}
+async function copyAnswerText(input){
+ try{
+  const r=await orca.plugin.request('copyAnswer',input,{timeoutMs:15000});
+  if(r&&r.ok&&r.copied===true)return r;
+  if(r&&r.reason==='unsupported'&&input?.stale===true&&!orca.web&&navigator.clipboard?.writeText&&input?.text){
+   try{await navigator.clipboard.writeText(String(input.text).trim().slice(0,8000));return {ok:true,copied:true}}catch{}
+  }
+  if(r)return {...r,ok:false,copied:false};
+ }catch{}
+ return {ok:false,copied:false,reason:'copy_failed'};
 }
 // A press answers the question it was made on (q, label: as drawn on the button), never the one that took its place
 // meanwhile: the item asks something else, waits no more, no longer offers it, or is answered already. Then nothing goes.
 async function pick(button){
- if(!answersReady)return;
+ if(!answersReady||orca.web)return;
  const t=choiceTask(button.closest('.dq'));
  const o=!button.hasAttribute('aria-disabled')&&offered(t,button);
  if(!o){toast(T.ansNotNow);return}
- if(heldPick(answers.get(aKey(t)))){toast(T.ansAlready);return} // one answer per question
+ const a=ask(t);
+ if(a.bundle||a.multi){toast(I18.t('ui.directSubmitUnavailableForThisQuestion'));return}
+ const existing=answers.get(aKey(t));
+ if(heldPick(existing)){toast(T.ansAlready);return} // one answer per question
+ if(existing?.phase==='opened'&&existing.copied!==false&&existing.q===askSig(t)&&normalizeEventId(existing.eventId)===askEventId(t)){toast(I18.t('work.draftOpenedOther'));return}
  if(t.unsure){
-  answers.set(aKey(t),shownAnswer({id:newAnswerId(),bot:t.bot,number:t.number,q:askSig(t),label:o.label,phase:'failed',reason:'unread',at:Date.now()}));
+  answers.set(aKey(t),shownAnswer({id:newAnswerId(),bot:t.bot,number:t.number,q:askSig(t),eventId:askEventId(t),label:o.label,phase:'failed',reason:'unread',at:Date.now()}));
   redrawAnswer();return;
  }
  if(data?.answer==='send')return send(t,o.label);
- const r=await openItem(t.bot,t.number,o.label,t.key);
- if(!r.ok){toast(T.openFailed);return}
- answers.set(aKey(t),{bot:t.bot,number:t.number,q:askSig(t),label:o.label,phase:'opened',copied:!!r.copied,at:Date.now()});keep(()=>drawNow());
- toast(fill(r.copied?T.picked:T.pickedNoCopy,{n:t.number,o:o.label}));
+ const r=await openItem(t.bot,t.number,o.label,t.key,askSig(t),askEventId(t));
+ if(!r.ok){toast(r.reason==='not_open'?T.ansNotNow:T.openFailed);return}
+ answers.set(aKey(t),{bot:t.bot,number:t.number,q:askSig(t),eventId:askEventId(t),label:o.label,phase:'opened',copied:r.copied===true,at:Date.now()});keep(()=>drawNow());
+ toast(fill(r.copied===true?T.picked:T.pickedNoCopy,{n:t.number,o:o.label}));
 }
 // The choice goes to the worker at once, which waits ANSWER_UNDO ms (Undo takes it back there), then hands it to
 // the item's bot: one answer per question, from whatever window (createAnswerBook in worker.mjs). Every press has
 // an id. The board reads no reply of the bot: the item's own status ends it.
-const askSig=t=>String(t.question||ask(t).text||'').replace(/\s+/g,' ').trim();
+const askSig=t=>{
+ const opts=Array.isArray(t?.options)?t.options.filter(q=>q&&Array.isArray(q.options)):[];
+ const base=String(t?.question||ask(t).text||'').replace(/\s+/g,' ').trim();
+ if(opts.length>1||opts.some(q=>q.multi===true)){
+  return base+'||'+JSON.stringify(opts.map(q=>[String(q.prompt||'').replace(/\s+/g,' ').trim(),!!q.multi,q.options.map(o=>String(o))]));
+ }
+ return base;
+};
 const newAnswerId=()=>'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 // The choice, for a screen reader: one line that stays on the page (a line redrawn with its row is not read).
 let saidLate=new Set();
@@ -787,18 +942,121 @@ function say(msg){const el=$('#ans-live');if(el&&el.textContent!==msg)el.textCon
 function sayAnswer(p,phase=p.phase){const f=T.ansSay[phase];if(f)say(fill(f,{o:p.label,a:nameOf(p.bot),n:p.number,r:p.why||''}))}
 function redrawAnswer(){render();tickAnswers()}
 async function send(t,label){
- const k=aKey(t),was=answers.get(k),again=was&&was.phase==='sent'?was.id:undefined;
- const p={id:newAnswerId(),bot:t.bot,number:t.number,q:askSig(t),label,phase:'undo',at:Date.now(),local:true};
+ questionDrafts.delete(t.key);
+ const k=aKey(t),was=answers.get(k),again=was&&was.phase==='sent'?was.id:undefined,ev=askEventId(t);
+ const p={id:newAnswerId(),bot:t.bot,number:t.number,q:askSig(t),eventId:ev,label,phase:'undo',at:Date.now(),local:true};
  answers.set(k,p);mineIds.add(p.id);sayAnswer(p);redrawAnswer();
  document.querySelector('#bot-list [data-task="'+CSS.escape(t.key)+'"] [data-act=undo],#now [data-key="'+CSS.escape(t.key)+'"] [data-act=undo],#detail [data-task="'+CSS.escape(t.key)+'"] [data-act=undo]')?.focus({preventScroll:true});
  const asks=(n,a)=>orca.plugin.request(n,a,{timeoutMs:20000});
  let r=null;
- try{r=await asks('answer',{id:p.id,bot:p.bot,number:p.number,label,q:p.q,task:t.key,prompt:ask(t).text,...(again?{again}:{})})}
+ try{r=await asks('answer',{id:p.id,bot:p.bot,number:p.number,label,q:p.q,eventId:ev,task:t.key,prompt:ask(t).text,...(again?{again}:{})})}
  // No reply: take it back, so what shows as not sent is not sent.
  catch{try{const u=await asks('answerUndo',{id:p.id});r={ok:false,reason:u?.ok?'send_failed':'unknown',answers:u?.answers}}catch{r={ok:false,reason:'unknown'}}}
  if(answers.get(k)===p)p.local=false;
  if(r?.answers)syncAnswers(r.answers);
  if(!r?.ok&&(answers.get(k)===p||!answers.has(k))&&r?.reason!=='undone'){const f=shownAnswer({...p,phase:'failed',at:Date.now(),reason:r?.reason||'send_failed'});answers.set(k,f);sayAnswer(f);redrawAnswer()}
+}
+function autoSizeTextarea(el){
+ el.style.height='auto';
+ el.style.height=Math.min(120,Math.max(22,el.scrollHeight))+'px';
+}
+// Targeted in-place DOM update for draft typing and option toggling across all views showing the same task,
+// never touching the active/composing textarea node so focus, selection, and Korean IME stay intact.
+function syncDraftDom(t,skipEl=null){
+ const a=ask(t),d=draftFor(t),fmt=draftSummary(t,d);
+ const isManual=a.bundle||a.multi||!a.options.length;
+ const show=!orca.web&&!heldPick(answers.get(aKey(t)))&&(isManual||!!d?.active||draftHasAny(d));
+ const canAct=fmt.valid&&!data?.cached&&!t.unsure;
+ for(const dq of document.querySelectorAll('.dq[data-task="'+CSS.escape(t.key)+'"]')){
+  if(dq.dataset.owner!==aKey(t)||dq.dataset.q!==askSig(t)||(dq.dataset.event||'')!==askEventId(t))continue;
+  for(const g of a.groups){
+   const qEl=dq.querySelector('.dq-q[data-q-index="'+g.index+'"]');
+   if(!qEl)continue;
+   const entry=d?.byQ?.[g.index]||{picks:[],other:'',useOther:false};
+   const picked=new Set(entry.picks||[]);
+   for(const btn of qEl.querySelectorAll('.opt-multi,.opt-bundle')){
+    const lbl=JSON.parse(btn.dataset.choice),on=picked.has(lbl);
+    btn.classList.toggle('on',on);
+    btn.setAttribute('aria-checked',String(on));
+    const nb=btn.querySelector('.nb');
+    if(nb)nb.textContent=on?'✓':String(Number(btn.dataset.i)+1);
+   }
+   const otherWrap=qEl.querySelector('.opt-other'),ta=qEl.querySelector('.opt-other-in');
+   if(otherWrap)otherWrap.classList.toggle('on',!!(entry.other&&entry.other.trim()));
+   if(ta&&ta!==skipEl&&ta.value!==(entry.other||'')){ta.value=entry.other||'';autoSizeTextarea(ta)}
+  }
+  const box=dq.querySelector('.dq-draft');
+  if(!box)continue;
+  box.hidden=!show;
+  const prog=box.querySelector('.dq-progress');
+  if(prog)prog.textContent=I18.t('work.bundleProgress',{n:fmt.answered,m:fmt.total});
+  const pl=box.querySelector('.dq-preview-lbl'),pv=box.querySelector('.dq-preview'),bl=box.querySelector('.dq-blank');
+  if(pl)pl.hidden=!fmt.valid;
+  if(pv){pv.hidden=!fmt.valid;pv.textContent=fmt.text}
+  if(bl)bl.hidden=fmt.valid;
+  const cp=box.querySelector('[data-act="draft-copy"]'),op=box.querySelector('[data-act="draft-open"]');
+  if(cp)cp.disabled=!canAct;
+  if(op)op.disabled=!canAct;
+ }
+}
+function editDraftOption(btn,multi){
+ const dq=btn.closest('.dq'),t=dq&&choiceTask(dq);
+ const o=t&&offered(t,btn);
+ if(!o){toast(T.ansNotNow);return}
+ if(heldPick(answers.get(aKey(t)))){toast(T.ansAlready);return}
+ const qi=Number(btn.dataset.qIndex||0),d=draftFor(t,true);
+ d.active=true;
+ const cur=d.byQ[qi]||(d.byQ[qi]={picks:[],other:'',useOther:false});
+ if(multi){
+  const set=new Set(cur.picks||[]);
+  if(set.has(o.label))set.delete(o.label);else set.add(o.label);
+  cur.picks=[...set];
+ }else{
+  cur.picks=[o.label];
+  cur.useOther=false;
+  cur.other='';
+ }
+ syncDraftDom(t);
+}
+const draftBlocked=(dq,t)=>!!(heldPick(answers.get(aKey(t)))||dq?.querySelector('.dq-draft')?.hidden);
+async function doDraftCopy(dq){
+ if(orca.web)return;
+ const t=dq&&choiceTask(dq);
+ if(!t){reconcileDrafts();render();toast(T.ansNotNow);return}
+ if(draftBlocked(dq,t)){toast(T.ansAlready);return}
+ const fmt=draftSummary(t,draftFor(t));
+ if(!fmt.valid){toast(I18.t('work.draftBlank'));return}
+ const r=await copyAnswerText({text:fmt.text,bot:t.bot,number:t.number,task:t.key,q:askSig(t),eventId:askEventId(t),stale:false});
+ if(!r.ok||r.copied!==true){
+  if(r.reason==='not_open'){reconcileDrafts();render();toast(T.ansNotNow)}
+  else toast(I18.t(r.reason==='empty'?'work.draftBlank':'work.draftCopyFailed'));
+  return;
+ }
+ toast(I18.t('work.draftCopied'));
+ say(I18.t('work.draftCopied'));
+}
+async function doDraftOpen(dq){
+ if(orca.web)return;
+ const t=dq&&choiceTask(dq);
+ if(!t){reconcileDrafts();render();toast(T.ansNotNow);return}
+ if(draftBlocked(dq,t)){toast(T.ansAlready);return}
+ const fmt=draftSummary(t,draftFor(t));
+ if(!fmt.valid){toast(I18.t('work.draftBlank'));return}
+ const r=await openItem(t.bot,t.number,fmt.text,t.key,askSig(t),askEventId(t));
+ if(!r.ok){
+  if(r.reason==='not_open'){reconcileDrafts();render();toast(T.ansNotNow)}
+  else toast(T.openFailed);
+  return;
+ }
+ const msg=I18.t(r.copied===true?'work.draftOpened':'work.draftOpenedNoCopy',{n:t.number});
+ toast(msg);say(msg);
+}
+function doDraftCancel(dq){
+ const key=dq?.dataset.task,t=key&&taskByKey(key);
+ if(key)questionDrafts.delete(key);
+ if(t)syncDraftDom(t);
+ const focusBack=dq?.querySelector('.opt:not(:disabled),.opt-other-in:not(:disabled),[data-act=item]');
+ if(focusBack&&document.activeElement&&dq.contains(document.activeElement))focusBack.focus({preventScroll:true});
 }
 const mineIds=new Set(),endedIds=new Set();
 const shownAnswer=e=>e.phase!=='failed'?e:{...e,unknown:e.reason==='unknown',get why(){return (ANSWER_WHY()[e.reason]||ANSWER_WHY().send_failed)+(e.detail?' ('+String(e.detail).slice(0,80)+')':'')}};
@@ -808,26 +1066,35 @@ function syncAnswers(v,quiet=false){
  if(!v||!Array.isArray(v.list)||!(v.rev>=answersRev))return;
  answersRev=v.rev;answersReady=true;
  let moved=false;const seen=new Set();
- for(const e of v.list){
-  if(!e||typeof e.id!=='string'||typeof e.label!=='string'||endedIds.has(e.id))continue;
+ for(const raw of v.list){
+  if(!raw||typeof raw.id!=='string'||typeof raw.label!=='string'||endedIds.has(raw.id))continue;
+  const e={...raw,eventId:normalizeEventId(raw.eventId)};
   const k=e.bot+'#'+e.number,was=answers.get(k);seen.add(k);
   if(was?.local&&was.id!==e.id)continue; // this window's own press is on its way to the worker
-  if(was?.id===e.id&&was.phase===e.phase&&was.at===e.at)continue;
+  if(was?.id===e.id&&was.phase===e.phase&&was.at===e.at&&was.copied===e.copied)continue;
   const p=shownAnswer(e);answers.set(k,p);moved=true;
   if(was?.id===e.id&&was.phase===e.phase)continue;
   if(!quiet)sayAnswer(p);
   if(p.phase==='sent'&&mineIds.has(p.id))toast(fill(T.sentTo,{a:nameOf(p.bot),o:'“'+p.label+'”'}));
  }
- // Gone from the list: undone, or its item moved on. A sent one stays until this window's own data says so.
- for(const [k,p] of [...answers])if(!seen.has(k)&&!p.local&&p.phase!=='sent'&&p.phase!=='opened'){answers.delete(k);moved=true}
+ // Gone from the list: undone, dismissed, or its item moved on.
+ // Keep sent and local-only opened entries (!p.id) until this window's own data says so,
+ // while syncing dismissal of worker-tracked opened entries (p.phase==='opened' && p.id) across windows.
+ for(const [k,p] of [...answers]){
+  if(seen.has(k)||p.local||p.phase==='sent')continue;
+  if(p.phase==='opened'&&!p.id)continue;
+  if(p.id)endedIds.add(p.id);
+  answers.delete(k);moved=true;
+ }
  if(moved&&!quiet&&data)redrawAnswer();
 }
 async function undo(t,id){
  const p=answers.get(aKey(t));if(p?.undoing)return;
- if(p?.phase!=='undo'||p.id!==id){if(p?.id===id)toast(T.undoLate);return}
+ if((p?.phase!=='undo'&&p?.phase!=='opened')||p.id!==id){if(p?.id===id)toast(T.undoLate);return}
  p.undoing=true;let r=null;
  try{r=await orca.plugin.request('answerUndo',{id:p.id},{timeoutMs:15000})}catch{}
  p.undoing=false;
+ if(r?.ok&&p.id)endedIds.add(p.id);
  if(r?.answers)syncAnswers(r.answers);
  if(!r?.ok){toast(T.undoLate);return}
  if(answers.get(aKey(t))?.id===p.id)answers.delete(aKey(t));
@@ -850,7 +1117,8 @@ function pruneAnswers(){
  let gone=false;
  for(const [k,p] of [...answers]){
   const t=st?.tasks?.find(x=>aKey(x)===k);
-  if((t?.needsYou||t?.putOff)&&askSig(t)===p.q||t?.unsure||!t&&(st?.byBot?.[p.bot]?.unreadItems||data?.part?.tasks))continue; // one that was not read says nothing
+  const sameQ=(t?.needsYou||t?.putOff)&&askSig(t)===p.q&&normalizeEventId(p.eventId)===askEventId(t);
+  if(sameQ||t?.unsure||!t&&(st?.byBot?.[p.bot]?.unreadItems||data?.part?.tasks))continue; // one that was not read says nothing
   if(p.phase==='sent')tellOver(p,t?.needsYou?fill(T.ansNewQ,{n:p.number}):fill(T.ansMoved,{n:p.number,s:t?t.label:'closed'}));
   answers.delete(k);if(p.id)endedIds.add(p.id);gone=true;
  }
@@ -1029,6 +1297,8 @@ function drawDetail(){
  //   Activity         one timeline: text tabs (All, Messages, Sessions, Completed), day separators,
  //                    each event once, Show more
  let html='';
+ const orphanDet=orphanStaleHtml(mine(s.decisions).map(x=>s.tasks.find(t=>t.bot===x.bot&&t.number===x.number&&t.needsYou)?.key).filter(Boolean),id);
+ if(orphanDet)html+=orphanDet;
  const tagged=(t,c)=>'<span class="tag-k '+c+'">'+t+'</span> ';
  const ownerRows=d.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('ui.decision'),'k-decision'))}));
  const botRows=rp.map(r=>({...r,html:r.html.replace('<span class="aux">','<span class="aux">'+tagged(I18.t('ui.noReply2'),'k-reply'))}))
@@ -1260,6 +1530,36 @@ document.addEventListener('click',async e=>{
   if(!trusted(e)||el.disabled)return;
   await pick(el);if(ui.selected)drawDetail();return
  }
+ if(act==='toggle-opt'||act==='pick-bundle'){
+  if(!trusted(e)||el.disabled||orca.web)return;
+  editDraftOption(el,act==='toggle-opt');return;
+ }
+ if(act==='draft-copy'){
+  if(!trusted(e)||el.disabled||orca.web)return;
+  el.disabled=true;await doDraftCopy(el.closest('.dq'));const cur=task();if(cur)syncDraftDom(cur);return;
+ }
+ if(act==='draft-open'){
+  if(!trusted(e)||el.disabled||orca.web)return;
+  el.disabled=true;await doDraftOpen(el.closest('.dq'));const cur=task();if(cur)syncDraftDom(cur);return;
+ }
+ if(act==='draft-cancel'){
+  if(!trusted(e)||orca.web)return;
+  doDraftCancel(el.closest('.dq'));return;
+ }
+ if(act==='stale-copy'){
+  if(!trusted(e)||orca.web)return;
+  const s=staleDrafts.get(el.dataset.staleId);if(!s)return;
+  const r=await copyAnswerText({text:s.text,stale:true});
+  toast(I18.t(r.ok&&r.copied===true?'work.staleCopied':'work.draftCopyFailed'));return;
+ }
+ if(act==='stale-dismiss'){
+  if(!trusted(e)||orca.web)return;
+  const sid=el.dataset.staleId;
+  staleDrafts.delete(sid);
+  for(const b of document.querySelectorAll('.dq-stale[data-stale-id="'+CSS.escape(sid)+'"]'))b.remove();
+  choiceLayout.leave(e);
+  keep(()=>{drawNow();if(ui.selected)drawDetail();if(mapListOn())botList.draw(true)});return;
+ }
  if(act==='putoff')return putOff.press(el,e);
  if(act==='putback')return putOff.back(el.dataset.bot,+el.dataset.number);
  if(act==='undo'){const t=task();if(t)undo(t,el.closest('.dq').dataset.answer);return}
@@ -1270,8 +1570,8 @@ document.addEventListener('click',async e=>{
   const b=el.dataset.bot||bot||el.closest('[data-bot]')?.dataset.bot,n=+el.dataset.number;
   const decision=el.closest('.dq'),t=decision?task():null;
   if(decision&&(!t?.needsYou||t.unsure||t.bot!==b||t.number!==n)){toast(T.ansNotNow);return}
-  el.disabled=true;const r=await openItem(b,n,'',t?.key);el.disabled=false;
-  toast(r.ok?fill(T.openedItem,{a:nameOf(b),n}):T.openFailed);return;
+  el.disabled=true;const r=await openItem(b,n,'',t?.key,'',t?askEventId(t):'');el.disabled=false;
+  toast(r.ok?fill(T.openedItem,{a:nameOf(b),n}):r.reason==='not_open'?T.ansNotNow:T.openFailed);return;
  }
  if(act==='url'){
   if(!trusted(e))return;
@@ -1287,17 +1587,79 @@ detail.querySelector('.d-open').onclick=e=>{const c=detail.querySelector('.d-hea
 document.addEventListener('keydown',e=>{
  if(e.repeat&&(e.key==='Enter'||e.key===' ')&&e.target?.closest?.('[data-act="undo"]')){e.preventDefault();e.stopPropagation()}
 },true);
+// Other (custom answer) textarea: IME-safe typing, Esc cancels without closing details, Arrows stay inside text, Enter reviews/focuses action (never auto-sends).
+document.addEventListener('compositionstart',e=>{if(e.target?.matches?.('.opt-other-in'))composingInputs.add(e.target)},true);
+document.addEventListener('compositionend',e=>{if(e.target?.matches?.('.opt-other-in'))composingInputs.delete(e.target)},true);
+document.addEventListener('focusin',e=>{
+ if(orca.web)return;
+ const el=e.target;
+ if(!el?.matches?.('.opt-other-in'))return;
+ const dq=el.closest('.dq'),t=dq&&choiceTask(dq);
+ if(!t)return;
+ const d=draftFor(t,true);d.active=true;
+ syncDraftDom(t,el);
+},true);
+document.addEventListener('input',e=>{
+ if(orca.web)return;
+ const el=e.target;
+ if(!el?.matches?.('.opt-other-in'))return;
+ autoSizeTextarea(el);
+ const dq=el.closest('.dq'),t=dq&&choiceTask(dq);
+ if(!t){reconcileDrafts();toast(T.ansNotNow);return}
+ const qi=Number(el.dataset.qIndex||0),a=ask(t),g=a.groups[qi];
+ if(!g)return;
+ const d=draftFor(t,true);d.active=true;
+ const cur=d.byQ[qi]||(d.byQ[qi]={picks:[],other:'',useOther:false});
+ cur.other=el.value;
+ if(!g.multi){
+  cur.useOther=el.value.length>0;
+  if(el.value.length>0)cur.picks=[];
+ }
+ syncDraftDom(t,el);
+},true);
+document.addEventListener('keydown',e=>{
+ if(orca.web)return;
+ const el=e.target;
+ if(!el?.matches?.('.opt-other-in'))return;
+ if(e.isComposing||e.keyCode===229||composingInputs.has(el))return;
+ if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key)){e.stopPropagation();return}
+ const dq=el.closest('.dq');
+ if(e.key==='Escape'){
+  e.preventDefault();e.stopImmediatePropagation();
+  const t=dq&&choiceTask(dq);
+  if(t){
+   const a=ask(t),qi=Number(el.dataset.qIndex||0),d=draftFor(t);
+   if(d&&d.byQ[qi]){d.byQ[qi].other='';d.byQ[qi].useOther=false}
+   if(!a.bundle&&!a.multi)questionDrafts.delete(t.key);
+   el.value='';autoSizeTextarea(el);
+   syncDraftDom(t);
+  }
+  el.blur();
+  return;
+ }
+ if(e.key==='Enter'&&!e.shiftKey){
+  e.preventDefault();e.stopPropagation();
+  const t=dq&&choiceTask(dq);
+  if(!t){toast(T.ansNotNow);return}
+  if(draftBlocked(dq,t)){toast(T.ansAlready);return}
+  const fmt=draftSummary(t,draftFor(t));
+  if(!fmt.valid){toast(I18.t('work.draftBlank'));return}
+  if(e.metaKey||e.ctrlKey){doDraftOpen(dq);return}
+  (dq.querySelector('[data-act="draft-open"]:not(:disabled)')||dq.querySelector('[data-act="draft-copy"]:not(:disabled)'))?.focus({preventScroll:true});
+ }
+},true);
 
 // ---- Keyboard: arrows move between rows (or cards), on the map Left/Right turn it (or, near, move it), Enter opens, Esc goes back. ----
 document.addEventListener('keydown',e=>{
  if(!booted||e.shiftKey)return;
  if(e.key==='Escape'&&(e.isComposing||e.keyCode===229))return; // it only takes back a letter being put together
+ if(e.key==='Escape'&&e.target?.matches?.('.opt-other-in'))return;
  if(e.key==='Escape'&&asideOn()){e.preventDefault();if(!setupEscape())closeDetail();return}
  if(e.key==='Escape'&&!peek.hidden){e.preventDefault();const f=peek.contains(document.activeElement)&&peekBot&&faceOf(peekBot);f?.focus?.({preventScroll:true});hidePeek();setHover({bot:null});peekEsc=pointerAt;return}
  if(e.key==='Escape'&&mapBack()){e.preventDefault();return}
  if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key))return;
  const a=document.activeElement;
- if(a?.getAttribute('role')==='tab')return;
+ if(typing(a)||a?.getAttribute('role')==='tab')return;
  const scope=a?.closest?.('#now,.proj-map,.d-body');if(!scope)return;
  const onMap=scope===map,side=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;
  if(onMap&&(side||a===map)){if(botMap?.step(side,side?0:e.key==='ArrowUp'?-1:1))e.preventDefault();return}
@@ -2094,8 +2456,8 @@ async function takePanelCommand(){
   });
  }else if(cmd.action==='find'||cmd.action==='usage'){
   if(ui.setup||ui.selected)closeDetail(false);
-  tabTo('map');
   if(cmd.action==='find'){
+   tabTo('map');
    if(!mapListOn()){ui.findList=true;drawMap()}
    $('#bot-find').focus();$('#bot-find').select();
   }else if(prefsNow.hideUsage==='on'||prefsNow.usage==='off')openSettings('usage');

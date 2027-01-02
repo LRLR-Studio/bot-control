@@ -207,12 +207,13 @@ test('Gemini limits and paired computers turned off in the settings: from the ne
     // The panel is told of new usage by itself, when Gemini's choice changed and only then.
     const news = () => w.posts.filter((v: any) => v.usage === true).length, had = news(); await set({ otherComputers: false }); await set({ otherComputers: true }); await settle(); assert.equal(news(), had)
     await set({ askGemini: 'no' }); await until(() => news() > had, 'new usage after Off'); await settle(); forget(); await set({ askGemini: 'limits' }); await until(() => /^agy usage/m.test(calls()), 'agy asked at once'); await settle()
-    assert.deepEqual(await set({ askGemini: 'no' }), { askGemini: 'no', otherComputers: true }); assert.deepEqual(await read(), [false, false, true])
-    assert.deepEqual(await set({ otherComputers: false }), { askGemini: 'no', otherComputers: false }); assert.deepEqual(await read(), [false, false, false]); assert.deepEqual(file(), { v: 1, note: 'mine', read:{prompts:'off'}, usage: { askGemini: 'no' }, otherComputers: false })
+    assert.deepEqual(await set({ askGemini: 'no' }), { askGemini: 'no', askGrok: 'no', otherComputers: true }); assert.deepEqual(await read(), [false, false, true])
+    assert.deepEqual(await set({ otherComputers: false }), { askGemini: 'no', askGrok: 'no', otherComputers: false }); assert.deepEqual(await read(), [false, false, false]); assert.deepEqual(file(), { v: 1, note: 'mine', read:{prompts:'off'}, usage: { askGemini: 'no' }, otherComputers: false })
     await set({ askGemini: 'limits and plan' }); await set({ otherComputers: true }); assert.deepEqual(await read(), [true, true, true])
     assert.equal((await w.ask('setLayout', { rev: (await w.ask('layoutForm')).form.rev, change: { op: 'read', askGemini: 'often' } })).ok, false)
+    assert.equal((await w.ask('setLayout', { rev: (await w.ask('layoutForm')).form.rev, change: { op: 'read', askGrok: 'always' } })).ok, false)
     // A value put there by hand that nobody understands is Off, on the screen too.
-    layout({ usage: { askGemini: 'often' }, otherComputers: 'yes' }); assert.deepEqual((await w.ask('layoutForm')).form.read, { askGemini: 'no', otherComputers: false }); assert.deepEqual(await read(), [false, false, false])
+    layout({ usage: { askGemini: 'often', askGrok: 'always' }, otherComputers: 'yes' }); assert.deepEqual((await w.ask('layoutForm')).form.read, { askGemini: 'no', askGrok: 'no', otherComputers: false }); assert.deepEqual(await read(), [false, false, false])
   } finally { await w.stop(); layout(null); put('bin/orca', plain, 0o755); Date.now = real }
 })
 

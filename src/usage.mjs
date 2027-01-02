@@ -47,7 +47,7 @@ export const minuteStart = ms => Math.floor(ms / MINUTE) * MINUTE
 const KEEP_DAYS = 8
 const CHUNK = 4 << 20, LONG = 2 << 20
 const ORDER = { claude: 0, codex: 1, antigravity: 2 }
-const WIN = { session: 0, 'gemini-5h': 0, weekly: 1, 'gemini-weekly': 1, fableWeekly: 2, monthly: 2, '3p-5h': 3, '3p-weekly': 4 }
+const WIN = { session: 0, 'gemini-5h': 0, weekly: 1, 'gemini-weekly': 1, fableWeekly: 2, monthly: 2, '3p-5h': 3, '3p-weekly': 4, 'gpt-5h': 5, 'gpt-weekly': 6 }
 
 // ---- 0.8.5: the monthly API credit ----
 // For somebody whose plan includes API credit: how much a month and since when stands in the layout file (layout.js
@@ -260,51 +260,74 @@ function normalizeFileModels(f) {
   return f
 }
 
-export function createUsage({ roots = defaultRoots(), clock = Date.now, open = null, readLimits = path => JSON.parse(readFileSync(path, 'utf8')), agyQuotas = null, mayAskAgy = () => true, accounts = null, remainingFile = null, notes = {}, pluginVersion = null, geminiPlan = () => '', credit = () => null } = {}) {
+export function createUsage({ roots = defaultRoots(), clock = Date.now, open = null, readLimits = path => JSON.parse(readFileSync(path, 'utf8')), agyQuotas = null, mayAskAgy = () => true, accounts = null, remainingFile = null, notes = {}, pluginVersion = null, geminiPlan = () => '', grokPlan = () => '', credit = () => null, customPlans = () => ({}), planBindings = null, askGemini = () => 'limits' } = {}) {
   let state = { v: STATE_VERSION, files: {} }, running = null, last = null, lastScan = 0
-  let agyCache = { list: null, attemptedAt: 0, key: '' }, agyInFlight = null, agyInFlightKey = '', agyGen = 0, stopped = false
+  let agyCache = { list: null, attemptedAt: 0, key: '', epoch: 0 }, agyInFlight = null, agyInFlightKey = '', agyInFlightEpoch = 0, agyGen = 0, stopped = false
   const stats = { bytes: 0, ms: 0, files: 0 }
   function syncAgyCache() {
+    const hasAccounts = !!accounts
     const curKey = accounts?.agyKey ?? ''
-    if (accounts?.agySignedOut) {
-      if (agyCache.list || agyCache.attemptedAt || agyCache.key) { agyGen++; agyCache = { list: null, attemptedAt: 0, key: '' } }
-      return { signedOut: true, curKey: '' }
+    const curEpoch = accounts?.agyEpoch ?? 0
+    const signedOut = !!accounts?.agySignedOut
+    const mismatched = !!accounts?.agyMismatched
+    const blocked = signedOut || mismatched || (hasAccounts && !curKey)
+    if (blocked) {
+      if (agyCache.list || agyCache.attemptedAt || agyCache.key || agyCache.epoch !== curEpoch || agyInFlight) {
+        agyGen++
+        agyCache = { list: null, attemptedAt: 0, key: '', epoch: curEpoch }
+      }
+      return { blocked: true, signedOut, curKey: '', curEpoch }
     }
-    if (agyCache.key !== curKey) {
+    if (agyCache.key !== curKey || agyCache.epoch !== curEpoch) {
       agyGen++
-      agyCache = { list: null, attemptedAt: 0, key: curKey }
+      agyCache = { list: null, attemptedAt: 0, key: curKey, epoch: curEpoch }
     }
-    return { signedOut: false, curKey }
+    return { blocked: false, signedOut: false, curKey, curEpoch }
   }
   async function refreshAgyQuotas() {
-    const { signedOut, curKey } = syncAgyCache()
-    // Signed out or turned off in settings: clear cache, bump generation to reject late replies, do not call agy.
-    if (signedOut || !mayAskAgy()) {
+    const { blocked, curKey, curEpoch } = syncAgyCache()
+    // Signed out, mismatched/switching, unattributed (empty agyKey), or turned off in settings:
+    // clear cache, bump generation to reject late replies, and do not invoke agy.
+    if (blocked || !mayAskAgy()) {
       agyGen++
-      agyCache = { list: null, attemptedAt: 0, key: curKey }
+      agyCache = { list: null, attemptedAt: 0, key: curKey, epoch: curEpoch }
       return null
     }
     if (typeof agyQuotas !== 'function') return agyCache.list
     const now = clock()
     if (agyCache.attemptedAt && now - agyCache.attemptedAt < AGY_QUOTA_TTL) return agyCache.list
-    if (!agyInFlight || agyInFlightKey !== curKey) {
+    if (!agyInFlight || agyInFlightKey !== curKey || agyInFlightEpoch !== curEpoch) {
       const reqKey = curKey
+      const reqEpoch = curEpoch
       const reqGen = ++agyGen
       const run = (async () => {
         try {
           const res = await agyQuotas(now)
           const list = Array.isArray(res) && res.length ? res : null
-          const validNow = !stopped && !accounts?.agySignedOut && reqGen === agyGen && (accounts?.agyKey ?? '') === reqKey
-          if (validNow) agyCache = { list, attemptedAt: now, key: reqKey }
+          const validNow = !stopped
+            && !accounts?.agySignedOut
+            && !accounts?.agyMismatched
+            && (!accounts || !!(accounts.agyKey))
+            && reqGen === agyGen
+            && (accounts?.agyKey ?? '') === reqKey
+            && (accounts?.agyEpoch ?? 0) === reqEpoch
+          if (validNow) agyCache = { list, attemptedAt: now, key: reqKey, epoch: reqEpoch }
           return validNow ? list : null
         } catch {
-          const validNow = !stopped && !accounts?.agySignedOut && reqGen === agyGen && (accounts?.agyKey ?? '') === reqKey
-          if (validNow) agyCache = { list: null, attemptedAt: now, key: reqKey }
+          const validNow = !stopped
+            && !accounts?.agySignedOut
+            && !accounts?.agyMismatched
+            && (!accounts || !!(accounts.agyKey))
+            && reqGen === agyGen
+            && (accounts?.agyKey ?? '') === reqKey
+            && (accounts?.agyEpoch ?? 0) === reqEpoch
+          if (validNow) agyCache = { list: null, attemptedAt: now, key: reqKey, epoch: reqEpoch }
           return null
-        } finally { if (agyInFlight === run) { agyInFlight = null; agyInFlightKey = '' } }
+        } finally { if (agyInFlight === run) { agyInFlight = null; agyInFlightKey = ''; agyInFlightEpoch = 0 } }
       })()
       agyInFlight = run
       agyInFlightKey = reqKey
+      agyInFlightEpoch = reqEpoch
     }
     return agyInFlight
   }
@@ -809,12 +832,15 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
   const withCredit = (u, credit) => ({ ...u, credit: readCredit({ credit, paths: opencodeDbs(roots), open, now: u.at ?? clock() }) })
   const creditNow = now => { const c = credit(); return c ? readCredit({ credit: c, paths: opencodeDbs(roots), open, now }) : null }
   // Only what is left of each limit: Orca's account list and its readings, and agy. Same shape as aggregate(), with no tokens.
-  async function limitsOnly(ctx = {}) {
-    await accounts?.refresh()
-    if (!stopped) await refreshAgyQuotas()
+  function recomputeLimits(ctx = {}) {
     if (stopped) return null
     const now = clock(), none = [0, 0, 0, 0]
     return last = { v: 1, at: now, only: 'limits', models: [], byAgent: [], agents: [], totals: { today: none, week: none }, ...limitsAndPlans(now, { runningByAgent: ctx.runningByAgent?.() || {} }), credit: null, sources: {} }
+  }
+  async function limitsOnly(ctx = {}) {
+    await accounts?.refresh()
+    if (!stopped) await refreshAgyQuotas()
+    return recomputeLimits(ctx)
   }
   // Whose limits: Claude's and Codex's active account (src/usage-accounts.mjs); Gemini's are `agy usage`,
   // and when that is missing or fails, Orca's history of the active Antigravity account; plus all other
@@ -829,19 +855,31 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
       if (!accounts?.providerViews) list.push(...v.limits)
       if (v.plan !== undefined) plans[p] = v.plan
     }
-    const { signedOut } = syncAgyCache()
-    const agy = new Map((signedOut ? [] : accounts?.agyLimits(series) || []).map(l => [l.window, l]))
-    for (const l of (!signedOut && mayAskAgy() && agyCache.list) || []) if (l?.provider && l.window) agy.set(l.window, { ...l, stale: false })
+    const { blocked } = syncAgyCache()
+    const agy = new Map((blocked ? [] : accounts?.agyLimits(series) || []).map(l => [l.window, l]))
+    for (const l of (!blocked && mayAskAgy() && agyCache.list) || []) if (l?.provider && l.window) agy.set(l.window, { ...l, stale: false })
     const agyList = [...agy.values()]
-    const gem = signedOut ? '' : geminiPlan()
+    const gem = blocked ? '' : geminiPlan()
     if (gem) plans.antigravity = gem
+    const grokAuto = typeof grokPlan === 'function' ? (grokPlan() || '') : (grokPlan || '')
+    const customMap = typeof customPlans === 'function' ? (customPlans() || {}) : (customPlans || {})
+    const askGemMode = typeof askGemini === 'function' ? askGemini() : askGemini
     const pv = accounts?.providerViews
-      ? accounts.providerViews({ series, agyLimits: agyList, geminiPlan: gem, credit, tokenProviders, runningByAgent, now })
-      : buildProviderViews({ parsed: {}, series, agyLimits: agyList, geminiPlan: gem, credit, tokenProviders, runningByAgent, now, accountsOk: true })
+      ? accounts.providerViews({ series, agyLimits: agyList, geminiPlan: gem, grokPlan: grokAuto, credit, tokenProviders, runningByAgent, now, customPlans: customMap, planBindings, askGemini: askGemMode })
+      : buildProviderViews({ parsed: {}, series, agyLimits: agyList, geminiPlan: gem, grokPlan: grokAuto, credit, tokenProviders, runningByAgent, now, accountsOk: true, customPlans: customMap, planBindings, askGemini: askGemMode })
     // Single source of truth across panel, web, flat list, status bar and remaining-usage.json.
+    // `plans` holds verified automatic plans only (never user-configured fallback labels) so
+    // remaining-usage.json and worker selection remain strictly tied to verified provider data.
     if (accounts?.providerViews) {
       for (const p of pv.providers) {
-        if (p.id !== 'claude' && p.id !== 'codex' && p.id !== 'antigravity' && p.plan) plans[p.id] = p.plan
+        if (p.id === 'claude' || p.id === 'codex') {
+          if (Object.hasOwn(plans, p.id)) plans[p.id] = p.planSource === 'auto' ? p.plan : ''
+        } else if (p.id === 'antigravity') {
+          if (p.planSource === 'auto' && p.plan) plans.antigravity = p.plan
+          else delete plans.antigravity
+        } else if (p.planSource === 'auto' && p.plan) {
+          plans[p.id] = p.plan
+        }
         for (const l of p.limits || []) list.push(l)
       }
     } else {
@@ -849,7 +887,7 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
       const core = new Set(['claude', 'codex', 'antigravity'])
       for (const p of pv.providers) {
         if (core.has(p.id)) continue
-        if (p.plan) plans[p.id] = p.plan
+        if (p.planSource === 'auto' && p.plan) plans[p.id] = p.plan
         for (const l of p.limits || []) list.push(l)
       }
     }
@@ -859,9 +897,9 @@ export function createUsage({ roots = defaultRoots(), clock = Date.now, open = n
     return { limits, plans, providers: pv.providers, unconnected: pv.unconnected }
   }
   return {
-    load, scan, aggregate, botDetail, limitsOnly, withCredit,
+    load, scan, aggregate, botDetail, limitsOnly, recomputeLimits, withCredit,
     // The choice changed: a running scan() ends before its next file. This reader is not used again.
-    stop() { stopped = true; agyGen++; agyCache = { list: null, attemptedAt: 0, key: '' }; last = null; linksCache = null },
+    stop() { stopped = true; agyGen++; agyCache = { list: null, attemptedAt: 0, key: '', epoch: 0 }; last = null; linksCache = null },
     limits: now => limitsAndPlans(now).limits, refreshAgyQuotas,
     // Refreshes at most every `every` ms; concurrent callers share one refresh.
     async refresh(ctx, { every = 60000, budget } = {}) {

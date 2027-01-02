@@ -23,9 +23,13 @@ export const schema={
     color:{anyOf:[color,obj({light:shade,dark:shade})]},groups:array(obj(name),40),match:array(text,20)}),4),
   bots:obj({},obj({name:text,project:text,group:text,role:{enum:['manager','member','ops','remote']},order:{type:'number'},label:text,icon:text,was:list,seat:text})),
   web:obj({on:bool,devices:array(text,50),usageDetails:{...bool,title:'Web usage details',description:'Allow the browser view to request minimized per-bot usage details (anonymous labels and numbers only). Off by default.',default:false}}),seats:text,otherComputers:bool,
-  usage:obj({askGemini:{enum:['limits','limits and plan','no']},apiCredit:obj({monthlyUsd:{type:'number'},since:text}),
+  usage:obj({askGemini:{enum:['limits','limits and plan','no']},
+    askGrok:{enum:['no','plan'],title:'Grok plan',description:'Optional local Grok CLI check ("no" by default, or "plan"). Only when Orca omits Grok’s plan, runs local grok whoami --format json and grok usage --json in a minimal environment under a shared 8-second cap, verifies matching email before and after usage plus period and reset time in memory, and uses only the verified plan name (CLI-only switch or sign-out is detected on manual Refresh, reset rollover or cache expiry).',default:'no'},
+    apiCredit:obj({monthlyUsd:{type:'number'},since:text}),
     remainingFile:{anyOf:[bool,{const:'auto'},{type:'string',pattern:'^[~/].*\\.json$'}]},
-    notes:obj({},obj({ends:text,note:text})),marks:obj({codex:picture,claude:picture,gemini:picture})})
+    notes:obj({},obj({ends:text,note:text})),
+    plans:{...obj({},{...text,maxLength:40}),title:'Fallback plan labels',description:'Optional user-specified plan labels by provider ID (up to 40 characters, no personal info). Editable from expanded Usage details in the local panel, verified against the active account through save, clear and undo, and bound when Orca reports account cues (unidentifiable accounts or unavailable storage block invalid saves with a reason while preserving existing values and allowing safe clearing; for providers without account cues, manual labels cannot be separated per account and stay marked as Custom). Shown locally and marked as Custom only when automatic verification is unavailable; never overrides a verified plan, never sends custom text or account keys to the browser view, and never writes to remaining-usage.json.'},
+    marks:obj({codex:picture,claude:picture,gemini:picture})})
  })
 }
 function shape(p){

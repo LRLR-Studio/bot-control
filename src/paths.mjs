@@ -206,6 +206,18 @@ export function agyCliBin(home = homedir(), env = process.env) {
   return env?.AGY_CLI_COMMAND || join(home, '.local', 'bin', 'agy')
 }
 
+export function grokCliPlaces(home = homedir()) {
+  return [join(home, '.local', 'bin', 'grok'), join(home, '.grok', 'bin', 'grok'), '/opt/homebrew/bin/grok', '/usr/local/bin/grok']
+}
+
+export function grokCliBin(home = homedir(), env = process.env, exists = existsSync) {
+  const explicit = env?.GROK_CLI_COMMAND
+  if (explicit !== undefined && explicit !== null && explicit !== '') {
+    return typeof explicit === 'string' && explicit.startsWith('/') && !/[\p{Cc}]/u.test(explicit) ? explicit : ''
+  }
+  return grokCliPlaces(home).find(p => exists(p)) || ''
+}
+
 export function tailscaleBins() {
   return ['/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
 }
@@ -243,4 +255,5 @@ export const LAYOUT_DIR = layoutDir()
 export const REMAINING_USAGE_FILE = remainingUsageFile()
 export const ORCA_BIN = orcaCliBin()
 export const AGY_BIN = agyCliBin()
+export const GROK_BIN = grokCliBin()
 export const TAILSCALE_BINS = tailscaleBins()

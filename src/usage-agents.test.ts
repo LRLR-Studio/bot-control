@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAccounts } from './usage-accounts.mjs'
-import { buildProviderViews, extractReadingLimits, KNOWN_PROVIDERS, limitPool, parseAllProviders, providerDisplayName, sanitizeText } from './usage-agents.mjs'
+import { buildProviderViews, classifyAgyGptPool, extractReadingLimits, KNOWN_PROVIDERS, limitPool, parseAllProviders, providerDisplayName, sanitizeText } from './usage-agents.mjs'
 import { buildRemainingUsage, createUsage, DAY, HOUR } from './usage.mjs'
 import { createWebView } from './web.mjs'
 
@@ -1281,4 +1281,69 @@ test('antigravity.activeAccountId without accounts array recovers matching ID hi
   await Promise.all([reqA, reqB])
   const uAfter = await swUsage.limitsOnly()
   assert.deepEqual(uAfter.limits.filter((l: any) => l.provider === 'antigravity').map((l: any) => [l.window, l.left]), [['gemini-weekly', 89]])
+})
+
+test('Gemini internal GPT quota proof: separates dedicated GPT, proven shared pool, unproven 3p/series-only, and independent Codex without confusing 0% and missing', async () => {
+  // 1. classifyAgyGptPool proof rules
+  assert.deepEqual(classifyAgyGptPool('gemini-5h', 'Gemini Models · Five Hour', 'Gemini Models'), { poolGroup: 'Gemini Models', gptPool: null })
+  assert.deepEqual(classifyAgyGptPool('3p-5h', 'Claude and GPT models · Five Hour', 'Claude and GPT models'), { poolGroup: 'Claude and GPT models', gptPool: 'shared' })
+  assert.deepEqual(classifyAgyGptPool('gpt-5h', 'GPT models · Five Hour', 'GPT models'), { poolGroup: 'GPT models', gptPool: 'dedicated' })
+  assert.deepEqual(classifyAgyGptPool('3p-5h', 'Third-party models · Five Hour', 'Third-party models'), { poolGroup: 'Third-party models', gptPool: null })
+  assert.deepEqual(classifyAgyGptPool('3p-5h', 'Claude models · Five Hour', 'Claude models'), { poolGroup: 'Claude models', gptPool: null })
+  assert.deepEqual(classifyAgyGptPool('3p-5h', '', ''), { poolGroup: '', gptPool: null })
+
+  // 2. Dedicated GPT bucket does not collide with 3p-5h (Claude-only) and stays extra (never primary)
+  const mixed = extractReadingLimits('antigravity', {
+    provider: 'antigravity', status: 'ok', updatedAt: NOW,
+    buckets: [
+      { id: 'gemini-5h', name: 'Gemini Models · Five Hour', group: 'Gemini Models', usedPercent: 20, windowMinutes: 300, resetsAt: NOW + 2 * HOUR },
+      { id: 'gemini-weekly', name: 'Gemini Models · Weekly', group: 'Gemini Models', usedPercent: 30, windowMinutes: 10080, resetsAt: NOW + 4 * DAY },
+      { id: 'gpt-5h', name: 'GPT models · Five Hour', group: 'GPT models', usedPercent: 100, windowMinutes: 300, resetsAt: NOW + 2 * HOUR },
+      { id: 'gpt-weekly', name: 'GPT models · Weekly', group: 'GPT models', usedPercent: 60, windowMinutes: 10080, resetsAt: NOW + 5 * DAY },
+      { id: '3p-5h', name: 'Claude models · Five Hour', group: 'Claude models', usedPercent: 50, windowMinutes: 300, resetsAt: NOW + 3 * HOUR }
+    ]
+  })
+  assert.deepEqual(mixed.map((l: any) => [l.window, l.pool, l.gptPool ?? null, l.poolGroup ?? '', l.left, l.label]), [
+    ['gemini-5h', 'primary', null, '', 80, '5-hour · Gemini models'],
+    ['gemini-weekly', 'primary', null, '', 70, 'Weekly · Gemini models'],
+    ['gpt-5h', 'extra', 'dedicated', 'GPT models', 0, '5-hour · GPT models'],
+    ['gpt-weekly', 'extra', 'dedicated', 'GPT models', 40, 'Weekly · GPT models'],
+    ['3p-5h', 'extra', null, 'Claude models', 50, '5-hour · Claude models']
+  ])
+
+  // 3. Series-only 3p-5h/3p-weekly fallback (no live group/name metadata) NEVER fabricates Claude & GPT proof
+  const pvSeries = buildProviderViews({
+    parsed: {
+      antigravity: {
+        id: 'antigravity', name: 'Antigravity', plan: '', status: 'ok', connected: true, fetching: false, unreadable: false, reason: '', readAt: NOW, source: 'orca', accounts: null, limits: [], money: null
+      }
+    },
+    agyLimits: [
+      { provider: 'antigravity', window: 'gemini-5h', minutes: 300, used: 10, left: 90, resetsAt: NOW + 2 * HOUR, at: NOW - 60000, stale: false, fromSeries: true },
+      { provider: 'antigravity', window: '3p-5h', minutes: 300, used: 40, left: 60, resetsAt: NOW + 2 * HOUR, at: NOW - 60000, stale: false, fromSeries: true }
+    ],
+    now: NOW
+  })
+  const agySeries = pvSeries.providers.find((p: any) => p.id === 'antigravity')
+  const lim3p = agySeries.limits.find((l: any) => l.window === '3p-5h')
+  assert.equal(lim3p.gptPool, null, 'series-only 3p-5h must not claim GPT proof')
+  assert.equal(lim3p.label, '5-hour · Third-party', 'series-only 3p-5h must not fabricate Claude & GPT label')
+
+  // 4. Web view allow-list preserves sanitized poolGroup & gptPool and strips secrets
+  const wv = createWebView()
+  const webOut = wv.reply('usage', {
+    at: NOW, providers: [{
+      id: 'antigravity', name: 'Antigravity', connected: true,
+      limits: [{
+        provider: 'antigravity', window: '3p-5h', pool: 'extra',
+        poolGroup: 'Claude and GPT models sam@secret.example /Users/sam/x',
+        gptPool: 'shared', label: '5-hour · Claude & GPT models',
+        minutes: 300, used: 50, left: 50, resetsAt: NOW + HOUR, at: NOW, stale: false, source: 'orca'
+      }]
+    }]
+  })
+  const wl = webOut.providers[0].limits[0]
+  assert.equal(wl.gptPool, 'shared')
+  assert.equal(wl.poolGroup, 'Claude and GPT models')
+  assert.ok(!JSON.stringify(webOut).includes('sam@secret.example'))
 })

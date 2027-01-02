@@ -93,6 +93,7 @@ const botList = (() => {
     if(region===now)for(const line of fresh.values())now.append(line)
   }
   function draw(interactive=false){
+    if(interactive)dropHold(box)
     if(box.hidden||ui.tab!=='map'||held(box,draw))return
     if(interactive){choiceLayout.forget(roster);choiceLayout.forget(now)}
     if(prefsNow.listFilters==='off')state.filter=''
@@ -140,7 +141,7 @@ const botList = (() => {
     if(!keepRows&&!now.hidden)listLooks.fitNames(roster)
     for(const e of panes())e.scrollTop=scroll.get(paneKey(e))||0
     mark()
-    if(focus&&!active.matches('.opt,[data-reselect]'))region.querySelector(focus)?.focus({preventScroll:true})
+    if(focus&&!active.matches('.opt,[data-reselect],.opt-other-in')&&!active.closest('.dq'))region.querySelector(focus)?.focus({preventScroll:true})
     redrawing=false
   }
   function show(){
@@ -246,5 +247,5 @@ const botList = (() => {
     }else return
     dropHold(box);draw(true)
   })
-  return {show,changed,labels}
+  return {show,changed,labels,draw}
 })()

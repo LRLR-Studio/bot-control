@@ -713,6 +713,8 @@ test('Usage UI: Table & Timeline views across 0/1/3/5/7/10/14 providers, widths 
       window.__U = uGem;
       await loadUsage(true);
       const agyMainBar = document.querySelector('[data-uagent="antigravity"] .u-k-l')?.textContent || '';
+      const agyGptBlock = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.textContent || '';
+      const agyGptKind = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.getAttribute('data-ugpt') || '';
       const agyOtherCol = document.querySelector('[data-uagent="antigravity"] .u-k-o')?.textContent || '';
       const mostRoomCard = document.querySelectorAll('.u-say-card')[1]?.textContent || '';
       document.querySelector('[data-uexpand="antigravity"]')?.click();
@@ -798,6 +800,7 @@ test('Usage UI: Table & Timeline views across 0/1/3/5/7/10/14 providers, widths 
       const surgeMostRoom = document.querySelectorAll('.u-say-card')[1]?.textContent || '';
       const surgeTableCell = document.querySelector('[data-uagent="claude"] .u-k-p')?.textContent || '';
       const extraOnlyMain = document.querySelector('[data-uagent="antigravity"] .u-k-l')?.textContent || '';
+      const extraOnlyGpt = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.textContent || '';
       const extraOnlyOther = document.querySelector('[data-uagent="antigravity"] .u-k-o')?.textContent || '';
       prefsNow.usageView = 'timeline'; drawUsage();
       const surgeTlEnd = document.querySelector('[data-ulane="claude:session"] .u-ln-end')?.textContent || '';
@@ -805,14 +808,279 @@ test('Usage UI: Table & Timeline views across 0/1/3/5/7/10/14 providers, widths 
       const followTlOrder = [...document.querySelectorAll('[data-ulane]')].map(e => e.getAttribute('data-ulane'));
       prefsNow.usageView = 'table';
 
-      return { sumUnknown, zeroBalW, sumEx, rowEx, tlActive, moneyLaneWithLimits, tlDrawerHead, b3Role, inlineWide, detHBefore, detHAfter, loadingSeen, focusAfterMore, focusAfterClose, stayedOnPreventedEsc, staleErrTable, staleErrRow, staleErrTl, staleErrTlClass, staleOnlyTable, staleZeroTable, prioTable, prioTlFirst, prioTlFirstText, retryOutTable, retryOutTlFirst, allSafeTable, webOffImmediate, webOffDetNull, webAfterOnOffOnDetNull, webAfterOnOffOnHas99, clearedOnLimits, agyMainBar, agyOtherCol, mostRoomCard, agyDrawerPools, agyDrawerSub, fastSummary, fastTableRow, tinyNonZeroRow, fastDrawerPace, fastTlLane, tinyTlLane, guideWhenOff, guideLines, guideOutsideDrawer, surgeSummary, surgeMostRoom, surgeTableCell, extraOnlyMain, extraOnlyOther, surgeTlEnd, surgeTlHasBar, followTlOrder };
+      // Item 1373 Patch 1: Collapsed dual 5h+weekly across all applicable AIs (wide + narrow),
+      // separate Gemini internal GPT (shared / dedicated / none vs 0%), unproven 3p & independent Codex isolation.
+      const uDual = structuredClone(uUnknown);
+      uDual.providers = [
+        {
+          id: 'claude', name: 'Claude', plan: 'Max 20x', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 1, workers: 0 }, money: null,
+          limits: [
+            { provider: 'claude', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 25, left: 75, resetsAt: window.T + 3 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'claude', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 40, left: 60, resetsAt: window.T + 4 * 86400000, at: window.T - 60000, stale: false, pace: null }
+          ]
+        },
+        {
+          id: 'codex', name: 'Codex', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [
+            { provider: 'codex', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 15, left: 85, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'codex', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 30, left: 70, resetsAt: window.T + 5 * 86400000, at: window.T - 60000, stale: false, pace: null }
+          ]
+        },
+        {
+          id: 'antigravity', name: 'Antigravity', plan: 'Ultra', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [
+            { provider: 'antigravity', window: 'gemini-5h', pool: 'primary', label: '5-hour · Gemini models', minutes: 300, used: 10, left: 90, resetsAt: window.T + 4 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: 'gemini-weekly', pool: 'primary', label: 'Weekly · Gemini models', minutes: 10080, used: 20, left: 80, resetsAt: window.T + 5 * 86400000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: 'gpt-5h', pool: 'extra', poolGroup: 'GPT models', gptPool: 'dedicated', label: '5-hour · GPT models', minutes: 300, used: 100, left: 0, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: 'gpt-weekly', pool: 'extra', poolGroup: 'GPT models', gptPool: 'dedicated', label: 'Weekly · GPT models', minutes: 10080, used: 60, left: 40, resetsAt: window.T + 5 * 86400000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: '3p-5h', pool: 'extra', poolGroup: 'Third-party models', gptPool: null, label: '5-hour · Third-party models', minutes: 300, used: 50, left: 50, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: null }
+          ]
+        }
+      ];
+      window.__U = uDual;
+      await loadUsage(true);
+      const claudeWinsWide = [...document.querySelectorAll('[data-uagent="claude"] .u-k-l [data-uwin]')].map(e => e.getAttribute('data-uwin'));
+      const codexWinsWide = [...document.querySelectorAll('[data-uagent="codex"] .u-k-l [data-uwin]')].map(e => e.getAttribute('data-uwin'));
+      const codexHasGpt = !!document.querySelector('[data-uagent="codex"] .u-k-gpt');
+      const agyDedKind = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.getAttribute('data-ugpt') || '';
+      const agyDedText = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.textContent || '';
+      const agyOther3p = document.querySelector('[data-uagent="antigravity"] .u-k-o')?.textContent || '';
+
+      // Antigravity with NO proven GPT (only unproven 3p) -> shows Not reported, NEVER 0%
+      const uNoGpt = structuredClone(uDual);
+      uNoGpt.providers[2].limits = [
+        uDual.providers[2].limits[0],
+        uDual.providers[2].limits[1],
+        uDual.providers[2].limits[4]
+      ];
+      window.__U = uNoGpt;
+      await loadUsage(true);
+      const agyNoGptKind = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.getAttribute('data-ugpt') || '';
+      const agyNoGptText = document.querySelector('[data-uagent="antigravity"] .u-k-gpt')?.textContent || '';
+      const agyNoGptBars = document.querySelectorAll('[data-uagent="antigravity"] .u-k-gpt .u-pbar').length;
+
+      // Single-window provider (Codex monthly only) alongside dual-window Claude & Antigravity
+      const uMixWin = structuredClone(uDual);
+      uMixWin.providers[1].limits = [{ provider: 'codex', window: 'monthly', pool: 'primary', label: 'Monthly', minutes: 43200, used: 22, left: 78, resetsAt: window.T + 15 * 86400000, at: window.T - 60000, stale: false, pace: null }];
+      window.__U = uMixWin;
+      await loadUsage(true);
+      const codexSingleWins = [...document.querySelectorAll('[data-uagent="codex"] .u-k-l [data-uwin]')].map(e => e.getAttribute('data-uwin'));
+
+      return { sumUnknown, zeroBalW, sumEx, rowEx, tlActive, moneyLaneWithLimits, tlDrawerHead, b3Role, inlineWide, detHBefore, detHAfter, loadingSeen, focusAfterMore, focusAfterClose, stayedOnPreventedEsc, staleErrTable, staleErrRow, staleErrTl, staleErrTlClass, staleOnlyTable, staleZeroTable, prioTable, prioTlFirst, prioTlFirstText, retryOutTable, retryOutTlFirst, allSafeTable, webOffImmediate, webOffDetNull, webAfterOnOffOnDetNull, webAfterOnOffOnHas99, clearedOnLimits, agyMainBar, agyGptBlock, agyGptKind, agyOtherCol, mostRoomCard, agyDrawerPools, agyDrawerSub, fastSummary, fastTableRow, tinyNonZeroRow, fastDrawerPace, fastTlLane, tinyTlLane, guideWhenOff, guideLines, guideOutsideDrawer, surgeSummary, surgeMostRoom, surgeTableCell, extraOnlyMain, extraOnlyGpt, extraOnlyOther, surgeTlEnd, surgeTlHasBar, followTlOrder, claudeWinsWide, codexWinsWide, codexHasGpt, agyDedKind, agyDedText, agyOther3p, agyNoGptKind, agyNoGptText, agyNoGptBars, codexSingleWins };
     })()`)
-    assert.match(reg.agyMainBar, /Weekly · Gemini models.*80% left/, 'Antigravity main bar uses Gemini primary pool (tightest between 5h 90% and weekly 80%), not 3p 0%/5%')
-    assert.ok(!/Claude & GPT/.test(reg.agyMainBar), '3p must not hijack Antigravity main bar')
-    assert.match(reg.agyOtherCol, /5-hour · Gemini.*90%/, 'other Gemini primary window remains visible in Other limits')
+    // Verify narrow widths (900, 640, 340, 220) keep both 5h+weekly and separate Gemini internal GPT visible with 0 horizontal overflow
+    for (const w of [900, 640, 340, 220]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: 1000, deviceScaleFactor: 1, mobile: false })
+      await sleep(30)
+      const nw = await cdp.evalJs(`(() => {
+        drawUsage();
+        const clWins = [...document.querySelectorAll('[data-uagent="claude"] .u-k-l [data-uwin]')].filter(e => e.offsetHeight > 0).map(e => e.getAttribute('data-uwin'));
+        const agyWins = [...document.querySelectorAll('[data-uagent="antigravity"] .u-k-l [data-uwin]')].filter(e => e.offsetHeight > 0).map(e => e.getAttribute('data-uwin'));
+        const agyGpt = document.querySelector('[data-uagent="antigravity"] .u-k-gpt');
+        const gptWins = [...document.querySelectorAll('[data-uagent="antigravity"] .u-k-gpt [data-uwin]')].filter(e => e.offsetHeight > 0).map(e => e.getAttribute('data-uwin'));
+        const overflow = document.documentElement.scrollWidth - window.innerWidth;
+        return { clWins, agyWins, gptVisible: !!agyGpt && agyGpt.offsetHeight > 0, gptWins, overflow };
+      })()`)
+      assert.deepEqual(nw.clWins, ['session', 'weekly'], `collapsed Claude keeps both 5h+weekly visible at ${w}px`)
+      assert.deepEqual(nw.agyWins, ['gemini-5h', 'gemini-weekly'], `collapsed Antigravity keeps both Gemini 5h+weekly visible at ${w}px`)
+      assert.equal(nw.gptVisible, true, `separate Gemini internal GPT stays visible at ${w}px`)
+      assert.deepEqual(nw.gptWins, ['gpt-5h', 'gpt-weekly'], `Gemini internal GPT shows both windows at ${w}px`)
+      assert.ok(nw.overflow <= 0, `no horizontal overflow at ${w}px (got ${nw.overflow})`)
+    }
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1460, height: 1000, deviceScaleFactor: 1, mobile: false })
+    assert.deepEqual(reg.codexSingleWins, ['monthly'], 'single-window provider renders only its single window')
+
+    // Item 1373 Patch 2: Left/Used toggle (default left), immediate save/reflection, numerical & directional
+    // consistency across Table, Summary, Bars, Even-pace mark & guide, Drawer, Account comparison, Credit,
+    // Timeline, Help note, and narrow widths — while preserving judgment, sort order, and tiny non-zero boundaries.
+    const lu = await cdp.evalJs(`(async () => {
+      const uMode = {
+        ...${JSON.stringify(mkUsage(3, { withPace: true }))},
+        comparisons: {
+          claude: [
+            { number: 1, active: true, limits: [{ window: 'session', minutes: 300, at: window.T - 60000, left: 30, resetsAt: window.T + 2 * 3600000, observed: false, expiresAt: window.T + 600000, pace: null }] },
+            { number: 2, active: false, limits: [{ window: 'session', minutes: 300, at: window.T - 60000, left: 82, resetsAt: window.T + 3 * 3600000, observed: false, expiresAt: window.T + 600000, pace: null }] }
+          ]
+        }
+      };
+      uMode.providers = [
+        {
+          id: 'claude', name: 'Claude', plan: 'Max 20x', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 2, active: 1 }, running: { chats: 1, workers: 0 }, money: null,
+          limits: [
+            { provider: 'claude', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 70, left: 30, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: { exhausted: false, runsOut: true, hoursLeft: 1, beforeResetHours: 1, hoursToReset: 2, ratePerHour: 30, basis: 'recent' } },
+            { provider: 'claude', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 20, left: 80, resetsAt: window.T + 4 * 86400000, at: window.T - 60000, stale: false, pace: { exhausted: false, runsOut: false, hoursLeft: null, beforeResetHours: 0, hoursToReset: 96, ratePerHour: 0.2, basis: 'safe' } }
+          ]
+        },
+        {
+          id: 'codex', name: 'Codex', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [
+            { provider: 'codex', window: 'session', pool: 'primary', label: '5-hour', minutes: 300, used: 99.6, left: 0.4, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'codex', window: 'weekly', pool: 'primary', label: 'Weekly', minutes: 10080, used: 10, left: 90, resetsAt: window.T + 5 * 86400000, at: window.T - 60000, stale: false, pace: { exhausted: false, runsOut: false, hoursLeft: null, beforeResetHours: 0, hoursToReset: 120, ratePerHour: 0.1, basis: 'safe' } }
+          ]
+        },
+        {
+          id: 'antigravity', name: 'Antigravity', plan: 'Ultra', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'orca',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, money: null,
+          limits: [
+            { provider: 'antigravity', window: 'gemini-5h', pool: 'primary', label: '5-hour · Gemini models', minutes: 300, used: 15, left: 85, resetsAt: window.T + 3 * 3600000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: 'gemini-weekly', pool: 'primary', label: 'Weekly · Gemini models', minutes: 10080, used: 25, left: 75, resetsAt: window.T + 5 * 86400000, at: window.T - 60000, stale: false, pace: null },
+            { provider: 'antigravity', window: '3p-5h', pool: 'extra', poolGroup: 'Claude and GPT models', gptPool: 'shared', label: '5-hour · Claude & GPT models', minutes: 300, used: 100, left: 0, resetsAt: window.T + 2 * 3600000, at: window.T - 60000, stale: false, pace: { exhausted: true, runsOut: true, hoursLeft: 0, beforeResetHours: 2 } }
+          ]
+        },
+        {
+          id: 'opencode', name: 'OpenCode', plan: 'Claude API credit', connected: true, fetching: false, unreadable: false, reason: '', readAt: window.T - 60000, source: 'opencode',
+          accounts: { count: 1, active: 1 }, running: { chats: 0, workers: 0 }, limits: [],
+          money: { kind: 'credit', used: 64, limit: 80, remaining: 16, currency: 'USD', start: window.T - 10 * 86400000, resetsAt: window.T + 20 * 86400000, estimate: true, label: 'Claude API credit' }
+        }
+      ];
+      window.__U = uMode;
+      prefsNow.usageView = 'table';
+      prefsNow.usageDisplay = 'left';
+      prefsNow.paceGuide = 'on';
+      uExpandedAgents.add('claude');
+      window.__REQS.length = 0;
+      await loadUsage(true);
+
+      const snapMode = () => {
+        const cl5 = document.querySelector('[data-uagent="claude"] .u-k-l [data-uwin="session"]');
+        const cx5 = document.querySelector('[data-uagent="codex"] .u-k-l [data-uwin="session"]');
+        const gpt5 = document.querySelector('[data-uagent="antigravity"] .u-k-gpt [data-uwin="3p-5h"]');
+        const oc = document.querySelector('[data-uagent="opencode"] .u-k-l');
+        return {
+          modeChecked: document.querySelector('[data-umode][aria-checked="true"]')?.getAttribute('data-umode'),
+          agentsOrder: [...document.querySelectorAll('.u-r-wrap')].map(e => e.getAttribute('data-uagent')),
+          cl5Text: cl5?.textContent || '',
+          cl5W: cl5?.querySelector('.u-pbar i')?.style.width || '',
+          cl5Mark: cl5?.querySelector('.u-pbar s')?.style.left || '',
+          cl5Cls: cl5?.querySelector('.u-pbar')?.className || '',
+          cx5Text: cx5?.textContent || '',
+          cx5Cls: cx5?.querySelector('.u-pbar')?.className || '',
+          gpt5Text: gpt5?.textContent || '',
+          gpt5W: gpt5?.querySelector('.u-pbar i')?.style.width || '',
+          gpt5Cls: gpt5?.querySelector('.u-pbar')?.className || '',
+          ocText: oc?.textContent || '',
+          ocW: oc?.querySelector('.u-pbar i')?.style.width || '',
+          say0: document.querySelectorAll('.u-say-card')[0]?.textContent || '',
+          say1: document.querySelectorAll('.u-say-card')[1]?.textContent || '',
+          note: document.querySelector('.u-ft')?.textContent || '',
+          guide: document.querySelector('[data-uexp-body="claude"] [data-uguide]')?.textContent || '',
+          cmp: [...document.querySelectorAll('[data-uexp-body="claude"] .u-ac-limit b')].map(e => e.textContent)
+        };
+      };
+      const leftSnap = snapMode();
+      prefsNow.usageView = 'timeline'; drawUsage();
+      const tlLeft = {
+        order: [...document.querySelectorAll('[data-ulane]')].map(e => e.getAttribute('data-ulane')),
+        cl5: document.querySelector('[data-ulane="claude:session"] .u-ln-end')?.textContent || '',
+        clW: document.querySelector('[data-ulane="claude:weekly"] .u-ln-end')?.textContent || '',
+        cx5: document.querySelector('[data-ulane="codex:session"] .u-ln-end')?.textContent || '',
+        gpt5: document.querySelector('[data-ulane="antigravity:3p-5h"] .u-ln-end')?.textContent || '',
+        oc: document.querySelector('[data-ulane="opencode:money"] .u-ln-end')?.textContent || ''
+      };
+      prefsNow.usageView = 'table'; drawUsage();
+
+      // Click Used button via real click -> persists via setPrefs and reflects immediately
+      document.querySelector('[data-umode="used"]')?.click();
+      await new Promise(r => setTimeout(r, 40));
+      const setPrefsCalls = window.__REQS.filter(r => r[0] === 'setPrefs').map(r => r[1]);
+      const usedSnap = snapMode();
+      prefsNow.usageView = 'timeline'; drawUsage();
+      const tlUsed = {
+        order: [...document.querySelectorAll('[data-ulane]')].map(e => e.getAttribute('data-ulane')),
+        cl5: document.querySelector('[data-ulane="claude:session"] .u-ln-end')?.textContent || '',
+        clW: document.querySelector('[data-ulane="claude:weekly"] .u-ln-end')?.textContent || '',
+        cx5: document.querySelector('[data-ulane="codex:session"] .u-ln-end')?.textContent || '',
+        gpt5: document.querySelector('[data-ulane="antigravity:3p-5h"] .u-ln-end')?.textContent || '',
+        oc: document.querySelector('[data-ulane="opencode:money"] .u-ln-end')?.textContent || ''
+      };
+      // Keyboard ArrowLeft on Used switches back to Left
+      const usedBtn = document.querySelector('[data-umode="used"]');
+      usedBtn.focus();
+      usedBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      await new Promise(r => setTimeout(r, 40));
+      const afterArrow = document.querySelector('[data-umode][aria-checked="true"]')?.getAttribute('data-umode');
+      prefsNow.paceGuide = 'off';
+      prefsNow.usageView = 'table';
+      uExpandedAgents.delete('claude');
+      return { leftSnap, usedSnap, tlLeft, tlUsed, setPrefsCalls, afterArrow };
+    })()`)
+    assert.equal(lu.leftSnap.modeChecked, 'left')
+    assert.equal(lu.usedSnap.modeChecked, 'used')
+    assert.deepEqual(lu.setPrefsCalls, [{ usageDisplay: 'used' }], 'clicking Used persists usageDisplay')
+    assert.equal(lu.afterArrow, 'left', 'keyboard ArrowLeft toggles back to Left')
+    assert.deepEqual(lu.usedSnap.agentsOrder, lu.leftSnap.agentsOrder, 'agent sort order unchanged')
+    assert.deepEqual(lu.tlUsed.order, lu.tlLeft.order, 'Timeline lane sort order unchanged')
+    // Bars, markers & color classes
+    assert.match(lu.leftSnap.cl5Text, /30% left/)
+    assert.match(lu.usedSnap.cl5Text, /70% used/)
+    assert.equal(lu.leftSnap.cl5W, '30%')
+    assert.equal(lu.usedSnap.cl5W, '70%')
+    assert.equal(lu.leftSnap.cl5Mark, '40%')
+    assert.equal(lu.usedSnap.cl5Mark, '60%', 'even-pace marker flips from 40% remaining to 60% elapsed')
+    assert.equal(lu.usedSnap.cl5Cls, lu.leftSnap.cl5Cls, 'bar level class (judgment) unchanged')
+    // Tiny non-zero 0.4% left <-> 99.6% used (never rounds up to 100%)
+    assert.match(lu.leftSnap.cx5Text, /0\.4% left/)
+    assert.match(lu.usedSnap.cx5Text, /99\.6% used/)
+    assert.equal(lu.usedSnap.cx5Cls, lu.leftSnap.cx5Cls, '0.4% critical class unchanged')
+    // Exhausted 0% left <-> 100% used on Gemini internal GPT
+    assert.match(lu.leftSnap.gpt5Text, /0% left/)
+    assert.match(lu.usedSnap.gpt5Text, /100% used/)
+    assert.equal(lu.leftSnap.gpt5W, '0%')
+    assert.equal(lu.usedSnap.gpt5W, '100%')
+    assert.equal(lu.usedSnap.gpt5Cls, lu.leftSnap.gpt5Cls, 'exhausted class unchanged')
+    // OpenCode credit bar flips consistently
+    assert.match(lu.leftSnap.ocText, /\$16\.00 left/)
+    assert.match(lu.usedSnap.ocText, /\$64\.00 used/)
+    assert.equal(lu.leftSnap.ocW, '20%')
+    assert.equal(lu.usedSnap.ocW, '80%')
+    // Summary cards keep same winner & flip % wording
+    assert.match(lu.leftSnap.say0, /Claude.*30% left/)
+    assert.match(lu.usedSnap.say0, /Claude.*70% used/)
+    assert.match(lu.leftSnap.say1, /Antigravity.*75% left/)
+    assert.match(lu.usedSnap.say1, /Antigravity.*25% used/)
+    // Help note direction flips
+    assert.match(lu.leftSnap.note, /ends before it/)
+    assert.match(lu.usedSnap.note, /passes it/)
+    // Even-pace guide flips sign (-10%p left <-> +10%p used) with identical allowed rate
+    assert.equal(lu.leftSnap.guide, 'Even pace: −10%p · up to 15%p/h until reset')
+    assert.equal(lu.usedSnap.guide, 'Even pace: +10%p used · up to 15%p/h until reset')
+    // Multi-account comparison flips % left <-> % used
+    assert.deepEqual(lu.leftSnap.cmp, ['30% left', '82% left'])
+    assert.deepEqual(lu.usedSnap.cmp, ['70% used', '18% used'])
+    // Timeline text flips consistently
+    assert.match(lu.tlLeft.cl5, /out in ~1 h · 30%/)
+    assert.match(lu.tlUsed.cl5, /out in ~1 h · 70%/)
+    assert.match(lu.tlLeft.clW, /lasts · 80% left/)
+    assert.match(lu.tlUsed.clW, /lasts · 20% used/)
+    assert.match(lu.tlLeft.cx5, /0\.4% left/)
+    assert.match(lu.tlUsed.cx5, /99\.6% used/)
+    assert.match(lu.tlLeft.gpt5, /out now · 0%/)
+    assert.match(lu.tlUsed.gpt5, /out now · 100%/)
+    assert.match(lu.tlLeft.oc, /\$16\.00 of \$80\.00 left/)
+    assert.match(lu.tlUsed.oc, /\$64\.00 of \$80\.00 used/)
+    assert.match(reg.agyMainBar, /5-hour · Gemini models.*90% left.*Weekly · Gemini models.*80% left/, 'Antigravity main cell shows BOTH 5h and weekly Gemini primary limits simultaneously when collapsed')
+    assert.ok(!/Claude & GPT/.test(reg.agyMainBar), '3p must not hijack Antigravity main cell')
+    assert.equal(reg.agyGptKind, 'shared', 'proven Claude & GPT pool renders as separate shared internal GPT block')
+    assert.match(reg.agyGptBlock, /Claude & GPT models.*5-hour.*0% left.*Weekly.*5% left/, 'internal GPT block shows actual shared pool name and both 5h & weekly limits')
     assert.match(reg.mostRoomCard, /Antigravity.*80% left/, 'Most room now ranks Antigravity by Gemini primary pool (80%), not 3p (0%)')
     assert.deepEqual(reg.agyDrawerPools, ['primary', 'primary', 'extra', 'extra'])
-    assert.equal(reg.agyDrawerSub, 'Other model limits')
+    assert.match(reg.agyDrawerSub, /Internal GPT · shared \(Claude & GPT models\)/)
+    assert.deepEqual(reg.claudeWinsWide, ['session', 'weekly'], 'Claude collapsed row shows both 5h and weekly')
+    assert.deepEqual(reg.codexWinsWide, ['session', 'weekly'], 'Codex collapsed row shows both 5h and weekly')
+    assert.equal(reg.codexHasGpt, false, 'independent Codex row never renders Gemini internal GPT block')
+    assert.equal(reg.agyDedKind, 'dedicated', 'dedicated GPT pool renders separately')
+    assert.match(reg.agyDedText, /5-hour.*0% left.*Weekly.*40% left/, 'dedicated GPT shows real 0% left and weekly 40% left')
+    assert.match(reg.agyOther3p, /Third-party.*50%/, 'unproven third-party bucket stays in Other limits without claiming GPT')
+    assert.ok(!/Claude & GPT/.test(reg.agyOther3p), 'unproven third-party bucket must not say Claude & GPT')
+    assert.equal(reg.agyNoGptKind, 'none', 'missing/unproven GPT marks data-ugpt=none')
+    assert.match(reg.agyNoGptText, /Not reported/)
+    assert.ok(!/0%/.test(reg.agyNoGptText), 'missing internal GPT must never display 0%')
+    assert.equal(reg.agyNoGptBars, 0, 'missing internal GPT draws no fake 0% bar')
     assert.match(reg.fastSummary, /At recent pace gone in about 4 h/)
     assert.match(reg.fastTableRow, /Out in about 4 h.*recent pace/)
     assert.match(reg.fastDrawerPace, /Out in about 4 h.*recent pace/)
@@ -826,7 +1094,7 @@ test('Usage UI: Table & Timeline views across 0/1/3/5/7/10/14 providers, widths 
     assert.match(reg.surgeMostRoom, /Claude.*50% left/, 'extra-only 3p Antigravity (93%) must NOT be recommended as Most room now')
     assert.match(reg.surgeTableCell, /Rising fast.*may run out before reset/)
     assert.match(reg.extraOnlyMain, /Primary limit unavailable/, 'extra-only provider shows primary unavailable in main bar')
-    assert.match(reg.extraOnlyOther, /Claude & GPT.*93%/, 'extra-only provider preserves 3p in Other limits')
+    assert.match(reg.extraOnlyGpt, /Claude & GPT.*93%/, 'extra-only provider preserves proven shared GPT pool in separate internal GPT block')
     assert.match(reg.surgeTlEnd, /rising fast · 50%/)
     assert.equal(reg.surgeTlHasBar, false, 'surge lane draws no fake duration bar')
     assert.equal(reg.followTlOrder[0], 'claude:session', 'primary surging Claude ranks ahead of extra 3p lane')

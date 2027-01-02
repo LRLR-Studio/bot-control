@@ -69,6 +69,7 @@ Symbols: `bot`, `briefcase`, `calendar`, `code`, `compass`, `doc`, `eye`, `flag`
 | Field of `usage` | Values | Default |
 |---|---|---|
 | `askGemini` | `"limits"`: ask `agy` for your Gemini limits. `"limits and plan"`: for the plan's name too (leaves an empty conversation in `agy`). `"no"`: do not ask | `"limits"` |
+| `askGrok` | `"no"`: do not call `grok`. `"plan"`: only when Orca omits Grok’s plan, run local `grok whoami --format json` and `grok usage --json`, verify matching email, period and reset time in memory, and show only the verified plan name | `"no"` |
 | `apiCredit` | `{ "monthlyUsd": 50, "since": "2026-05-01T09:00:00+02:00" }`: a monthly Claude API credit used through OpenCode, and when it began. Shows a bar with an estimate of what is used | none, no bar |
 | `remainingFile` | Whether `remaining-usage.json` is written: what is left of your limits, for other programs. `"auto"`: only while it is there already. `true`, `false`. Or the place to write it, such as `"~/notes/remaining-usage.json"` | `"auto"`, at `~/.config/bot-control/remaining-usage.json` |
 | `notes` | `{ "my_trial": { "ends": "2026-12-31", "note": "trial" } }`: lines of your own that are copied into that file. Up to five; a name has `a-z`, `0-9` and `_`; `ends` or `note` (80 letters) may be left out | none |
@@ -109,6 +110,7 @@ Panel changes and file edits share the same file. A browser stores only its own 
 | Usage | Choose **Limits and tokens** to count tokens across all local AI sessions or **Limits only** to skip session files. Both show available credits in local Codex details. **Off** also stops updates to `remaining-usage.json`. | always |
 | Your prompts | Show, Off | always |
 | Gemini limits | Limits, Limits and plan, Off | unless Usage is off |
+| Grok plan | Plan, Off: optional local `grok whoami` and `grok usage` check only when Orca omits Grok’s plan (email, period and reset verified in memory) | unless Usage is off |
 | Bots on paired computers | On, Off | always |
 
 **Web usage details** is a file-only choice. With web access and Limits and tokens enabled, `web.usageDetails` in `layout.json` allows a browser to request per-bot usage with anonymous chat and worker labels. It defaults to `false`. Chat and task titles are excluded.

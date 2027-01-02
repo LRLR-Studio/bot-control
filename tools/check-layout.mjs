@@ -67,7 +67,9 @@ export function checkLayout(raw,home,base){
  const effective=putChoices({},Object.fromEntries(Object.entries({...DEFAULTS,...values}).map(([k,v])=>[k,v??'off'])))
  effective.otherComputers=layout.otherComputers
  effective.usage.askGemini=layout.usage.askGemini
+ effective.usage.askGrok=layout.usage.askGrok
  effective.usage.remainingFile=issues.some(s=>s.startsWith('usage.remainingFile'))?false:dest
+ if(Object.keys(layout.usage.plans).length)effective.usage.plans=layout.usage.plans
  effective.web={on:layout.web.on,usageDetails:layout.web.on&&layout.web.usageDetails}
  return {ok:issues.length===0,issues,effective,preserved}
 }

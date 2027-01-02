@@ -310,22 +310,53 @@ test('source & host separation: never mix different hosts or agy vs orca histori
   // Non-orca reading source (agy) must not mix with orca-usage-readings.json history.
   assert.equal(seriesPointsFor(bothHosts, 'claude', 'acct1', 'weekly', { source: 'agy' }), null)
 
-  // Exact reset boundary resetsAt === NOW marks limit stale with null pace in buildProviderViews.
+  // Valid active cycle in buildProviderViews strictly uses local orca history (ignores remote fastPts and agy source).
+  const mkClaude = (lim: any) => ({
+    claude: {
+      id: 'claude', name: 'Claude', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: lim.at, source: lim.source || 'orca',
+      limits: [{ provider: 'claude', window: 'weekly', label: 'Weekly', minutes: 10080, used: 12, left: 88, resetsAt: reset, at: NOW, stale: false, source: 'orca', ...lim }],
+      money: null
+    }
+  })
+  const pvActive = buildProviderViews({ parsed: mkClaude({}), series: bothHosts, accountIds: { claude: 'acct1' }, now: NOW })
+  const clActive = pvActive.providers.find((p: any) => p.id === 'claude')
+  assert.equal(clActive.limits.length, 1)
+  assert.equal(clActive.limits[0].stale, false)
+  assert.equal(clActive.limits[0].pace?.runsOut, false, 'local slowPts must govern pace, never paired-mac fastPts')
+  assert.equal(clActive.limits[0].pace?.basis, 'safe')
+
+  const pvAgySrc = buildProviderViews({ parsed: mkClaude({ source: 'agy' }), series: bothHosts, accountIds: { claude: 'acct1' }, now: NOW })
+  const clAgySrc = pvAgySrc.providers.find((p: any) => p.id === 'claude')
+  assert.equal(clAgySrc.limits.length, 1)
+  assert.equal(clAgySrc.limits[0].stale, false)
+  assert.equal(clAgySrc.limits[0].pace, null, 'agy live reading must not consume orca history')
+
+  // Exact reset boundary resetsAt === NOW with matching-cycle history (no conflicting newer cycle)
+  // marks limit stale with null pace, while ignoring foreign-host noise.
+  const expiredCycleSeries = {
+    'paired-mac|claude|acct1|weekly': { windowMinutes: 10080, points: fastPts },
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 6 * HOUR, 20, NOW), pt(NOW - 3 * HOUR, 30, NOW), pt(NOW - 60000, 40, NOW)] }
+  }
   const pv = buildProviderViews({
-    parsed: {
-      claude: {
-        id: 'claude', name: 'Claude', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: NOW - 60000, source: 'orca',
-        limits: [{ provider: 'claude', window: 'weekly', label: 'Weekly', minutes: 10080, used: 40, left: 60, resetsAt: NOW, at: NOW - 60000, stale: false, source: 'orca' }],
-        money: null
-      }
-    },
-    series: bothHosts,
+    parsed: mkClaude({ used: 40, left: 60, resetsAt: NOW, at: NOW - 60000 }),
+    series: expiredCycleSeries,
     accountIds: { claude: 'acct1' },
     now: NOW
   })
   const cl = pv.providers.find((p: any) => p.id === 'claude')
+  assert.equal(cl.limits.length, 1)
   assert.equal(cl.limits[0].stale, true)
   assert.equal(cl.limits[0].pace, null)
+
+  // Contradictory newer local cycle at exact reset boundary (bothHosts reset=NOW+4d -> start=NOW-3d < NOW)
+  // is withheld by reconcileCycle rather than resurrecting the expired window or adopting an unverified cycle.
+  const pvDisputed = buildProviderViews({
+    parsed: mkClaude({ used: 40, left: 60, resetsAt: NOW, at: NOW - 60000 }),
+    series: bothHosts,
+    accountIds: { claude: 'acct1' },
+    now: NOW
+  })
+  assert.deepEqual(pvDisputed.providers.find((p: any) => p.id === 'claude').limits, [])
 
   // Web allow-list forwards pool & pace.basis while stripping unused internal speeds/timestamps and unknown fields.
   const wv = createWebView()
@@ -347,6 +378,79 @@ test('source & host separation: never mix different hosts or agy vs orca histori
   assert.equal(wl.pace.checkedAt, undefined, 'web omits unused internal checkedAt')
   assert.equal(wl.pace.lastChangeAt, undefined, 'web omits unused internal lastChangeAt')
   assert.equal(wl.pace.leaked, undefined)
+})
+
+test('reset boundary precision: just before, simultaneous, and just after reset with host and source isolation', () => {
+  const mk = (lim: any, series: any) => buildProviderViews({
+    parsed: {
+      claude: {
+        id: 'claude', name: 'Claude', plan: 'Pro', connected: true, fetching: false, unreadable: false, reason: '', readAt: lim.at, source: lim.source || 'orca',
+        limits: [{ provider: 'claude', window: 'weekly', label: 'Weekly', minutes: 10080, used: 40, left: 60, at: NOW - 60000, stale: false, source: 'orca', ...lim }],
+        money: null
+      }
+    },
+    series,
+    accountIds: { claude: 'acct1' },
+    now: NOW
+  }).providers.find((p: any) => p.id === 'claude').limits
+
+  const remoteCompleteNext = { 'paired-mac|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW, 5, NOW + 7 * DAY)] } }
+  const remoteExhausted = { 'paired-mac|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 10000, 100, NOW + 60000)] } }
+
+  // 1. Just before now (resetsAt = NOW - 1000, expired):
+  // (a) No newer local point (foreign-host newer complete cycle ignored) -> stale, null pace, never resurrected.
+  const beforeStale = mk({ resetsAt: NOW - 1000 }, {
+    ...remoteCompleteNext,
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 3 * HOUR, 20, NOW - 1000), pt(NOW - 60000, 40, NOW - 1000)] }
+  })
+  assert.equal(beforeStale.length, 1)
+  assert.equal(beforeStale[0].stale, true)
+  assert.equal(beforeStale[0].pace, null)
+
+  // (b) Newer local point still in expired cycle -> withheld.
+  const beforeWithheld = mk({ resetsAt: NOW - 1000 }, {
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 10000, 90, NOW - 1000)] }
+  })
+  assert.deepEqual(beforeWithheld, [])
+
+  // (c) Newer local confirmed complete next cycle (start = NOW >= boundary NOW - 1000) -> adopts new cycle, no stale burn carry-over.
+  const beforeNext = mk({ resetsAt: NOW - 1000 }, {
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 3 * HOUR, 80, NOW - 1000), pt(NOW, 5, NOW + 7 * DAY)] }
+  })
+  assert.equal(beforeNext.length, 1)
+  assert.deepEqual([beforeNext[0].left, beforeNext[0].stale, beforeNext[0].pace, beforeNext[0].resetsAt], [95, false, null, NOW + 7 * DAY])
+
+  // 2. Simultaneous with now (resetsAt === NOW):
+  // (a) Newer local point at exact reset -> withheld.
+  const exactWithheld = mk({ resetsAt: NOW }, {
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 10000, 95, NOW)] }
+  })
+  assert.deepEqual(exactWithheld, [])
+
+  // (b) Newer local confirmed complete next cycle starting at NOW (start === boundary === at) -> adopts new cycle.
+  const exactNext = mk({ resetsAt: NOW }, {
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 60000, 40, NOW), pt(NOW, 3, NOW + 7 * DAY)] }
+  })
+  assert.equal(exactNext.length, 1)
+  assert.deepEqual([exactNext[0].left, exactNext[0].stale, exactNext[0].pace, exactNext[0].resetsAt], [97, false, null, NOW + 7 * DAY])
+
+  // 3. Just after now (resetsAt = NOW + 60000, active):
+  // (a) Same-cycle non-exhausted local history + foreign-host 100% exhaustion -> live reading stays authoritative, foreign ignored.
+  const afterActive = mk({ resetsAt: NOW + 60000 }, {
+    ...remoteExhausted,
+    'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 3 * HOUR, 20, NOW + 60000), pt(NOW - 10000, 45, NOW + 60000)] }
+  })
+  assert.equal(afterActive.length, 1)
+  assert.deepEqual([afterActive[0].left, afterActive[0].stale], [60, false])
+
+  // (b) Same-cycle newer local 100% exhaustion -> adopted for orca source, ignored for agy source.
+  const localExSeries = { 'local|claude|acct1|weekly': { windowMinutes: 10080, points: [pt(NOW - 10000, 100, NOW + 60000)] } }
+  const afterOrcaEx = mk({ resetsAt: NOW + 60000, source: 'orca' }, localExSeries)
+  assert.equal(afterOrcaEx.length, 1)
+  assert.deepEqual([afterOrcaEx[0].left, afterOrcaEx[0].stale, afterOrcaEx[0].pace?.basis], [0, false, 'exhausted'])
+  const afterAgyEx = mk({ resetsAt: NOW + 60000, source: 'agy' }, localExSeries)
+  assert.equal(afterAgyEx.length, 1)
+  assert.deepEqual([afterAgyEx[0].left, afterAgyEx[0].stale, afterAgyEx[0].pace], [60, false, null])
 })
 
 test('computeEvenBudget: computes exact un-clamped even-pace delta and allowed rate, hiding untrustworthy states', () => {

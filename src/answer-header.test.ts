@@ -5,7 +5,9 @@ import { withPanel, live } from './panel-helper.ts'
 import { crowd, make, bots, click, sent } from './choice-fixture.ts'
 
 for(const botDetails of ['chats','tasks'])test(botDetails+' — a detail heading replaced by an answer under a still pointer cannot send it', {skip:!hasChrome}, ()=>withPanel('answer-heading-',errors=>assert.deepEqual(errors,[]),async p=>{
-  const owner=bots[0],s=crowd(),items=[7,8,9,10].map(n=>make(owner,n)),more=[make(owner,6),...items]
+  // With default inline Other input visible, three older collapsed decisions shift
+  // the expanded decision above far enough to land an option onto the old heading.
+  const owner=bots[0],s=crowd(),items=[7,8,9,10].map(n=>make(owner,n)),more=[4,5,6].map(n=>make(owner,n)).concat(items)
   s.items=items
   await p.boot(s,{width:1200,height:1700,stored:{'prefs:v1':{botDetails}}})
   await p.evalJs("openDetail('"+owner+"');0")

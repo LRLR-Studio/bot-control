@@ -84,7 +84,7 @@ export function createLayoutWriter({ dir, storage = null, file, about, deps = {}
   const begin = is => is.raw || { v: 1, ...(file.saidOfUsage() ? { usage: structuredClone(file.saidOfUsage()) } : {}) }
   const apply = (is, change, first) => {
     // Before Orca was read nobody knows the bots, and the answer could not show the change. What is read can be chosen all the same: its rows go by the form.
-    const a = about() || (change?.op === 'read' ? { bots: [], seated: [] } : null); if (!a) throw new No('reading')
+    const a = about() || (change?.op === 'read' || change?.op === 'plan' ? { bots: [], seated: [] } : null); if (!a) throw new No('reading')
     const from = begin(is), r = edit(from, change, a); if (r.why) throw new No(r.why, r.at)
     return { text: textOf(r.raw, is.text), done: step(r.said, is.bytes ?? textOf(from, null), change.op), first }
   }
@@ -95,6 +95,20 @@ export function createLayoutWriter({ dir, storage = null, file, about, deps = {}
       return { text:textOf(raw,is.text), done:migration?()=>{}:step('settings',is.bytes ?? textOf(begin(is),null)) }
     })),
     change: (rev, change) => answer(() => { if (change?.op === 'picture') throw new No('failed'); return write(rev, is => apply(is, change)) }),
+    preview: (rev, change) => {
+      try {
+        if (change?.op === 'picture') throw new No('failed')
+        const is = now()
+        if (is.rev !== rev) throw new No('changed')
+        try {
+          if (is.stat) accessSync(join(dir, LAYOUT_NAME), constants.W_OK)
+          accessSync(dir, constants.W_OK)
+        } catch (err) { if (is.stat || err.code !== 'ENOENT') throw new No('locked') }
+        const next = apply(is, change)
+        if (Buffer.byteLength(next.text) > TEXT_MAX) throw new No('large')
+        return { ok: true }
+      } catch (e) { if (e instanceof No) return { ok: false, why: e.why, ...(e.at ? { at: e.at } : {}) }; return { ok: false, why: WHY[e?.code] || 'failed' } }
+    },
     // given: { key, data: base64 or null, style }. Only what a page can draw without running it: no SVG.
     picture: (rev, given) => answer(() => {
       const { key, data, style } = given || {}; if (typeof key !== 'string' || data !== null && typeof data !== 'string') throw new No('failed')

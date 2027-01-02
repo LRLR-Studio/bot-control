@@ -346,11 +346,11 @@ svg.ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-wi
 .scope-bar b{color:var(--fg);font-weight:600}
 .scope-bar button{color:var(--blue);font-weight:600;white-space:nowrap}
 .scope-bar button:hover{text-decoration:underline}
-/* ---- 0.8.0 / 1.2.0 usage, under the map: all connected agents (table & timeline), tokens by agent/model, by bot & bot detail ---- */
+/* ---- 0.8.0 / 1.2.0 usage, shared footer below Bots and Work: all connected agents (table & timeline), tokens by agent/model, by bot & bot detail ---- */
 #usage[hidden]{display:none}
 .u-intro{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0 0 var(--s3);padding:var(--s2) var(--s3);border-radius:var(--r2);background:var(--hover);font-size:var(--t1);line-height:16px}
 .u-intro p{margin:0;flex:1 1 240px}.u-intro span{display:flex;gap:var(--s3)}.u-intro button{color:var(--blue);font-weight:600}
-#usage{margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--line2);container-type:inline-size;
+#usage{min-width:0;margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--line2);container-type:inline-size;
  --a-claude:#D97757;--a-antigravity:#4796E3;--a-codex:#10A37F;--a-opencode:#9177C7;--a-kimi:#6e8b00;--a-copilot:#d55181;--a-grok:#0092a8}
 :root[data-theme=dark] #usage{--a-kimi:#8fb300;--a-copilot:#e36996;--a-grok:#18b2c9}
 .u-head{display:flex;align-items:center;gap:var(--s2) var(--s3);flex-wrap:wrap}
@@ -392,7 +392,19 @@ button.u-r:hover{background:var(--hover)}
 .u-ag-cell{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 8px;align-items:center;min-width:0}
 .u-ag-cell b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u-ag-cell small{grid-column:2;color:var(--mut);font-size:var(--t1);line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:15px}
+.u-plan-tag{font-style:normal;font-size:9px;line-height:13px;padding:0 4px;margin-left:4px;border-radius:3px;border:1px solid var(--line);color:var(--mut);vertical-align:1px}
+.u-plan-unv{opacity:.82}
 .u-k-l,.u-k-p,.u-k-o,.u-k-r{min-width:0;font-size:var(--t1);line-height:17px}
+.u-k-l{display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:58px}
+.u-lim-item{min-width:0}.u-lim-item.stale{opacity:.65}
+.u-lim-item .u-lt{margin-bottom:3px}
+.u-k-gpt{grid-column:2/-1;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line2);display:flex;flex-direction:column;gap:5px;min-width:0;font-size:var(--t1);line-height:16px}
+.u-gpt-hd{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;min-width:0;color:var(--mut);font-size:calc(11px + var(--step,0px));line-height:15px}
+.u-gpt-hd span:first-child{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.u-gpt-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:6px 14px;min-width:0}
+.u-gpt-item{min-width:0}.u-gpt-item.stale{opacity:.65}.u-gpt-item .u-lt{margin-bottom:3px}
+.u-gpt-none{color:var(--mut);font-weight:400}
+.u-dt-note{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line2);font-size:var(--t1);line-height:16px}
 .u-k-p{height:34px;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
 .u-p1,.u-p2{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u-k-o .u-o-ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -427,6 +439,15 @@ button.u-r:hover{background:var(--hover)}
 .u-dt-guide{font-size:var(--t0,11px);line-height:15px;margin-top:2px;color:var(--mut);font-variant-numeric:tabular-nums}
 .u-dt dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;align-content:start}
 .u-dt dt{color:var(--mut);white-space:nowrap}.u-dt dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.u-plan-dd{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.u-plan-acts{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center}
+.u-plan-lnk{color:var(--blue);font-size:var(--t1);font-weight:600;line-height:16px}.u-plan-lnk:hover:not(:disabled){text-decoration:underline}.u-plan-lnk:disabled{opacity:.5;cursor:default}
+.u-plan-ed{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%;max-width:340px}
+.u-plan-in{flex:1 1 140px;min-width:0;height:24px;padding:0 7px;border:1px solid var(--line);border-radius:var(--r1);background:var(--surface);color:var(--fg);font:inherit;font-size:var(--t1)}.u-plan-in:focus{outline:1.5px solid var(--blue);outline-offset:-1px}.u-plan-in[aria-invalid=true]{border-color:var(--red)}
+.u-plan-btn{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r1);background:var(--surface);color:var(--fg);font-size:var(--t1);font-weight:600;flex:none}.u-plan-btn:hover:not(:disabled){background:var(--hover)}.u-plan-btn.primary{border-color:var(--blue);color:var(--blue)}.u-plan-btn:disabled{opacity:.5;cursor:default}
+.u-plan-note{margin:0;color:var(--mut);font-size:var(--t0,11px);line-height:15px}
+.u-plan-ed .u-plan-note{flex:1 0 100%}
+.u-plan-err{flex:1 0 100%;margin:0;color:var(--red);font-size:var(--t0,11px);line-height:15px}
 /* U2 Timeline: tiles + horizontal lanes. */
 .u-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(176px,100%),1fr));gap:8px;margin:10px 0}
 .u-tile{border:1px solid var(--line);border-radius:var(--r3);background:var(--surface);padding:8px 10px;font-size:var(--t1);line-height:17px;text-align:left;min-width:0;transition:border-color var(--m1),background-color var(--m1)}
@@ -549,7 +570,7 @@ button.u-bd-row:hover .u-bd-ttl{color:var(--blue)}
  .u-say{grid-template-columns:minmax(0,1fr);gap:8px}
  .u-r.th{display:none}
  .u-r{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:9px 12px;align-content:start}
- .u-r .u-k-l,.u-r .u-k-p{grid-column:1/-1}
+ .u-r .u-k-l,.u-r .u-k-p,.u-r .u-k-gpt{grid-column:1/-1}
  .u-r .u-k-o,.u-r .u-k-v{display:none}
  .u-r .u-k-r{grid-row:1;grid-column:2;text-align:right}
  .u-r .u-k-p{height:17px;min-height:17px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -711,8 +732,40 @@ li.task:hover .hov,li.task:focus-within .hov{opacity:1}
 .still .spin{border:2px dotted var(--blue)}
 @media(prefers-reduced-motion:reduce){.spin{border:2px dotted var(--blue)}}
 .opt:disabled{cursor:default}
-.opts:has(.on) .opt:not(.on){opacity:.5}
+.opts:not(.is-multi):has(.on) .opt:not(.on){opacity:.5}
 .opt:disabled:not(.on){opacity:.5}
+.dq-bundle{display:flex;flex-direction:column;gap:var(--s3)}
+.dq-q{display:flex;flex-direction:column;gap:var(--s1);min-width:0}
+.dq-bundle .dq-q{padding:var(--s2);border-radius:10px;background:color-mix(in srgb,var(--fg) 3%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 70%,transparent)}
+.dq-q-head{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}
+.dq-q-num{flex:none;font-size:var(--t1);font-weight:700;color:var(--mut);font-variant-numeric:tabular-nums}
+.dq-badge{display:inline-flex;align-items:center;padding:0 var(--s2);border-radius:999px;background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue);font-size:var(--t1);line-height:18px;font-weight:600;white-space:nowrap}
+.dq-partial{margin:0;font-size:var(--t1);line-height:18px;color:var(--mut)}
+.opt.opt-multi .nb{border-radius:5px}
+.opt-other{display:flex;flex-direction:column;gap:4px;margin-top:2px;max-width:560px;padding:var(--s2) var(--s3);border-radius:10px;background:color-mix(in srgb,var(--fg) 4%,transparent);box-shadow:inset 0 0 0 1px var(--line)}
+.opt-other:focus-within{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--blue) 65%,transparent);background:color-mix(in srgb,var(--blue) 6%,transparent)}
+.opt-other.on{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--blue) 55%,transparent);background:color-mix(in srgb,var(--blue) 9%,transparent)}
+.opt-other-lbl{font-size:var(--t1);line-height:16px;font-weight:600;color:var(--mut)}
+.opt-other-in{width:100%;min-height:22px;max-height:120px;resize:vertical;border:0;padding:0;background:transparent;color:var(--fg);font:inherit;font-size:var(--t2);line-height:20px;outline:none;overflow-y:auto}
+.opt-other-in::placeholder{color:var(--mut)}
+.opt-other-in:disabled{opacity:.5;cursor:default}
+.dq-draft{display:flex;flex-direction:column;gap:var(--s2);max-width:560px;padding:var(--s2) var(--s3);border-radius:10px;background:color-mix(in srgb,var(--fg) 4%,transparent);box-shadow:inset 0 0 0 1px var(--line)}
+.dq-draft[hidden]{display:none}
+.dq-note{margin:0;font-size:var(--t1);line-height:17px;color:var(--mut)}
+.dq-progress{font-weight:600;color:var(--fg)}
+.dq-preview-lbl{font-size:var(--t1);line-height:16px;font-weight:600;color:var(--mut)}
+.dq-preview{margin:0;padding:6px 8px;border-radius:6px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);font:inherit;font-size:var(--t1);line-height:18px;color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow-y:auto}
+.dq-preview[hidden]{display:none}
+.dq-blank{margin:0;font-size:var(--t1);line-height:17px;color:var(--mut)}
+.dq-blank[hidden]{display:none}
+.dq-acts{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.dq-btn{padding:4px 10px;min-height:30px;font-size:var(--t1);font-weight:600}
+.dq-btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.dq-btn:disabled{opacity:.45;cursor:default}
+.dq-stale{display:flex;flex-direction:column;gap:var(--s1);max-width:560px;padding:var(--s2) var(--s3);border-radius:10px;background:color-mix(in srgb,var(--amber) 10%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 45%,transparent)}
+.dq-stale-wrap{display:flex;flex-direction:column;gap:var(--s2);margin:0 0 var(--s2)}
+.dq-stale-title{margin:0;font-size:var(--t1);line-height:17px;font-weight:600;color:var(--fg)}
+.dq-stale-text{margin:0;padding:6px 8px;border-radius:6px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);font:inherit;font-size:var(--t1);line-height:18px;color:var(--fg);white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow-y:auto}
 .dq-foot{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;font-size:var(--t1);line-height:18px;color:var(--mut)}
 .dq-foot .lnk{color:var(--blue);font-weight:600;border-radius:4px}
 .dq-foot .lnk:hover{text-decoration:underline}
@@ -1570,6 +1623,7 @@ svg.pk-rel-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 :root[data-tab-order=workFirst] #tab-now{order:-1}
 :root[data-tab-order=workFirst] .tabs[data-on=map] .tab-ind{transform:translateX(100%)}
 :root[data-tab-order=workFirst] .tabs[data-on=now] .tab-ind{transform:none}
+:root[data-tab-order=usageFirst] #usage{margin-top:0;padding-top:0;border-top:0;margin-bottom:var(--s4);padding-bottom:var(--s4);border-bottom:1px solid var(--line2)}
 :root[data-hide-work=on] .tabs{display:none}
 :root[data-hide-usage=on] #usage,:root[data-list-filters=off] .bl-filter{display:none}
 :root[data-pictures=off] .node:not(.me) .face>:not(.name),:root[data-card-time=off] .node :is(.seen-l,.today),:root[data-card-workers=off] .node .ses-k:has([data-act=worker]),:root[data-card-workers=off] .node .ses-sep{visibility:hidden}
@@ -1665,8 +1719,7 @@ svg.pk-rel-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:n
 <div id="bot-list" hidden><section id="bot-now" hidden></section><div id="bot-roster"></div></div>
 <div id="work-strip" class="work-strip empty" role="region" data-lang-aria-label="ui.activeWork" aria-hidden="true"></div>
 <div id="map" class="proj-map" tabindex="0" role="tabpanel" data-lang-aria-label="ui.botMap"></div>
-<section id="usage" aria-labelledby="u-title"></section>
-</section></div>
+</section><section id="usage" aria-labelledby="u-title"></section></div>
 <aside id="detail" class="empty" aria-labelledby="d-title"><div class="d-back"><button id="back" data-lang="ui.back"></button></div>
 <div class="d-head d-in"><span class="d-ico"></span><div class="d-tt"><h2 id="d-title" tabindex="-1"><button class="d-open ab"><span class="d-name"></span><svg class="ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5 7 9"/></svg></button></h2><p class="d-sub"></p></div><button class="chat tb" data-lang="ui.openHomeChat"></button><div class="d-ctl"><button type="button" class="s-link" id="d-edit" data-lang-title="ui.nameProjectAndSymbolOfThisBot" data-lang="ui.edit"></button><button class="x" data-lang-aria-label="ui.closeDetails" data-lang-title="ui.closeEsc">×</button></div></div>
 <div class="d-body d-in"></div>

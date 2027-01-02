@@ -94,7 +94,7 @@ test('180 KB together: the one too many is refused with the room there is', () =
 }))
 
 test('before Orca was read what is read can be chosen, and nothing else; the form does not say whose names are known', () => withSide({ 'layout.json': HAND }, { bots: null }, async s => {
-  assert.equal((await s.form()).own, null); const r = await s.set({ op: 'read', askGemini: 'no', otherComputers: false }); assert.equal(r.ok, true); assert.deepEqual([r.form.read, s.json().otherComputers], [{ askGemini: 'no', otherComputers: false }, false])
+  assert.equal((await s.form()).own, null); const r = await s.set({ op: 'read', askGemini: 'no', otherComputers: false }); assert.equal(r.ok, true); assert.deepEqual([r.form.read, s.json().otherComputers], [{ askGemini: 'no', askGrok: 'no', otherComputers: false }, false])
   assert.equal((await s.set({ op: 'shared', name: 'X' })).why, 'reading')
 }))
 

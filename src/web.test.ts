@@ -50,7 +50,8 @@ async function serve(opts: any = {}) {
     saved: async () => { calls.push('saved'); return null },
     // The worker never hands these to the web server; they are here to prove they are never called.
     answer: async () => { calls.push('answer'); return { ok: true } },
-    openChat: async () => { calls.push('openChat'); return { ok: true } }
+    openChat: async () => { calls.push('openChat'); return { ok: true } },
+    copyAnswer: async () => { calls.push('copyAnswer'); return { ok: true, copied: true } }
   }
   const srv = createWebServer({ port: 0, handlers, identity: async () => ID, peer: async () => 'other', devices: () => ['phone7'], log: (m: string) => logs.push(m), info: () => ({ version: '0.11.0' }), ...opts })
   opened.push(srv)
@@ -231,7 +232,7 @@ test('0.11.0 web: write requests (open chat, open item, open worker, answer) are
   const { srv, port, calls } = await serve()
   try {
     const s = await session(port)
-    assert.deepEqual(ACTION_REQUESTS, ['openChat', 'openItem', 'openWorker', 'answer', 'answerUndo', 'answers', 'webState', 'webOpen', 'prefs', 'setPrefs', 'layoutForm', 'setLayout', 'setPicture', 'undoLayout', 'setOwnerName'])
+    assert.deepEqual(ACTION_REQUESTS, ['openChat', 'openItem', 'copyAnswer', 'openWorker', 'answer', 'answerUndo', 'answers', 'webState', 'webOpen', 'prefs', 'setPrefs', 'layoutForm', 'setLayout', 'setPicture', 'undoLayout', 'setOwnerName'])
     for (const name of ACTION_REQUESTS) {
       const r = await post(port, s, name)
       assert.equal(r.status, 403, name); assert.equal(JSON.parse(r.body).error, 'read_only', name)

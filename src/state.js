@@ -392,19 +392,36 @@
     const hidden = s => typeof s !== 'string' || maskWords(s) !== s ||
       /\[(?:redacted|local file)\]|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b\u2060\ufeff]/iu.test(s)
     if (!Array.isArray(options || []) || hidden(question || '') || hidden(context || '')) return true
-    const seen = new Set()
-    for (const group of options || []) {
+    const list = options || []
+    const prompts = new Set()
+    for (const group of list) {
       if (!Array.isArray(group?.options) || hidden(group.prompt || '') || group.prompt?.length > 300) return true
       if (group.options.length && (!String(group.prompt || question || '').trim() || (!group.prompt && question?.length > 600))) return true
+      if (list.length > 1) {
+        const pk = questionHead(group.prompt || '').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/g, ' ').trim()
+        if (!pk || prompts.has(pk)) return true
+        prompts.add(pk)
+      }
+      const seen = new Set()
       for (const label of group.options) {
         if (hidden(label) || label.length > 200) return true
-        // Compare the visible forms, never send this comparison key.
+        // Compare the visible forms within each question, never send this comparison key.
         const key = label.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'').replace(/\s+/g,' ').trim()
         if (!key || seen.has(key)) return true
         seen.add(key)
       }
     }
     return false
+  }
+  // Canonical Orca bot-item event ID (shared/bots/items/bot-items.js: botItemEventId = id => "e" + id).
+  // Normalizes CLI "e501" and SQLite numeric 501 / "501" to the same canonical "e501".
+  function normalizeEventId(raw) {
+    if (raw === null || raw === undefined) return ''
+    const s = String(raw).trim()
+    if (!s) return ''
+    const m = /^e?(\d+)$/i.exec(s)
+    if (m) return 'e' + m[1].replace(/^0+(?=\d)/, '')
+    return s.slice(0, 128)
   }
   function decisionRow(i) {
     if (i[2] !== 'needs_you') return i
@@ -439,7 +456,8 @@
         // sending | sent (its bot has it) | late (3 min on, nothing changed) | failed. The item still waits in
         // Orca until its bot records it; a sent one just no longer waits for the owner.
         const answer = (snap && snap.answering && snap.answering[bot + '#' + n]) || null
-        out.decisions.push({key: 'd:' + bot + '#' + n, answer, bot, number: n, title, ...(x.outside ? {outside:true} : {}), question: question || '', token: token || null,
+        const evId = normalizeEventId(x.eventId)
+        out.decisions.push({key: 'd:' + bot + '#' + n, answer, bot, number: n, title, ...(x.outside ? {outside:true} : {}), ...(evId ? {eventId: evId} : {}), ...(x.partiallyAnswered ? {partiallyAnswered: true} : {}), question: question || '', token: token || null,
           options: Array.isArray(x.options) ? x.options : [], context: String(x.context || ''), chat: x.chat || null, at: num(x.updatedAt) || null})
       } else if (status === 'in_progress') {
         out.inProgress.push({key, bot, number: n, title, at: num(x.updatedAt) || null})
@@ -961,7 +979,7 @@
         answer: status === 'needs_you' ? (snap && snap.answering && snap.answering[bot + '#' + n]) || null : null,
         label: state === 'running' && allWait(running) ? STRINGS.held : state === 'attention' ? (check.length === 1 ? L.status(check[0].status) : STATE_LABEL.attention) : state === 'running' && !running.length ? STRINGS.agentRunning :
           (state === 'decision' && STRINGS.answerLabel[(snap && snap.answering && snap.answering[bot + '#' + n]) || '']) || (state === 'open' && status !== 'in_progress' && L.status(ownName(status))) || STATE_LABEL[state], agent: agentHere,
-        needsYou: axes.has('decision'), ...(later ? {putOff: later} : {}), ...(status === 'needs_you' ? {asked: num(x.askedAt) || null, changed: num(x.updatedAt) || null} : {}), ...(x.unsure ? {unsure: true} : {}), ...(x.outside ? {outside:true} : {}), question: question || '', token: token || null, options: Array.isArray(x.options) ? x.options : [], chat: x.chat || null,
+        needsYou: axes.has('decision'), ...(later ? {putOff: later} : {}), ...(status === 'needs_you' ? {asked: num(x.askedAt) || null, changed: num(x.updatedAt) || null, ...(normalizeEventId(x.eventId) ? {eventId: normalizeEventId(x.eventId)} : {}), ...(x.partiallyAnswered ? {partiallyAnswered: true} : {})} : {}), ...(x.unsure ? {unsure: true} : {}), ...(x.outside ? {outside:true} : {}), question: question || '', token: token || null, options: Array.isArray(x.options) ? x.options : [], chat: x.chat || null,
         context: String(x.context || ''), prs: Array.isArray(x.prs) ? x.prs : [],
         note: x.note || '', since: num(x.waitAt) || null, wakesAt: Math.max(num(x.snoozedUntil), num(x.wakesAt)) || null, request: x.request || null,
         chip: wait && state !== 'running' && state !== 'decision' && state !== 'attention' ? waitChip(x.note, Math.max(num(x.snoozedUntil), num(x.wakesAt)) || null, x.request && x.request.peer, snap && snap.meta, snap && snap.ownerName) : null,
@@ -1185,22 +1203,90 @@
     return GROUPS.map(([id, states]) => ({id, rows: rows.filter(r => states.includes(r.state))})).filter(g => g.rows.length)
   }
 
-  // What a decision asks, for its row: the question as written (its first prompt when it lists
-  // several), that prompt's options with the recommended one marked, and how many more prompts.
+  // Matches Orca's botItemQuestionLine (shared/bots/items/bot-item-ask.js) for bundle "Prompt → Answer" lines.
+  const HEAD_EMPH = /(^|[^\w*])[*_]([^*_\s][^*_]*?)[*_](?=[^\w*]|$)/g
+  function questionHead(raw) {
+    const first = String(raw || '').split('\n').find(l => l.trim().length > 0) || ''
+    return first.trim()
+      .replace(/^(?:#{1,6}|>|[-*+]|\d+[.)])(?:\s+|$)/, '')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')
+      .replace(HEAD_EMPH, '$1$2')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
+
+  // What a decision asks, for its row: every question group in order (single or bundle), with each
+  // prompt's options, recommended mark and multi-select flag, plus backward-compatible first-question fields.
   function ask(t) {
-    if (t?.outside) return {outside:true, text:STRINGS.askOutside, context:'', options:[], more:0, empty:false}
+    if (t?.outside) return {outside:true, text:STRINGS.askOutside, context:'', options:[], groups:[], multi:false, bundle:false, more:0, empty:false}
     const text = String((t && t.question) || '').trim(), opts = (t && Array.isArray(t.options) ? t.options : []).filter(q => q && Array.isArray(q.options))
     const first = opts[0] || null
     const plain = text.split('\n').map(l => l.trim()).filter(l => l && !/^[-•]\s+/.test(l)).map(l => l.replace(/^\d+[.)]\s+/, ''))
     const prompt = (first && first.prompt) || (plain.filter(l => /\?\s*$/.test(l)).pop()) || plain.join(' ')
-    const options = first ? first.options.map((o, i) => ({label: String(o), recommended: i === first.recommended})) : []
+    const groups = opts.length
+      ? opts.map((g, index) => ({
+          index,
+          prompt: String(g.prompt || (index === 0 ? prompt : '') || '').trim(),
+          options: g.options.map((o, i) => ({label: String(o), recommended: i === g.recommended})),
+          multi: g.multi === true
+        }))
+      : (prompt ? [{index: 0, prompt, options: [], multi: false}] : [])
+    const options = groups[0] ? groups[0].options : []
     // The words around the question: Orca's context, else the text before the question line.
     let context = String((t && t.context) || '').trim()
     if (!context && prompt && text.indexOf(prompt) > 0) context = text.slice(0, text.indexOf(prompt)).trim()
     // No context before the question: the other plain lines are it (not the options).
-    if (!context && prompt) context = plain.filter(l => l !== prompt.trim()).join('\n')
+    if (!context && prompt && groups.length <= 1) context = plain.filter(l => l !== prompt.trim()).join('\n')
     if (context === prompt) context = ''
-    return {text: prompt, context, options, more: Math.max(0, opts.length - 1), empty: !prompt && !options.length}
+    return {
+      text: prompt,
+      context,
+      options,
+      groups,
+      multi: !!groups[0]?.multi,
+      bundle: groups.length > 1,
+      more: Math.max(0, groups.length - 1),
+      empty: !prompt && !options.length
+    }
+  }
+  // Formats drafted answers in Orca's official reply format (shared/bots/items/bot-item-ask.js):
+  // multi-select joins selected option labels in order + trimmed Other with ", ";
+  // multi-question bundles emit one "Question → Answer" line per answered question with 2-space continuation indent.
+  function formatDecisionAnswer(groups, byQ) {
+    const list = Array.isArray(groups) ? groups : []
+    const src = byQ && typeof byQ === 'object' ? byQ : {}
+    const lines = []
+    for (const g of list) {
+      const entry = src[g.index] || {}
+      const allowed = new Set((g.options || []).map(o => o.label))
+      const picks = Array.isArray(entry.picks) ? entry.picks.filter(l => allowed.has(l)) : []
+      const other = typeof entry.other === 'string' ? entry.other.trim() : ''
+      let answer = ''
+      if (g.multi) {
+        const picked = new Set(picks)
+        const parts = (g.options || []).map(o => o.label).filter(l => picked.has(l))
+        if (other) parts.push(other)
+        answer = parts.join(', ')
+      } else if (entry.useOther || (!picks.length && other)) {
+        answer = other
+      } else if (picks.length) {
+        answer = picks[0]
+      }
+      if (!answer) continue
+      const head = questionHead(g.prompt)
+      const indented = answer.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\n  ')
+      lines.push({
+        index: g.index,
+        prompt: g.prompt,
+        head,
+        answer,
+        line: list.length > 1 ? (head ? head + ' → ' + indented : indented) : answer.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+      })
+    }
+    const text = lines.map(l => l.line).join('\n').trim()
+    return { text, lines, answered: lines.length, total: list.length, valid: text.length > 0 }
   }
   function askLine(a) {
     if (!a.options.length) return ''
@@ -1458,5 +1544,5 @@
     return {bots, steps, edges}
   }
 
-  root.BotState = {i18n:L, maskWords, unclearDecision, SCHEMA, OWNER_NAME_MAX, normalizeOwnerName, setOwnerName, getOwnerName, ownerText, safePlaceName, isOwnerMention, timeZone, setTimeZone, setClock, systemTimeZone, tzLabel, tzParts, zonedTimeMs, dayStart, addMonthsInTz, formatTz, formatTime, formatDateTime, formatMonthDay, formatMonthDayTime, formatMd, formatMdShort, formatHm, formatHour, formatMdHm, formatDayLabel, formatChipTime, PROJECTS, PROJECT_META, PROJECT_GROUPS, useLayout, projectOf, resolveWorker, resolvedSummary, workerWords, countLive, creditView, activeWorkTasks, workTrace, SAVE_MAX, byteLength, fitSaved, forSaving, mapEdges, TRACE_TAU, TRACE_MIN, traceDecay, setTraces, traceWidth, cometStyle, COMET_HEAD, usageAgents, groupOf, workSentence, deriveState, stillPutOff, ask, askLine, waitChip, groups, GROUPS, variant, classifyWait, workerTime, parseOptions, story, phrase, gist, fill, CLOSED, STRINGS, PRIORITY, BLOCKED, DAY, LONG, RANK, STATE_LABEL, EVENT_LABEL}
+  root.BotState = {i18n:L, maskWords, unclearDecision, normalizeEventId, questionHead, formatDecisionAnswer, SCHEMA, OWNER_NAME_MAX, normalizeOwnerName, setOwnerName, getOwnerName, ownerText, safePlaceName, isOwnerMention, timeZone, setTimeZone, setClock, systemTimeZone, tzLabel, tzParts, zonedTimeMs, dayStart, addMonthsInTz, formatTz, formatTime, formatDateTime, formatMonthDay, formatMonthDayTime, formatMd, formatMdShort, formatHm, formatHour, formatMdHm, formatDayLabel, formatChipTime, PROJECTS, PROJECT_META, PROJECT_GROUPS, useLayout, projectOf, resolveWorker, resolvedSummary, workerWords, countLive, creditView, activeWorkTasks, workTrace, SAVE_MAX, byteLength, fitSaved, forSaving, mapEdges, TRACE_TAU, TRACE_MIN, traceDecay, setTraces, traceWidth, cometStyle, COMET_HEAD, usageAgents, groupOf, workSentence, deriveState, stillPutOff, ask, askLine, waitChip, groups, GROUPS, variant, classifyWait, workerTime, parseOptions, story, phrase, gist, fill, CLOSED, STRINGS, PRIORITY, BLOCKED, DAY, LONG, RANK, STATE_LABEL, EVENT_LABEL}
 })(typeof globalThis !== 'undefined' ? globalThis : this)

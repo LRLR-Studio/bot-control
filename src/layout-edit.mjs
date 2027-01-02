@@ -10,7 +10,7 @@
 //   A bot's entry is the one the reader uses for it. A new one stands under Orca's id without a name, so that its label survives a rename in Orca,
 //   and says what the bot has now: its project and group (it may belong by the beginning of its name) and, with a seats file, its seat.
 import './layout.js'
-const { MAX_PROJECTS, STYLES, SHARED, NAMES, SIDES, GLYPHS, read, view, classifyBots, entriesOf, rowsOf, faults, madeId, text } = globalThis.BotLayout
+const { MAX_PROJECTS, STYLES, SHARED, NAMES, SIDES, GLYPHS, MAX_PLANS, PLAN_MAX, PLAN_SECRET, PLAN_SENTINEL, read, view, classifyBots, entriesOf, rowsOf, faults, madeId, text } = globalThis.BotLayout
 const MAX_GROUPS = 40, MAX_MATCH = 20, MAX_NAMES = 10
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), low = s => s.toLowerCase(), put = (o, k, v) => { if (v === '' || v === null || v === undefined || Array.isArray(v) && !v.length) delete o[k]; else o[k] = v }
 const HEX = /^#[0-9a-f]{6}$/
@@ -21,10 +21,10 @@ const colour = v => isObj(v) && Object.keys(v).sort().join() === 'dark,light' &&
 const beginning = t => t.replace(/[\p{Cc}\u2028\u2029]/gu, ' ').trimStart().slice(0, 64) // its end may be a space: "Rex " is not "Rexford"
 
 // The fields each change may have; another one is refused.
-const FIELDS = { owner: 'names', addProjects: 'projects', project: 'id set', removeProject: 'id', orderProjects: 'ids', addGroup: 'project name bots', group: 'project id name', removeGroup: 'project id', bots: 'ids set', shared: 'name', read: 'askGemini otherComputers webUsageDetails', picture: 'key file style' }
+const FIELDS = { owner: 'names', addProjects: 'projects', project: 'id set', removeProject: 'id', orderProjects: 'ids', addGroup: 'project name bots', group: 'project id name', removeGroup: 'project id', bots: 'ids set', shared: 'name', read: 'askGemini askGrok otherComputers webUsageDetails', plan: 'provider plan target', picture: 'key file style' }
 const only = (o, fields) => { if (!isObj(o) || Object.keys(o).some(k => !fields.includes(k))) no('failed') }
 // The top-level parts a change may touch.
-const PARTS = { owner: ['owner'], shared: ['shared'], read: ['usage', 'otherComputers', 'web'], bots: ['bots'], picture: ['owner', 'shared', 'projects', 'usage'] }
+const PARTS = { owner: ['owner'], shared: ['shared'], read: ['usage', 'otherComputers', 'web'], plan: ['usage'], bots: ['bots'], picture: ['owner', 'shared', 'projects', 'usage'] }
 
 export function edit(given, change, about = {}) {
   try {
@@ -152,12 +152,35 @@ const OPS = {
   read(raw, c) {
     if (!Object.keys(c).length) no('failed')
     if ('askGemini' in c) { if (!['limits', 'limits and plan', 'no'].includes(c.askGemini) || raw.usage !== undefined && !isObj(raw.usage)) no('failed', 'askGemini'); raw.usage = { ...raw.usage, askGemini: c.askGemini } }
+    if ('askGrok' in c) { if (!['no', 'plan'].includes(c.askGrok) || raw.usage !== undefined && !isObj(raw.usage)) no('failed', 'askGrok'); raw.usage = { ...raw.usage, askGrok: c.askGrok } }
     if ('otherComputers' in c) { if (typeof c.otherComputers !== 'boolean') no('failed', 'otherComputers'); raw.otherComputers = c.otherComputers }
     if ('webUsageDetails' in c) {
       if (typeof c.webUsageDetails !== 'boolean' || !isObj(raw.web) || raw.web.on !== true) no('failed', 'webUsageDetails')
       raw.web = { ...raw.web, usageDetails: c.webUsageDetails }
     }
     return 'what is read changed'
+  },
+  plan(raw, { provider, plan, target }) {
+    if (typeof provider !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(provider) || provider in {}) no('failed', 'provider')
+    if (target !== undefined && (typeof target !== 'string' || !/^pt-[0-9a-f]{16}$/.test(target))) no('failed', 'target')
+    if (typeof plan !== 'string' || raw.usage !== undefined && !isObj(raw.usage)) no('failed', 'plan')
+    const u = isObj(raw.usage) ? { ...raw.usage } : {}
+    if (u.plans !== undefined && !isObj(u.plans)) no('failed', 'plan')
+    const plans = isObj(u.plans) ? { ...u.plans } : {}, trimmed = plan.trim()
+    if (!trimmed) {
+      delete plans[provider]
+      put(u, 'plans', Object.keys(plans).length ? plans : null)
+      put(raw, 'usage', Object.keys(u).length ? u : null)
+      return 'custom plan removed'
+    }
+    if (/[\p{Cc}\p{Cf}]/u.test(plan)) no('planBad', 'plan')
+    if (Array.from(trimmed).length > PLAN_MAX) no('planLong', 'plan')
+    if (PLAN_SECRET.test(plan)) no('planSecret', 'plan')
+    const clean = text(plan, PLAN_MAX)
+    if (!clean || PLAN_SENTINEL.test(clean)) no('planBad', 'plan')
+    if (!Object.hasOwn(plans, provider) && Object.keys(plans).length >= MAX_PLANS) no('planMany', 'plan')
+    plans[provider] = clean; u.plans = plans; raw.usage = u
+    return 'custom plan changed'
   },
   // Only from layout-write.mjs, which has put the file there: file '' takes the picture away.
   picture(raw, { key, file, style }) {

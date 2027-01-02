@@ -15,6 +15,8 @@ import { createAccounts } from './usage-accounts.mjs'
 import { localCreditFields } from './usage-codex-credits.mjs'
 import { normalizeAgentKey } from './usage-agents.mjs'
 import { createAgyPlan } from './usage-agy-plan.mjs'
+import { createGrokPlan } from './usage-grok-plan.mjs'
+import { createPlanBindings } from './usage-plans.mjs'
 import { createPromptGate, createPrompts } from './prompts.mjs'
 import { createChanges } from './changes.mjs'
 import { DAY, SHORT, text, timestamp, utc, lately } from './words.mjs'
@@ -672,9 +674,12 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
         if (!shown(status, timestamp(i.closedAt), now)) continue
         const uid = typeof i.uid === 'string' ? i.uid : bot + '#' + i.number
         const extra = itemExtra(i, status, ids.get(i.chat?.id), index0, bot)
-        // Only Orca's file says when a question was asked. It still holds while nothing about the item changed since.
+        // Only Orca's file says when a question was asked, and a CLI read without eventId may only keep the previous
+        // eventId when updatedAt, text and options prove it is the exact same unchanged question (never inherit on a new one).
         const was = previousItem(uid, bot, i.number)
-        if (status === 'needs_you' && !extra.askedAt && was?.[2] === status && was[6]?.askedAt && was[6].updatedAt === extra.updatedAt && was[4] === (extra.outside ? '' : text(i.question?.text))) extra.askedAt = was[6].askedAt
+        const sameUnchangedQ = status === 'needs_you' && was?.[2] === status && was[6]?.updatedAt > 0 && extra.updatedAt > 0 && was[6].updatedAt === extra.updatedAt && was[4] === (extra.outside ? '' : text(i.question?.text)) && JSON.stringify(was[6].options || []) === JSON.stringify(extra.options || [])
+        if (sameUnchangedQ && !extra.askedAt && was[6]?.askedAt) extra.askedAt = was[6].askedAt
+        if (sameUnchangedQ && !extra.eventId && was[6]?.eventId) extra.eventId = normEventId(was[6].eventId)
         if (status === 'waiting') { waiting.push({ bot, note: extra.note }); nextWaiting.set(uid, { bot, note: extra.note }) }
         if (waitAlert(i, now)) warnings.push(warning('waiting',{bot:metaObj[bot]?.name||bot,id:i.number}))
         const row = itemRow(bot, i, status, routes.get(i.chat?.id), extra)
@@ -1478,40 +1483,79 @@ export function createService(run=cli, clock=Date.now, layoutFile=NO_LAYOUT, {op
     },
     async openItem(input){
       const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number)
+      const copy = typeof input?.copy === 'string' ? input.copy.trim().slice(0, 8000) : ''
+      const strict = copy !== '' || input?.task !== undefined || input?.q !== undefined || input?.eventId !== undefined
+      const matchesRow = r => {
+        if (!r || r[6]?.unsure) return false
+        if (input.task !== undefined && (input.task !== taskKey(r) || r[2] !== 'needs_you')) return false
+        if (typeof input.q === 'string' && questionSig(r) !== input.q) return false
+        const curEv = questionEventId(r)
+        if (input.eventId !== undefined) {
+          if (normEventId(input.eventId) !== curEv) return false
+        } else if (curEv !== '' && (input.task !== undefined || copy !== '')) {
+          return false
+        }
+        return true
+      }
       const row = currentItem(bot, number)
-      if (!bot || !Number.isInteger(number) || !row || row[6]?.unsure) return { ok: false }
-      if (input.task !== undefined && (input.task !== taskKey(row) || row[2] !== 'needs_you')) return { ok: false }
+      if (!bot || !Number.isInteger(number) || !matchesRow(row)) return strict ? { ok: false, reason: 'not_open', copied: false } : { ok: false }
       const id = orcaBotIds.get(bot) || (validBotId(bot) && botIds.has(bot) ? bot : null)
       if (!id) return { ok: false }
       let copied = false
-      const copy = typeof input?.copy === 'string' ? input.copy.trim().slice(0, 500) : ''
       if (copy && opener.copy) { try { copied = !!(await opener.copy(copy)) } catch {} }
       if (copy) {
         const current = currentItem(bot, number)
-        if (!current || current[6]?.unsure || taskKey(current) !== taskKey(row) || current[2] !== row[2]) return { ok: false, copied }
+        if (!matchesRow(current) || taskKey(current) !== taskKey(row) || current[2] !== row[2]) return { ok: false, reason: 'not_open', copied }
       }
       const url = opener.platform === 'darwin' ? botLink(id, number) : null
       if (!url) return { ok: false, copied, reason: 'unsupported' }
       await opener.openUrl(url)
       return { ok: true, where: 'here', copied }
     },
+    async copyAnswer(input){
+      const value = typeof input?.text === 'string' ? input.text.trim().slice(0, 8000) : ''
+      if (!value) return { ok: false, reason: 'empty', copied: false }
+      if (!input?.stale) {
+        const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number)
+        if (!bot || !Number.isInteger(number) || typeof input?.task !== 'string' || !input.task || typeof input?.q !== 'string' || !input.q) return { ok: false, reason: 'not_open', copied: false }
+        const row = currentItem(bot, number)
+        if (!row || row[6]?.unsure || row[2] !== 'needs_you' || taskKey(row) !== input.task || questionSig(row) !== input.q) return { ok: false, reason: 'not_open', copied: false }
+        const curEv = questionEventId(row)
+        if (input.eventId !== undefined ? normEventId(input.eventId) !== curEv : curEv !== '') return { ok: false, reason: 'not_open', copied: false }
+      }
+      if (!opener.copy) return { ok: false, reason: 'unsupported', copied: false }
+      try {
+        const copied = !!(await opener.copy(value))
+        return { ok: copied, copied }
+      } catch {
+        return { ok: false, reason: 'copy_failed', copied: false }
+      }
+    },
     // A board row as the answer book reads it: whether it waits for the owner, whether that is only what the saved map says, and its question's words.
     askRow(bot,number){
       const row = currentItem(bot, number)
       if (!row || !inlineDecision(row)) return null
-      const choice = globalThis.BotState.ask({ question: row[4], options: row[6]?.options })
+      const choice = globalThis.BotState.ask({ question: row[4], options: row[6]?.options, context: row[6]?.context })
       return { task: taskKey(row), prompt: choice.text,
-        open: row[2] === 'needs_you', unsure: !!row[6]?.unsure, q: questionSig(row), labels: choice.options.map(o => o.label) }
+        open: row[2] === 'needs_you', unsure: !!row[6]?.unsure, q: questionSig(row), eventId: questionEventId(row),
+        multi: !!choice.multi, bundle: !!choice.bundle, labels: choice.options.map(o => o.label) }
     },
     // Sends one answer now. The panel's answers come through createAnswerBook, which sends each question's once.
+    // Only single-question single-select predefined options may use the handoff message path; multi-select and
+    // multi-question bundles have no official plugin direct-answer API and must be completed in the original item.
     async answer(input,signal){
       const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number), label = typeof input?.label === 'string' ? input.label : ''
       const row = currentItem(bot, number)
       if (!bot || !row || row[2] !== 'needs_you' || !label || !inlineDecision(row)) return { ok: false, reason: 'not_open' }
       if (row[6]?.unsure) return { ok: false, reason: 'unread' }
+      const curEv = questionEventId(row)
+      if (input.eventId !== undefined ? normEventId(input.eventId) !== curEv : curEv !== '') return { ok: false, reason: 'not_open' }
+      const choice = globalThis.BotState.ask({ question: row[4], options: row[6]?.options, context: row[6]?.context })
+      if (choice.bundle || choice.multi) return { ok: false, reason: 'unsupported' }
       const asks = (row[6]?.options || []).filter(q => Array.isArray(q?.options))
-      const q = asks.find(q => q.options.includes(label))
-      if (!q) return { ok: false, reason: 'no_option' }
+      if (asks.length !== 1 || asks[0]?.multi === true) return { ok: false, reason: 'unsupported' }
+      const q = asks[0]
+      if (!q.options.includes(label)) return { ok: false, reason: 'no_option' }
       const option = q.options[q.options.indexOf(label)], question = text(q.prompt || row[4] || row[3]).replace(/\s+/g, ' ').trim().slice(0, 600)
       const cliBot = cliBotOf(bot)
       if (!cliBot) return { ok: false, reason: 'not_open' }
@@ -1537,17 +1581,26 @@ function inlineDecision(row) {
   const x = row[6]
   return !x?.outside && !globalThis.BotState.unclearDecision(row[4], x?.options, x?.context)
 }
-// The question's own words. Orca's text holds every prompt and choice, the same from the CLI and from its files;
-// the item's updatedAt is no part of it (a note on the item is not a new question).
-export const questionSig = row => text(row?.[4] || row?.[6]?.options?.[0]?.prompt || '').replace(/\s+/g, ' ').trim()
+// The question's own words and structure. For single non-multi questions with text, matches normalized row[4]
+// for backward compatibility; for bundles or multi-select questions, encodes every prompt, option and multi flag.
+const normEventId = v => globalThis.BotState.normalizeEventId(v)
+export const questionEventId = row => normEventId(row?.[6]?.eventId)
+export const questionSig = row => {
+  const opts = Array.isArray(row?.[6]?.options) ? row[6].options.filter(q => q && Array.isArray(q.options)) : []
+  const base = text(row?.[4] || opts[0]?.prompt || '').replace(/\s+/g, ' ').trim()
+  if (opts.length > 1 || opts.some(q => q.multi === true)) {
+    return base + '||' + JSON.stringify(opts.map(q => [text(q.prompt || '').replace(/\s+/g, ' ').trim(), !!q.multi, q.options.map(o => String(o))]))
+  }
+  return base
+}
 
 // 0.10.4: the one place that decides about answers pressed in the panel, for every window of this Orca. One item
-// has at most one answer: {id, bot, number, q, label, phase, at, reason, detail, messageId}. Phases: undo (the
-// worker waits undoMs, Undo really stops it) -> sending -> sent, or failed. A second press for the same question
-// gets the first answer back, whatever window it came from. It may be answered again when the question changed
-// (or the item stopped waiting), after a failure, or when lateMs passed with nothing done and the press names
-// that late answer (again). Nothing is ever sent again by itself. The book is kept in storage: after a worker
-// restart an answer still in its undo time counts as not sent, one that was going out as unknown.
+// has at most one answer: {id, bot, number, q, eventId, label, phase, at, reason, detail, messageId}. Phases: undo (the
+// worker waits undoMs, Undo really stops it) -> sending -> sent, failed, or opened (copied & opened in Orca). A second
+// press for the same question gets the first answer back, whatever window it came from. It may be answered again when
+// the question changed (including a new question eventId on the same item), after a failure, or when lateMs passed with
+// nothing done and the press names that late answer (again). Nothing is ever sent again by itself. The book is kept in
+// storage: after a worker restart an answer still in its undo time counts as not sent, one that was going out as unknown.
 export const ANSWER_UNDO = 5000, ANSWER_LATE = 180000, ANSWER_TTL = 7 * 86400000
 export function createAnswerBook({ service, load = async () => null, save = async () => {}, post = () => {}, clock = Date.now, later = (f, ms) => setTimeout(f, ms), drop = t => clearTimeout(t) } = {}) {
   const book = new Map(), undone = new Set(), timers = new Map(), keyOf = (bot, number) => bot + '#' + number
@@ -1558,19 +1611,21 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
   const keep = () => { const v = { v: 2, list: [...book.values()].slice(-50).map(e => ({ ...e })) }; saving = saving.then(() => save(v)).catch(err => console.warn('Answers not stored:', text(err?.message || err).slice(0, 200))); return saving }
   const changed = () => { touch(); return keep() }
   const stopTimer = k => { drop(timers.get(k)); timers.delete(k) }
+  const sameEvent = (a, b) => normEventId(a) === normEventId(b)
   const ready = (async () => {
     let v = null
     try { v = await load() } catch {}
     for (const e of v?.v === 2 && Array.isArray(v.list) ? v.list : []) {
       if (!e || typeof e.id !== 'string' || typeof e.bot !== 'string' || !Number.isInteger(e.number) || typeof e.label !== 'string' || typeof e.q !== 'string' || !(clock() - e.at < ANSWER_TTL)) continue
+      const ev = normEventId(e.eventId), normalized = ev ? { ...e, eventId: ev } : e
       const why = e.phase === 'undo' ? 'closed' : e.phase === 'sending' ? 'unknown' : null
-      if (why || e.phase === 'sent' || e.phase === 'failed') book.set(keyOf(e.bot, e.number), why ? { ...e, phase: 'failed', reason: why, at: clock() } : e)
+      if (why || e.phase === 'sent' || e.phase === 'failed' || e.phase === 'opened') book.set(keyOf(e.bot, e.number), why ? { ...normalized, phase: 'failed', reason: why, at: clock() } : normalized)
     }
     rev = clock()
   })()
-  // An answer is over when its item says so: it no longer waits for the owner, or asks something else. An item that
-  // is not in the list says nothing (a read may have missed it), nor does one only the saved map tells of.
-  const over = e => { const r = service().askRow(e.bot, e.number); return !!r && !r.unsure && (!r.open || r.q !== e.q) }
+  // An answer is over when its item says so: it no longer waits for the owner, or asks something else (including a new eventId).
+  // An item that is not in the list says nothing (a read may have missed it), nor does one only the saved map tells of.
+  const over = e => { const r = service().askRow(e.bot, e.number); return !!r && !r.unsure && (!r.open || r.q !== e.q || !sameEvent(r.eventId, e.eventId)) }
   function settle() {
     let gone = false
     for (const [k, e] of [...book]) if (e.phase !== 'sending' && over(e)) { stopTimer(k); book.delete(k); gone = true }
@@ -1582,8 +1637,8 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
     const fail = (reason, detail = '') => Object.assign(e, { phase: 'failed', at: clock(), reason, detail })
     const valid = () => {
       const r = service().askRow(e.bot, e.number)
-      return r?.open && !r.unsure && r.task === original.task && r.prompt === original.prompt &&
-        r.q === e.q && r.labels.includes(e.label)
+      return r?.open && !r.unsure && !r.multi && !r.bundle && r.task === original.task && r.prompt === original.prompt &&
+        r.q === e.q && sameEvent(r.eventId, e.eventId) && r.labels.includes(e.label)
     }
     if (!valid()) { fail('not_open'); await changed(); return }
     Object.assign(e, { phase: 'sending', at: clock() })
@@ -1591,7 +1646,7 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
     await Promise.race([changed(), new Promise(res => setTimeout(res, 1000).unref?.())])
     try {
       if (!valid()) { fail('not_open'); await changed(); return }
-      const s = await service().answer({ bot: e.bot, number: e.number, label: e.label })
+      const s = await service().answer({ bot: e.bot, number: e.number, label: e.label, ...(e.eventId ? { eventId: e.eventId } : {}) })
       if (s?.ok) Object.assign(e, { phase: 'sent', at: clock(), messageId: s.messageId || null })
       else fail(s?.reason || 'send_failed')
     } catch (err) {
@@ -1616,21 +1671,43 @@ export function createAnswerBook({ service, load = async () => null, save = asyn
       const row = service().askRow(bot, number), k = keyOf(bot, number), had = book.get(k)
       if (row?.task && input.task !== undefined && (input.task !== row.task || input.prompt !== row.prompt)) return no('not_open')
       if (!row?.open || typeof input.q === 'string' && input.q !== row.q) return no('not_open')
-      if (had && had.phase !== 'failed' && !(had.phase === 'sent' && input.again === had.id && clock() - had.at >= ANSWER_LATE)) return { ok: true, id: had.id, answers: view() }
+      const rowEv = normEventId(row.eventId)
+      if (input.eventId !== undefined ? normEventId(input.eventId) !== rowEv : rowEv !== '') return no('not_open')
+      if (row.multi || row.bundle) return no('unsupported')
+      if (had && had.phase !== 'failed' && had.phase !== 'opened' && !(had.phase === 'sent' && input.again === had.id && clock() - had.at >= ANSWER_LATE)) return { ok: true, id: had.id, answers: view() }
+      if (had?.phase === 'opened' && sameEvent(had.eventId, rowEv) && had.q === row.q) return { ok: true, id: had.id, answers: view() }
       if (row.unsure) return no('unread') // it may be over, or answered: nothing is sent before Orca has said so
       if (had?.id === id) return no('undone') // the same press again: what became of it is in the book
       if (!row.labels.includes(label)) return no('no_option')
-      const e = { id, bot, number, q: row.q, label, phase: 'undo', at: clock() }
+      const e = { id, bot, number, q: row.q, ...(rowEv ? { eventId: rowEv } : {}), label, phase: 'undo', at: clock() }
       book.set(k, e)
       timers.set(k, later(() => go(k, e, row), ANSWER_UNDO))
       changed()
+      return { ok: true, id, answers: view() }
+    },
+    async noteOpened(input) {
+      await ready
+      settle()
+      if (input?.copied !== true) return { ok: false, answers: view() }
+      const bot = typeof input?.bot === 'string' ? input.bot : '', number = Number(input?.number)
+      const label = typeof input?.label === 'string' ? input.label.trim().slice(0, 200) : ''
+      const row = service().askRow(bot, number), k = keyOf(bot, number), had = book.get(k)
+      if (!row?.open || row.unsure || !label) return { ok: false, answers: view() }
+      if (input.task !== undefined && input.task !== row.task) return { ok: false, answers: view() }
+      if (typeof input.q === 'string' && input.q !== row.q) return { ok: false, answers: view() }
+      const rowEv = normEventId(row.eventId)
+      if (input.eventId !== undefined ? normEventId(input.eventId) !== rowEv : rowEv !== '') return { ok: false, answers: view() }
+      if (had && ['undo', 'sending', 'sent'].includes(had.phase)) return { ok: true, id: had.id, answers: view() }
+      const id = 'o' + clock().toString(36) + Math.random().toString(36).slice(2, 7)
+      book.set(k, { id, bot, number, q: row.q, ...(rowEv ? { eventId: rowEv } : {}), label, phase: 'opened', copied: true, at: clock() })
+      await changed()
       return { ok: true, id, answers: view() }
     },
     async undo(input) {
       await ready
       const id = typeof input?.id === 'string' ? input.id : ''
       const [k, e] = [...book].find(([, x]) => x.id === id) || []
-      if (e && e.phase !== 'undo') return { ok: e.phase === 'failed' && e.reason !== 'unknown', answers: view() }
+      if (e && e.phase !== 'undo' && e.phase !== 'opened') return { ok: e.phase === 'failed' && e.reason !== 'unknown', answers: view() }
       // Also one this worker has not seen yet: if it still arrives, it is not taken.
       undone.add(id); if (undone.size > 200) undone.delete(undone.values().next().value)
       if (e) { stopTimer(k); book.delete(k); await changed() }
@@ -1835,6 +1912,8 @@ export function createUsageRunner({
   fileRules = rules,
   accounts = createAccounts({ read: () => cli(['account', 'list']), claudeConfig: defaultRoots().claudeConfig }),
   agyPlan = createAgyPlan({ storage }),
+  grokPlan = null,
+  planBindings = createPlanBindings({ storage }),
   createUsageImpl = async opts => {
     let open = null
     try { open = await defaultOpen() } catch {}
@@ -1858,10 +1937,13 @@ export function createUsageRunner({
 } = {}) {
   let usageSvc = null, usageInit = null, usageRun = null, usageSavedAt = 0, usageAggReady = false, usageUnsaved = false, usageSaveWarned = ''
   // turn: grows with every change of the choice; what an older turn still brings is thrown away.
-  let turn = 0, chosen = false, saving = Promise.resolve(), clearing = Promise.resolve()
+  // planGen: grows with every account refresh or choice change so stale async plan completions are ignored.
+  let turn = 0, planGen = 0, refreshingPlans = false, planFallbackRun = null, chosen = false, saving = Promise.resolve(), clearing = Promise.resolve()
   // When remaining-usage.json was last written, and when keepFresh last tried.
   let writtenAt = -Infinity, triedAt = -Infinity
   const asksPlan = () => rules().askGemini === 'limits and plan'
+  const asksGrokPlan = () => rules().askGrok === 'plan'
+  const grokPlanSvc = grokPlan || createGrokPlan({ clock, getContext: () => accounts.grokContext, isEnabled: asksGrokPlan })
   // A credit the panel does not show, as its layout file is gone, is read for that file alone.
   const writeOut = u => { if (inUse() && writeRemaining(how === 'full' && !rules().apiCredit && fileRules().apiCredit && usageSvc?.withCredit ? usageSvc.withCredit(u, fileRules().apiCredit) : u) !== false) writtenAt = clock() }
   async function ensureSvc() {
@@ -1870,7 +1952,17 @@ export function createUsageRunner({
     const mine = turn, full = how === 'full'
     const init = usageInit = (async () => {
       await clearing
-      const svc = await createUsageImpl({ accounts, mayAskAgy: () => rules().askGemini !== 'no', geminiPlan: () => asksPlan() ? agyPlan.name(accounts.agyKey) : '', credit: () => rules().apiCredit })
+      await planBindings.load?.().catch(() => {})
+      const svc = await createUsageImpl({
+        accounts,
+        mayAskAgy: () => rules().askGemini !== 'no',
+        geminiPlan: () => asksPlan() ? agyPlan.name(accounts.agyKey) : '',
+        grokPlan: () => asksGrokPlan() ? grokPlanSvc.name(accounts.grokContext) : (grokPlanSvc.forget?.(), ''),
+        credit: () => rules().apiCredit,
+        customPlans: () => rules().plans || {},
+        planBindings,
+        askGemini: () => rules().askGemini
+      })
       if (full) try {
         const loaded = await loadUsageCache(storage, { key })
         if (loaded?.state && mine === turn) {
@@ -1895,15 +1987,32 @@ export function createUsageRunner({
     writeOut(u)
     onUpdate(u)
   }
-  // Not waited for on background scans; on force=true scan() awaits accounts.refresh(true) directly
-  // so account switches or sign-outs immediately replace limits, pace, summary and status bar.
+  // Not waited for on background scans; on force=true scan() awaits ONLY accounts.refresh(true) so
+  // account switches or sign-outs immediately invalidate stale plans and update limits, panel, and
+  // remaining-usage.json without blocking on slow CLI plan lookups. Each CLI plan refresh completes
+  // independently and triggers a generation- and re-entry-guarded refreshPlans().
   function readAccounts(force) {
     const mine = turn
+    const gen = ++planGen
     return accounts.refresh(force).then(ok => {
-      if (mine !== turn) return false
-      const planP = asksPlan() ? agyPlan.refresh(accounts.agyKey, force) : Promise.resolve(false)
-      return planP.then(changed => { if ((changed || ok) && mine === turn && usageSvc?.last && !usageRun) refreshPlans() })
-    }).catch(() => {})
+      if (mine !== turn || gen !== planGen) return false
+      const grokCtx = accounts.grokContext
+      if (asksGrokPlan()) grokPlanSvc.sync?.(grokCtx)
+      else grokPlanSvc.forget?.()
+      if (ok && !force && usageSvc?.last && !usageRun) safeRefreshPlans(mine, gen)
+      const onPlanDone = changed => {
+        if (changed && mine === turn && gen === planGen && usageSvc?.last && !usageRun) {
+          safeRefreshPlans(mine, gen)
+        }
+      }
+      if (asksPlan()) {
+        Promise.resolve(agyPlan.refresh(accounts.agyKey, force)).then(onPlanDone, () => {})
+      }
+      if (asksGrokPlan()) {
+        Promise.resolve(grokPlanSvc.refresh(grokCtx, force)).then(onPlanDone, () => {})
+      }
+      return ok
+    }).catch(() => false)
   }
   async function save() {
     if (how !== 'full' || !usageUnsaved || !usageSvc || !storage?.set) return
@@ -1981,7 +2090,7 @@ export function createUsageRunner({
     quotaRun=(async()=>{
       await accounts.refresh()
       if (mine!==turn || at!==quotaAt) return
-      const view=await createUsageImpl({accounts,mayAskAgy:()=>false,geminiPlan:()=>'',credit:()=>null})
+      const view=await createUsageImpl({accounts,mayAskAgy:()=>false,geminiPlan:()=>'',grokPlan:()=>'',credit:()=>null})
       try {
         if (mine===turn && at===quotaAt) quota={at,limits:view.limits(at)}
       } finally { view.stop?.() }
@@ -2018,11 +2127,58 @@ export function createUsageRunner({
     const u = usageSvc ? usageSvc.aggregate(usageCtx(), { commit: false }) : null
     return u ? { ...u, partial: true } : null
   }
+  function safeRefreshPlans(expectedTurn = turn, expectedGen = planGen) {
+    if (refreshingPlans || !usageSvc?.last || usageRun) return
+    if (expectedTurn !== turn || expectedGen !== planGen) return
+    refreshingPlans = true
+    try {
+      if (how === 'limits') {
+        if (typeof usageSvc.recomputeLimits === 'function') {
+          const u = usageSvc.recomputeLimits(usageCtx())
+          if (u && expectedTurn === turn && expectedGen === planGen) onUpdate(u)
+          return
+        }
+        if (planFallbackRun) return
+        const run = planFallbackRun = Promise.resolve(usageSvc.limitsOnly(usageCtx()))
+          .then(u => {
+            if (u && expectedTurn === turn && expectedGen === planGen && !usageRun && !refreshingPlans) {
+              refreshingPlans = true
+              try { onUpdate(u) } finally { refreshingPlans = false }
+            }
+          })
+          .catch(() => {})
+          .finally(() => { if (planFallbackRun === run) planFallbackRun = null })
+        return
+      }
+      const u = usageSvc.aggregate(usageCtx())
+      if (u && expectedTurn === turn && expectedGen === planGen) onUpdate(u)
+    } finally {
+      refreshingPlans = false
+    }
+  }
   function refreshPlans() {
-    if (!usageSvc?.last) return
-    if (how === 'limits') { const mine = turn; usageSvc.limitsOnly(usageCtx()).then(u => { if (u && mine === turn) onUpdate(u) }).catch(() => {}); return }
-    const u = usageSvc.aggregate(usageCtx())
-    onUpdate(u)
+    safeRefreshPlans(turn, planGen)
+  }
+  function planTargetInfo(provider) {
+    const planKey = accounts?.planKey?.(provider) || ''
+    const target = accounts?.planTarget?.(provider) || ''
+    const cur = usageSvc?.last?.providers?.find?.(p => p?.id === provider) || null
+    const hasAuto = !!(cur && cur.planSource === 'auto') || !!(accounts?.hasAutoPlan?.(provider))
+      || !!(provider === 'grok' && asksGrokPlan() && grokPlanSvc.name(accounts.grokContext))
+    const boundKey = planBindings?.boundKey?.(provider) || ''
+    return { planKey, target, hasAuto, boundKey }
+  }
+  async function bindPlan(provider, keyOverride = null) {
+    await planBindings.load?.().catch(() => {})
+    const key = typeof keyOverride === 'string' ? keyOverride : (accounts?.planKey?.(provider) || '')
+    if (!key) return false
+    return !!(await planBindings.bind?.(provider, key))
+  }
+  async function restorePlanBinding(provider, prevKey) {
+    return !!(await planBindings.restore?.(provider, prevKey))
+  }
+  async function clearPlanBinding(provider) {
+    return !!(await planBindings.clear?.(provider))
   }
   function botDetail(botKey, range = '24h', opts = {}) {
     if (how !== 'full' || !usageSvc?.botDetail) return null
@@ -2034,6 +2190,7 @@ export function createUsageRunner({
     if (chosen && next === how) return clearing
     chosen = true; how = next; quota=null; quotaAt=-Infinity
     const mine = ++turn, late = saving
+    planGen++; planFallbackRun = null; refreshingPlans = false
     usageSvc?.stop?.(); if (next === 'off') accounts.stop?.()
     usageSvc = usageInit = usageRun = null; usageAggReady = usageUnsaved = false; usageSavedAt = 0; triedAt = writtenAt = -Infinity
     if (next === 'full') return clearing
@@ -2041,11 +2198,12 @@ export function createUsageRunner({
       await Promise.resolve(late).catch(() => {})
       if (mine !== turn) return
       try { await dropUsageCache(storage, { key }) } catch (err) { warn('Stored usage not deleted:', text(err?.message || err).slice(0, 200)) }
-      if (next === 'off') await agyPlan.forget?.()
+      if (next === 'off') { await agyPlan.forget?.(); grokPlanSvc.forget?.(); await planBindings.forget?.() }
     })
   }
   return {
-    scan, local, choose, botDetail, backgroundLimits,
+    scan, local, choose, botDetail, backgroundLimits, planTargetInfo, bindPlan, restorePlanBinding, clearPlanBinding, refreshPlans,
+    forgetGrokPlan: () => grokPlanSvc.forget?.(),
     localDetails: (usage, panel, view) => localCreditFields(accounts, usage, panel, view),
     get outsideLimits() {
       const latest=usageSvc?.last
@@ -2063,12 +2221,79 @@ export function createUsageRunner({
   }
 }
 
+// Coordinates custom-plan writes (`setLayout` op:'plan' and `undoLayout`) between `layout.json` and
+// `planBindings:v1`: verifies active target identity and storage persistence BEFORE writing
+// `layout.json`, rolls back on file write failure, and restores the original owner's binding on Undo.
+export function createPlanLayoutHooks({ usageRunner, fileRules }) {
+  const planUndoMeta = new Map()
+  const rememberPlanUndo = (rev, entry) => {
+    if (!rev || !entry) return
+    planUndoMeta.set(rev, entry)
+    if (planUndoMeta.size > 24) planUndoMeta.delete(planUndoMeta.keys().next().value)
+  }
+  return {
+    clearUndo() { planUndoMeta.clear() },
+    async beforeWrite({ op, rev, change }) {
+      if (op === 'plan' && change?.provider) {
+        const prov = change.provider, trimmed = typeof change.plan === 'string' ? change.plan.trim() : ''
+        const expectedTarget = typeof change.target === 'string' ? change.target : ''
+        const info = usageRunner.planTargetInfo(prov)
+        if (expectedTarget && expectedTarget !== info.target) {
+          usageRunner.refreshPlans()
+          return { ok: false, why: 'planSwitched', at: 'plan' }
+        }
+        if (!trimmed) return { ok: true, provider: prov, prevKey: info.boundKey, nextKey: '' }
+        if (info.hasAuto) {
+          usageRunner.refreshPlans()
+          return { ok: false, why: 'planAuto', at: 'plan' }
+        }
+        if (!info.planKey) return { ok: false, why: 'planUnscoped', at: 'plan' }
+        const ok = await usageRunner.bindPlan(prov, info.planKey)
+        if (!ok) return { ok: false, why: 'planStorage', at: 'plan' }
+        return { ok: true, provider: prov, prevKey: info.boundKey, nextKey: info.planKey, rollback: () => usageRunner.restorePlanBinding(prov, info.boundKey) }
+      }
+      if (op === 'undo') {
+        const saved = planUndoMeta.get(rev)
+        if (saved && saved.prevKey) {
+          const ok = await usageRunner.restorePlanBinding(saved.provider, saved.prevKey)
+          if (!ok) return { ok: false, why: 'planStorage', at: 'plan' }
+          return { ok: true, undoSaved: saved, rollback: () => usageRunner.restorePlanBinding(saved.provider, saved.nextKey) }
+        }
+        if (saved) return { ok: true, undoSaved: saved }
+      }
+      return { ok: true }
+    },
+    async afterWrite(asked, meta = {}) {
+      const nowUsage = fileRules().usage
+      if (meta.op === 'plan' && meta.change?.provider) {
+        const prov = meta.change.provider
+        if (!nowUsage.plans?.[prov]) await usageRunner.clearPlanBinding(prov)
+        if (meta.prep && meta.nextRev && meta.nextRev !== meta.rev) {
+          rememberPlanUndo(meta.nextRev, { provider: prov, prevKey: meta.prep.prevKey || '', nextKey: nowUsage.plans?.[prov] ? (meta.prep.nextKey || '') : '' })
+        }
+      } else if (meta.op === 'undo') {
+        const saved = meta.prep?.undoSaved || planUndoMeta.get(meta.rev)
+        planUndoMeta.delete(meta.rev)
+        const prevPlans = meta.prevPlans || {}, nextPlans = nowUsage.plans || {}
+        for (const prov of new Set([...Object.keys(prevPlans), ...Object.keys(nextPlans)])) {
+          if (prevPlans[prov] === nextPlans[prov]) continue
+          if (!nextPlans[prov] || !saved || saved.provider !== prov) await usageRunner.clearPlanBinding(prov)
+        }
+      }
+      const askGrokChanged = meta.prevAskGrok !== undefined && nowUsage.askGrok !== meta.prevAskGrok
+      if (nowUsage.askGrok !== 'plan') usageRunner.forgetGrokPlan?.()
+      if (nowUsage.askGemini !== asked || askGrokChanged) usageRunner.again().catch(() => {})
+      else if (meta.op === 'plan' || JSON.stringify(nowUsage.plans || {}) !== JSON.stringify(meta.prevPlans || {})) usageRunner.refreshPlans()
+    }
+  }
+}
+
 // For tests: what createUsageRunner gets besides, and whether a file is there.
 export const usageDeps = { exists: existsSync }
 // For tests: the folder of the layout file.
 export const layoutDeps = { dir: LAYOUT_DIR }
 export const CLEAN_AGAIN_MS = 3000
-const NO_RULES = { usage: { apiCredit: null, askGemini: 'no', remainingFile: false, notes: {} }, otherComputers: false }
+const NO_RULES = { usage: { apiCredit: null, askGemini: 'no', askGrok: 'no', remainingFile: false, notes: {}, plans: {} }, otherComputers: false }
 export const MAP_SAVE_MS = 120000
 export const LOOKING_MS = 75000
 let stopLive=()=>{}
@@ -2297,9 +2522,19 @@ export default function activate(orca){
     await ready
     try{return afterChatOpen(await service().open(input?.token,signal))}catch{return {ok:false}}
   })
-  handle('openItem',async(input)=>{
+  handle('openItem',async(input,{panel}={})=>{
     await ready
-    try{return await service().openItem(input)}catch{return {ok:false}}
+    if(panel?.id==='web')return {ok:false,reason:'read_only'}
+    try{
+      const r=await service().openItem(input)
+      if(r?.ok&&r?.copied===true&&input?.copy&&input?.task)await answers.noteOpened({bot:input.bot,number:Number(input.number),task:input.task,q:input.q,eventId:input.eventId,label:String(input.copy).split('\n')[0],copied:true})
+      return r
+    }catch{return {ok:false}}
+  })
+  handle('copyAnswer',async(input,{panel}={})=>{
+    await ready
+    if(panel?.id==='web')return {ok:false,reason:'read_only',copied:false}
+    try{return await service().copyAnswer(input)}catch{return {ok:false,copied:false}}
   })
   handle('openWorker',async(input,{signal})=>{
     await ready
@@ -2368,9 +2603,15 @@ export default function activate(orca){
   handle('keepPlan',async input=>{await prefs.ready();return plans.keep(input)})
   // The browser view: the worker's saved map for a page's first paint (what the panel gets from storage).
   handlers.saved=async()=>{try{await prefs.ready();return allowed((await orca.storage?.get?.('lastSnapshot'))??null)}catch{return null}}
+  const planHooks=createPlanLayoutHooks({usageRunner,fileRules})
   const layoutWriter=createLayoutSide({orca,handle,named:ownerNamed,saveName:async(name,revision)=>{
     const r=await prefs.set({displayName:name,revision});tellPrefs();if(r.ok)postLive({reload:true});return {...r,ownerName}
-  },dir:layoutDeps.dir,file:layoutFile,ready,service,changed:asked=>{prefs.ready().then(tellPrefs);postLive({reload:true});if(fileRules().usage.askGemini!==asked)usageRunner.again().catch(()=>{});layoutFile.keep().catch(()=>{})}})
+  },dir:layoutDeps.dir,file:layoutFile,ready,service,beforeWrite:planHooks.beforeWrite,changed:async(asked,meta={})=>{
+    prefs.ready().then(tellPrefs)
+    postLive({reload:true})
+    await planHooks.afterWrite(asked,meta)
+    layoutFile.keep().catch(()=>{})
+  }})
   handle('webState',async()=>{await ready;webSide.check();return webSide.opener.state()})
   handle('webOpen',async()=>{await ready;webSide.check();return webSide.opener.open()})
   if(orca.host?.call&&orca.commands?.register){

@@ -17,6 +17,11 @@ for(const look of ['compact','first','detailed'])test(look+' keeps the exact lis
     await boot(items)
     const sel=scope+' .dq[data-task="t:u8"] .opt[data-i="'+i+'"]'
     if(first||same)     await p.evalJs('document.querySelector('+JSON.stringify(sel)+').scrollIntoView({block:"center"});0')
+    else {
+      // With default inline Other input visible, detailed rows extend past 1000px; reach offscreen options by real wheel scroll.
+      const dy=await p.evalJs('(()=>{const r=document.querySelector('+JSON.stringify(sel)+').getBoundingClientRect();return r.bottom>innerHeight-20?Math.ceil(r.bottom-innerHeight+160):0})()')
+      if(dy>0)await p.wheel(350,500,0,dy)
+    }
     await sleep(100)
     const [x,y]=await p.hover(sel,.3,.5)
     const under='document.elementFromPoint('+x+','+y+').closest(".opt")===document.querySelector('+JSON.stringify(sel)+')'

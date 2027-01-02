@@ -305,14 +305,18 @@ test('Usage: unused limits stay, dimmed, while Orca cannot read them or their wi
   const steps: any[] = []
   for (const [name, reply, at] of [['ok', with0(), NOW], ['error', err(), NOW + S], ['ok again', with0(), NOW + 2 * S], ['list failed', Error('no'), NOW + 3 * S], ['back', with0(), NOW + 4 * S], ['just reset', with0(), NOW + 12 * MIN], ['error for 5 h', err(), NOW + 5 * HOUR], ['ok at last', with0(), NOW + 5 * HOUR + S]] as any) {
     b.reply = reply; b.now = at; const { u } = await b.get()
-    steps.push({ name, at, limits: u.limits, plans: u.plans })
+    steps.push({ name, at, limits: u.limits, plans: u.plans, providers: u.providers })
   }
   assert.deepEqual([steps[0], steps[1]].map(s => s.limits.filter((l: any) => l.provider !== 'antigravity').every((l: any) => l.stale)), [false, true])
   assert.equal(steps[1].plans.claude, 'Team (Max 5x)', 'the plan stays in an error')
+  // On account list failure (!accountsOk), Antigravity keeps a safe unreadable placeholder without borrowing past limits, balance, or plan name.
+  const failAgy = steps[3].providers.find((p: any) => p.id === 'antigravity')
+  assert.deepEqual([failAgy.connected, failAgy.unreadable, failAgy.reason, failAgy.plan, failAgy.planReason, failAgy.limits, failAgy.money, failAgy.accounts], [true, true, 'Could not read', '', 'readFailed', [], null, null])
+  assert.equal(steps[3].limits.filter((l: any) => l.provider === 'antigravity').length, 0)
   const cdp = await openChromeWithServer({ rootDir: fileURLToPath(new URL('.', import.meta.url)), prefix: 'bc-accounts-err-', windowSize: '1200,900' })
   try {
     const z = (n: number) => Array.from({ length: n }, () => [0, 0, 0, 0])
-    const usage = { v: 1, at: NOW, from24h: NOW - DAY, hour0: NOW - DAY, from7d: NOW - 7 * DAY, models: [{ id: 'gpt-5', provider: 'codex', hours: z(24), days: z(7) }], agents: [], totals: { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }, limits: steps[0].limits, plans: steps[0].plans, sources: {}, via: 'local' }
+    const usage = { v: 1, at: NOW, from24h: NOW - DAY, hour0: NOW - DAY, from7d: NOW - 7 * DAY, models: [{ id: 'gpt-5', provider: 'codex', hours: z(24), days: z(7) }], agents: [], totals: { today: [0, 0, 0, 0], week: [0, 0, 0, 0] }, limits: steps[0].limits, plans: steps[0].plans, providers: steps[0].providers, sources: {}, via: 'local' }
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.T=${NOW};Date.now=()=>window.T;window.__botControlTest=true;window.U=${JSON.stringify(usage)};window.orca={on(){},storage:{async get(){return null},async set(){}},plugin:{on(){},async request(n){return n==='usage'?structuredClone(window.U):n==='messages'?{changed:false}:n==='answers'?{rev:0,list:[]}:{source:{name:'t',origin:'local'},live:{mode:'files',label:'Live'},lastError:'',version:'x'}}}};` })
     for (const width of [340, 1200]) {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1400, deviceScaleFactor: 1, mobile: false })
@@ -320,13 +324,14 @@ test('Usage: unused limits stay, dimmed, while Orca cannot read them or their wi
       for (let i = 0; i < 100 && !(await cdp.evalJs(`!!document.querySelector('#usage .u-r-wrap')&&typeof loadUsage==='function'`)); i++) await sleep(50)
       let first: any = null
       for (const s of steps) {
-        const got = await cdp.evalJs(`(async()=>{window.T=${s.at};window.U.at=${s.at};window.U.limits=${JSON.stringify(s.limits)};window.U.plans=${JSON.stringify(s.plans)};
+        const got = await cdp.evalJs(`(async()=>{window.T=${s.at};window.U.at=${s.at};window.U.limits=${JSON.stringify(s.limits)};window.U.plans=${JSON.stringify(s.plans)};window.U.providers=${JSON.stringify(s.providers)};
           for(let i=0;i<40;i++){await loadUsage(true);if(usageData?.at===${s.at})break;await new Promise(r=>setTimeout(r,50))}
           const u=document.querySelector('#usage').getBoundingClientRect();
           return {at:usageData?.at,box:[Math.round(u.height),...[...document.querySelectorAll('.u-r-wrap,.u-grid')].flatMap(e=>{const r=e.getBoundingClientRect();return [Math.round(r.top-u.top),Math.round(r.height)]})],rows:document.querySelectorAll('.u-r-wrap').length,dim:document.querySelectorAll('.u-r.stale').length}})()`)
         assert.equal(got.at, s.at, `${width}: ${s.name} is drawn`)
         first ||= got; assert.deepEqual(got.box.slice(0, 1), first.box.slice(0, 1), `${width}: ${s.name}: Usage height`)
         assert.equal(got.rows, 3, `${width}: ${s.name}`)
+        if (s.name === 'list failed') assert.equal(got.dim, 3, `${width}: all 3 rows dimmed on list failed`)
         assert.deepEqual(got.box, first.box, `${width}: ${s.name}`)
       }
     }

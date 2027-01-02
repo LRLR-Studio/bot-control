@@ -111,9 +111,10 @@ test('the tab and the side panel together, 33 bots', { skip: !hasChrome }, async
     await until('the tab has its bot again', () => inside('tab', `ui.selected === '${bots[4].id}' && ui.tab === 'map'`))
     assert.equal(await inside('panel', `ui.tab === 'now' && !ui.selected`), true)
 
-    // A command is for the side panel, which the worker shows for it; it is claimed once.
+    // A command is for the side panel, which the worker shows for it; it is claimed once, and Usage works on Work without switching tabs.
     asked.length = 0; commands = [{ id: 1, action: 'usage' }]
-    await live({ command: 1 }); await until('the panel took it', () => inside('panel', `ui.tab === 'map'`)); await sleep(150)
+    await live({ command: 1 }); await until('the panel took it', () => inside('panel', `document.activeElement?.id === 'usage'`)); await sleep(150)
+    assert.equal(await inside('panel', `ui.tab`), 'now')
     assert.deepEqual(asked.filter(a => a[1] === 'panelCommand').map(a => a[0]), ['panel'])
     assert.equal(await inside('tab', `ui.selected`), bots[4].id)
 

@@ -67,7 +67,7 @@ export function createOutside({orca,openPanel,known,latest=()=>null,panelMs=7500
   const now=clock()
   const rawValues=needsLimits(p)?
     limits().filter(x=>typeof x?.left==='number'&&Number.isFinite(x.left)&&!x.stale&&!(typeof x.resetsAt==='number'&&Number.isFinite(x.resetsAt)&&x.resetsAt<=now)):[]
-  const isExtra=x=>x.pool==='extra'||/^(?:3p[-_]|fableWeekly$|extra[-_]|additional[-_])/i.test(String(x.window||''))
+  const isExtra=x=>x.pool==='extra'||/^(?:3p[-_]|gpt[-_]|fableWeekly$|extra[-_]|additional[-_])/i.test(String(x.window||''))
   // Status bar and primary low-limit alerts track primary-pool limits only (never fall back to extra 3p/Fable pools).
   const values=rawValues.filter(x=>!isExtra(x))
   // Decisions put off by the owner (put-off.mjs): out of the count and the alerts until they are back.

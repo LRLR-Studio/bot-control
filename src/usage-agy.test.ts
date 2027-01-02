@@ -288,15 +288,34 @@ test('0.9.5 parseAgyUsage parses exact agy usage TSV sample and ignores headers/
     at: NOW, stale: false, source: 'agy'
   })
   assert.deepEqual(list[2], {
-    provider: 'antigravity', window: '3p-5h', minutes: 300,
+    provider: 'antigravity', window: '3p-5h', poolGroup: 'Claude and GPT models', gptPool: 'shared', minutes: 300,
     used: 0, left: 100, resetsAt: null, notStarted: true,
     at: NOW, stale: false, source: 'agy'
   })
   assert.deepEqual(list[3], {
-    provider: 'antigravity', window: '3p-weekly', minutes: 10080,
+    provider: 'antigravity', window: '3p-weekly', poolGroup: 'Claude and GPT models', gptPool: 'shared', minutes: 10080,
     used: 0, left: 100, resetsAt: null, notStarted: true,
     at: NOW, stale: false, source: 'agy'
   })
+  // Dedicated GPT group stays distinct (gpt-5h / gpt-weekly, gptPool: 'dedicated'),
+  // while non-GPT third-party / Claude-only groups keep gptPool: null and actual group names.
+  const dedicatedSample = [
+    'Gemini Models\tFive Hour Limit Remaining\t80%\t2026-12-16T08:30:00Z',
+    'GPT models\tFive Hour Limit Remaining\t0%\t2026-12-16T09:00:00Z',
+    'GPT models\tWeekly Limit Remaining\t45%\t2026-12-20T02:00:00Z',
+    'Claude models\tFive Hour Limit Remaining\t60%\t2026-12-16T09:00:00Z'
+  ].join('\n')
+  const dedList = parseAgyUsage(dedicatedSample, NOW)
+  assert.deepEqual(dedList.map(x => [x.window, x.poolGroup ?? '', x.gptPool ?? null, x.left]), [
+    ['gemini-5h', '', null, 80],
+    ['3p-5h', 'Claude models', null, 60],
+    ['gpt-5h', 'GPT models', 'dedicated', 0],
+    ['gpt-weekly', 'GPT models', 'dedicated', 45]
+  ])
+  const generic3p = parseAgyUsage('Third-party models\tWeekly Limit Remaining\t70%\t2026-12-20T02:00:00Z', NOW)
+  assert.deepEqual(generic3p.map(x => [x.window, x.poolGroup, x.gptPool, x.left]), [
+    ['3p-weekly', 'Third-party models', null, 70]
+  ])
   // Empty / non-string / garbage never crashes
   assert.deepEqual(parseAgyUsage('', NOW), [])
   assert.deepEqual(parseAgyUsage('Header changed completely\nfoo bar', NOW), [])

@@ -24,15 +24,20 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { AGY_BIN } from './paths.mjs'
+import { canonicalAgyPoolGroup } from './usage-agents.mjs'
 
 const execute = promisify(execFile)
 export { AGY_BIN }
 export const AGY_QUOTA_TTL = 5 * 60 * 1000
-const AGY_WIN_ORDER = { 'gemini-5h': 0, 'gemini-weekly': 1, '3p-5h': 2, '3p-weekly': 3 }
+const AGY_WIN_ORDER = { 'gemini-5h': 0, 'gemini-weekly': 1, '3p-5h': 2, '3p-weekly': 3, 'gpt-5h': 4, 'gpt-weekly': 5 }
+const AGY_GPT_RE = /(?:^|[^a-z0-9])gpt(?:[-_.\s]?(?:oss|\d+[a-z0-9.]*)?)?(?:[^a-z0-9]|$)/i
 
 // 0.9.5: parses tab-separated `agy usage` output defensively into limit records matching
 // orca-usage-readings.json's shape (provider: 'antigravity', windows: gemini-5h, gemini-weekly,
-// 3p-5h, 3p-weekly). Unknown lines, headers, and malformed rows are ignored without crashing.
+// 3p-5h, 3p-weekly, and dedicated gpt-5h, gpt-weekly when present). Emits ONLY trusted canonical
+// pool names (never raw emails, paths, identifiers, or arbitrary strings) and proves GPT pool
+// membership (dedicated vs shared vs null) from real input only.
+// Unknown lines, headers, and malformed rows are ignored without crashing.
 export function parseAgyUsage(stdout, now = Date.now()) {
   if (typeof stdout !== 'string' || !stdout.trim()) return []
   const byWindow = new Map()
@@ -40,14 +45,35 @@ export function parseAgyUsage(stdout, now = Date.now()) {
     if (!rawLine || !rawLine.includes('\t')) continue
     const cols = rawLine.split('\t')
     if (cols.length < 3) continue
-    const group = cols[0].trim()
+    const rawGroup = cols[0]
+    const group = canonicalAgyPoolGroup(rawGroup)
     const metric = cols[1].trim()
     const pctStr = cols[2].trim()
     const resetStr = (cols[3] || '').trim()
-    let prefix = ''
-    if (/^gemini\b/i.test(group)) prefix = 'gemini'
-    else if (/claude.*gpt|gpt.*claude|\b3p\b|third[- ]party/i.test(group)) prefix = '3p'
-    else continue
+    let prefix = '', poolGroup = '', gptPool = undefined
+    if (group === 'Gemini Models') {
+      prefix = 'gemini'
+    } else if (group === 'Claude and GPT models' || group === 'Third-party and GPT models') {
+      prefix = '3p'
+      poolGroup = group
+      gptPool = 'shared'
+    } else if (group === 'GPT' || group === 'GPT models' || group === 'GPT-OSS') {
+      prefix = 'gpt'
+      poolGroup = group
+      gptPool = 'dedicated'
+    } else if (group === 'Claude models' || group === 'Third-party models') {
+      prefix = '3p'
+      poolGroup = group
+      gptPool = null
+    } else if (AGY_GPT_RE.test(rawGroup) && /\bclaude\b|\b3p\b|third[- ]?party|\bother\b|\banthropic\b|&|\band\b|\/|\+|,/i.test(rawGroup)) {
+      // Unrecognized shared partner with GPT: never echo arbitrary/sensitive partner names and
+      // never claim a proven shared GPT pool without a trusted canonical pool name.
+      prefix = '3p'
+      poolGroup = ''
+      gptPool = null
+    } else {
+      continue
+    }
     let suffix = '', minutes = null
     if (/five\s*hour|\b5\s*h(?:our)?\b/i.test(metric)) { suffix = '5h'; minutes = 300 }
     else if (/weekly|\b7\s*d(?:ay)?\b/i.test(metric)) { suffix = 'weekly'; minutes = 10080 }
@@ -70,6 +96,8 @@ export function parseAgyUsage(stdout, now = Date.now()) {
     byWindow.set(window, {
       provider: 'antigravity',
       window,
+      ...(poolGroup ? { poolGroup } : {}),
+      ...(gptPool !== undefined ? { gptPool } : {}),
       minutes,
       used,
       left,

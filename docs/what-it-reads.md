@@ -87,6 +87,7 @@ Credits are separate from money, quota percentages and reset counts. Bot Control
 | `~/.config/bot-control/layout.by-hand.json` | A backup of your hand-edited layout | Before a settings change or the one-time import replaces a hand-edited file |
 | `~/.config/bot-control/screen-*.webp` (`.png`, `.jpg`) | Pictures you chose in the settings, made small | Only written when you choose one; never deleted |
 | `<temp folder>/bot-control-agy/` | An empty folder, open to your account only, that `agy acp` is started in. If it is a link, belongs to somebody else or others can write in it, `agy acp` is not started and the plan has no name | Gemini limits: Limits, or Off |
+| `<temp folder>/bot-control-grok/` | An empty folder, open to your account only, that `grok` is started in. If it is a link, belongs to somebody else or others can write in it, `grok` is not started and no Grok CLI plan is read | Grok plan: Off (the default), or Usage: Off |
 
 ### Programs that are started
 
@@ -97,12 +98,13 @@ Credits are separate from money, quota percentages and reset counts. Bot Control
 | `orca … --environment <name>` | Only when a bot of the map lives on another computer: `bot list` on each saved Orca until it is found, then `worktree ps`, its chats and the newest mail there, up to 1000 messages | Bots on paired computers: Off |
 | `agy usage` | With Usage, at most every 5 minutes, where `agy` is at `~/.local/bin/agy` | Usage: Off, or Gemini limits: Off |
 | `agy acp` | Only with Gemini limits: Limits and plan, once a day, hourly while it gives no name, and at each press of Refresh usage. Leaves one empty conversation in `agy`, and another when the account changed or that one is gone | Usage: Off, or Gemini limits: Limits (the default) |
+| `grok whoami --format json`, `grok usage --json` | Only when Grok plan is set to Plan (off by default) and Orca omits Grok’s plan. Runs with a minimal environment (excluding `ORCA_PAIRING_CODE`, `ORCA_ENVIRONMENT` and unrelated variables) under a single shared 8-second cap across subcommands, checks exact account email before and after `usage` plus period and reset time in memory only, never reads auth files or tokens, never overrides an Orca-verified plan or usage limits, and never writes emails or raw output to disk, logs or the browser view. Cache limitation: while the in-memory plan cache (up to 6 hours, bounded by `resetsAt`) is active for an unchanged Orca account and reset cycle, switching or signing out of only the local `grok` CLI is not detected until the next manual Refresh, reset-cycle change or cache expiry | Usage: Off, or Grok plan: Off (the default) |
 | `tailscale` (`status`, `serve status`), `lsof` | Never, unless the layout file turns on the view in a browser | Taking `web` out of the layout file |
 | `orca bot chats open`, `worktree activate`, `terminal switch`, `tab`, `window`; `open`, `pbcopy` | Only when you press something that opens a chat, worker, item or window | Not pressing it |
 | `orca orchestration send` | Only when you answer a decision | Not pressing it |
 
-If the environment Orca was started in sets `ORCA_CLI_COMMAND` or `AGY_CLI_COMMAND`, the program named there is started instead of `orca` or `agy`.
-Normally neither is set.
+If the environment Orca was started in sets `ORCA_CLI_COMMAND`, `AGY_CLI_COMMAND` or `GROK_CLI_COMMAND`, the program named there is started instead of `orca`, `agy` or `grok` (for `grok`, only a verified trusted local executable path is accepted).
+Normally none of them is set.
 
 When a command fails, its name, exit code and Orca's own error message (up to 300 characters, with home paths and what looks like a secret taken out)
 go to the plugin's log and the panel. An answer that cannot be read is told by its length only.

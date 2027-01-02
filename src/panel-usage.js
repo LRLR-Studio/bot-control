@@ -21,6 +21,9 @@ const U_STR = I18.bind({
     "viewLabel": "usage.viewLabel",
     "viewTable": "usage.viewTable",
     "viewTimeline": "usage.viewTimeline",
+    "modeLabel": "usage.modeLabel",
+    "modeLeft": "usage.modeLeft",
+    "modeUsed": "usage.modeUsed",
     "rangeLabel": "usage.rangeLabel",
     "range24h": "usage.range24h",
     "range7d": "usage.range7d",
@@ -28,7 +31,9 @@ const U_STR = I18.bind({
     "mostRoomNow": "usage.mostRoomNow",
     "limitReached": "usage.limitReached",
     "limitReachedSub": "usage.limitReachedSub",
+    "limitReachedSubUsed": "usage.limitReachedSubUsed",
     "limitReachedNoReset": "usage.limitReachedNoReset",
+    "limitReachedNoResetUsed": "usage.limitReachedNoResetUsed",
     "paceUnknownTitle": "usage.paceUnknownTitle",
     "paceUnknownNoneSub": "usage.paceUnknownNoneSub",
     "paceUnknownMixedSub": "usage.paceUnknownMixedSub",
@@ -38,13 +43,19 @@ const U_STR = I18.bind({
     "nothingRunsOut": "usage.nothingRunsOut",
     "nothingRunsOutSub": "usage.nothingRunsOutSub",
     "runsOutSub": "usage.runsOutSub",
+    "runsOutSubUsed": "usage.runsOutSubUsed",
     "runsOutRecentSub": "usage.runsOutRecentSub",
+    "runsOutRecentSubUsed": "usage.runsOutRecentSubUsed",
     "risingFast": "usage.risingFast",
     "risingFastSub": "usage.risingFastSub",
+    "risingFastSubUsed": "usage.risingFastSubUsed",
     "risingFastDetail": "usage.risingFastDetail",
     "mostRoomSub": "usage.mostRoomSub",
+    "mostRoomSubUsed": "usage.mostRoomSubUsed",
     "mostRoomNoReset": "usage.mostRoomNoReset",
+    "mostRoomNoResetUsed": "usage.mostRoomNoResetUsed",
     "colAgent": "usage.colAgent",
+    "colLimits": "usage.colLimits",
     "colTightest": "usage.colTightest",
     "colPace": "usage.colPace",
     "colOther": "usage.colOther",
@@ -52,6 +63,7 @@ const U_STR = I18.bind({
     "col24h": "usage.range24h",
     "col7d": "usage.col7d",
     "pctLeft": "usage.pctLeft",
+    "pctUsed": "usage.pctUsed",
     "outInAbout": "usage.outInAbout",
     "beforeResetEst": "usage.beforeResetEst",
     "beforeResetRecentEst": "usage.beforeResetRecentEst",
@@ -62,8 +74,11 @@ const U_STR = I18.bind({
     "notStarted": "usage.notStarted",
     "loadingLimits": "usage.loadingLimits",
     "creditUsedEst": "usage.creditUsedEst",
+    "creditLeftEst": "usage.creditLeftEst",
     "moneyLeft": "usage.moneyLeft",
+    "moneyUsed": "usage.moneyUsed",
     "moneyOfLeft": "usage.moneyOfLeft",
+    "moneyOfUsed": "usage.moneyOfUsed",
     "creditNotPlan": "usage.creditNotPlan",
     "balanceLeft": "usage.balanceLeft",
     "spendUsed": "usage.spendUsed",
@@ -78,6 +93,7 @@ const U_STR = I18.bind({
     "noTokensShort": "usage.noTokensShort",
     "tokensCount": "usage.tokensCount",
     "evenMarkNote": "usage.evenMarkNote",
+    "evenMarkNoteUsed": "usage.evenMarkNoteUsed",
     "timelineNote": "usage.timelineNote",
     "moreAgentsOne": "usage.moreAgentsOne",
     "moreAgentsMany": "usage.moreAgentsMany",
@@ -85,12 +101,55 @@ const U_STR = I18.bind({
     "hideList": "usage.hideList",
     "zeroConnected": "usage.zeroConnected",
     "detailAccount": "usage.detailAccount",
+    "detailPlan": "usage.detailPlan",
     "detailLimitsRead": "usage.detailLimitsRead",
     "detailTokensRead": "usage.detailTokensRead",
     "detailModelsUsed": "usage.detailModelsUsed",
     "detailStatus": "usage.detailStatus",
+    "planCustomTag": "usage.planCustomTag",
+    "planVerifiedOrca": "usage.planVerifiedOrca",
+    "planVerifiedAgy": "usage.planVerifiedAgy",
+    "planVerifiedClaudeConfig": "usage.planVerifiedClaudeConfig",
+    "planVerifiedGrokCli": "usage.planVerifiedGrokCli",
+    "planConfiguredLayout": "usage.planConfiguredLayout",
+    "planCustomDetail": "usage.planCustomDetail",
+    "planCustomLocalOnly": "usage.planCustomLocalOnly",
+    "planCustomLocalDetail": "usage.planCustomLocalDetail",
+    "planNoAccountCueNote": "usage.planNoAccountCueNote",
+    "planSet": "usage.planSet",
+    "planEdit": "usage.planEdit",
+    "planClear": "usage.planClear",
+    "planSave": "usage.planSave",
+    "planCancel": "usage.planCancel",
+    "planInputLabel": "usage.planInputLabel",
+    "planInputPlaceholder": "usage.planInputPlaceholder",
+    "planErrEmpty": "usage.planErrEmpty",
+    "planErrLong": "usage.planErrLong",
+    "planErrSecret": "usage.planErrSecret",
+    "planErrBad": "usage.planErrBad",
+    "planErrMany": "usage.planErrMany",
+    "planErrSwitched": "usage.planErrSwitched",
+    "planErrUnscoped": "usage.planErrUnscoped",
+    "planErrStorage": "usage.planErrStorage",
+    "planErrAuto": "usage.planErrAuto",
+    "planUnverifiedDetail": "usage.planUnverifiedDetail",
+    "planUnverifiedShort": "usage.planUnverifiedShort",
+    "planCheckOffShort": "usage.planCheckOffShort",
+    "planNoTierShort": "usage.planNoTierShort",
+    "planSwitchedShort": "usage.planSwitchedShort",
+    "planAuthFailedShort": "usage.planAuthFailedShort",
+    "planReadFailedShort": "usage.planReadFailedShort",
+    "planStaleShort": "usage.planStaleShort",
+    "planLoadingShort": "usage.planLoadingShort",
     "extraPools": "usage.extraPools",
+    "internalGpt": "usage.internalGpt",
+    "internalGptShared": "usage.internalGptShared",
+    "internalGptSection": "usage.internalGptSection",
+    "internalGptNone": "usage.internalGptNone",
+    "win3p5hGeneric": "limit.3p-5h-generic",
+    "win3pWeeklyGeneric": "limit.3p-weekly-generic",
     "evenGuideLine": "usage.evenGuideLine",
+    "evenGuideLineUsed": "usage.evenGuideLineUsed",
     "oneAccount": "usage.oneAccount",
     "manyAccounts": "usage.manyAccounts",
     "manyAccountsUnk": "usage.manyAccountsUnk",
@@ -107,11 +166,17 @@ const U_STR = I18.bind({
     "timelineDay6": "usage.timelineDay6",
     "timelineDayShort": "usage.timelineDayShort",
     "timelineOutNow": "usage.timelineOutNow",
+    "timelineOutNowUsed": "usage.timelineOutNowUsed",
     "timelineOutShort": "usage.timelineOutShort",
+    "timelineOutShortUsed": "usage.timelineOutShortUsed",
     "timelineRisingFast": "usage.timelineRisingFast",
+    "timelineRisingFastUsed": "usage.timelineRisingFastUsed",
     "timelineLastsShort": "usage.timelineLastsShort",
+    "timelineLastsShortUsed": "usage.timelineLastsShortUsed",
     "timelinePctReset": "usage.timelinePctReset",
+    "timelinePctResetUsed": "usage.timelinePctResetUsed",
     "timelinePctOnly": "usage.pctLeft",
+    "timelinePctOnlyUsed": "usage.pctUsed",
     "chartTitle": "usage.chartTitle",
     "chartTitleBot": "usage.chartTitleBot",
     "chartTotal24h": "usage.chartTotal24h",
@@ -178,6 +243,7 @@ const uFmtMoney = (val, cur = 'USD') => {
 let usageData = null, usageTimer = 0, usageSoon = 0, usageLoading = false, usageRefreshing = false, usageError = false;
 let usageAgain = false;
 let uExpandedAgents = new Set(), uShowUnconnected = false;
+let uPlanEdit = null, uPlanBusy = '';
 // Keep an error key so an open detail uses the current language at render time.
 let uSelectedBot = null, uBotDetail = null, uBotDetailLoading = false, uBotDetailError = '', uBotDetailSeq = 0;
 let uBotExpanded = { chats: false, workers: false }, uChartBaseH = 0, uChartBaseW = 0, uLastClosedBot = null;
@@ -201,10 +267,12 @@ const U_WIN_NAME = I18.bind({
     "gemini-5h": "limit.gemini-5h",
     "gemini-weekly": "limit.gemini-weekly",
     "3p-5h": "limit.3p-5h",
-    "3p-weekly": "limit.3p-weekly"
+    "3p-weekly": "limit.3p-weekly",
+    "gpt-5h": "limit.gpt-5h",
+    "gpt-weekly": "limit.gpt-weekly"
   });
-const U_WIN_MINUTES = { session: 300, weekly: 10080, fableWeekly: 10080, monthly: 43200, 'gemini-5h': 300, 'gemini-weekly': 10080, '3p-5h': 300, '3p-weekly': 10080 };
-const U_FIXED_WIN_MINUTES = { session: 300, weekly: 10080, fableWeekly: 10080, 'gemini-5h': 300, 'gemini-weekly': 10080, '3p-5h': 300, '3p-weekly': 10080 };
+const U_WIN_MINUTES = { session: 300, weekly: 10080, fableWeekly: 10080, monthly: 43200, 'gemini-5h': 300, 'gemini-weekly': 10080, '3p-5h': 300, '3p-weekly': 10080, 'gpt-5h': 300, 'gpt-weekly': 10080 };
+const U_FIXED_WIN_MINUTES = { session: 300, weekly: 10080, fableWeekly: 10080, 'gemini-5h': 300, 'gemini-weekly': 10080, '3p-5h': 300, '3p-weekly': 10080, 'gpt-5h': 300, 'gpt-weekly': 10080 };
 const REFRESH_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6M13.5 2.5v2.7h-2.7"/></svg>';
 
 function uAgentColor(id) {
@@ -299,6 +367,8 @@ function tok(n) {
 function niceMax(v) { if (v <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e }
 const usageRange = r => r === '7d' ? '7d' : '24h';
 const usageViewNow = () => prefsNow.usageView === 'timeline' ? 'timeline' : 'table';
+const usageDisplayNow = () => prefsNow.usageDisplay === 'used' ? 'used' : 'left';
+const uUsedMode = () => usageDisplayNow() === 'used';
 
 function baseModelLabel(id) {
   const s = baseModelId(id);
@@ -446,12 +516,208 @@ function uBuildAgentSeries(d, range, botDetail) {
   return kept;
 }
 
+const U_PLAN_SOURCES = new Set(['auto', 'custom', 'configured', 'none']);
+const U_PLAN_BY = new Set(['orca', 'agy', 'claudeConfig', 'grokCli', 'layout']);
+const U_PLAN_REASONS = new Set(['notReported', 'askGeminiOff', 'noPlanTier', 'accountSwitched', 'authFailed', 'readFailed', 'stale', 'loading']);
+
+function uPlanReasonShort(reason) {
+  switch (reason) {
+    case 'askGeminiOff': return U_STR.planCheckOffShort;
+    case 'noPlanTier': return U_STR.planNoTierShort;
+    case 'accountSwitched': return U_STR.planSwitchedShort;
+    case 'authFailed': return U_STR.planAuthFailedShort;
+    case 'readFailed': return U_STR.planReadFailedShort;
+    case 'stale': return U_STR.planStaleShort;
+    case 'loading': return U_STR.planLoadingShort;
+    case 'notReported': return U_STR.planUnverifiedShort;
+    default: return '';
+  }
+}
+function uPlanWhyText(reason) {
+  return U_PLAN_REASONS.has(reason) ? I18.t('usage.planWhy.' + reason) : '';
+}
+function uPlanDetailText(p) {
+  const src = U_PLAN_SOURCES.has(p.planSource) ? p.planSource : (p.plan ? 'auto' : '');
+  const why = uPlanWhyText(p.planReason);
+  if (src === 'custom' && p.plan) return uFill(U_STR.planCustomDetail, { plan: p.plan, why: why || uPlanWhyText('notReported') });
+  if (src === 'custom') return uFill(U_STR.planCustomLocalDetail, { why: why || uPlanWhyText('notReported') });
+  if (p.plan && src === 'configured') return uFill(U_STR.planConfiguredLayout, { plan: p.plan });
+  if (p.plan) {
+    const tpl = p.planBy === 'agy' ? U_STR.planVerifiedAgy : p.planBy === 'claudeConfig' ? U_STR.planVerifiedClaudeConfig : p.planBy === 'grokCli' ? U_STR.planVerifiedGrokCli : U_STR.planVerifiedOrca;
+    return uFill(tpl, { plan: p.plan });
+  }
+  if (p.planReason === 'noPlanTier') return why || U_STR.planNoTierShort;
+  if (p.planReason === 'loading') return U_STR.planLoadingShort;
+  if (why) return uFill(U_STR.planUnverifiedDetail, { why });
+  return '';
+}
+function uPlanSubHtml(p) {
+  const src = U_PLAN_SOURCES.has(p.planSource) ? p.planSource : (p.plan ? 'auto' : '');
+  const rsn = U_PLAN_REASONS.has(p.planReason) ? p.planReason : '';
+  const tip = uPlanDetailText(p);
+  if (src === 'custom' && p.plan) {
+    return '<small class="u-plan-custom" data-plan-source="custom" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(p.plan) + '<em class="u-plan-tag">' + safe(U_STR.planCustomTag) + '</em></small>';
+  }
+  if (src === 'custom') {
+    return '<small class="u-plan-custom u-plan-unv" data-plan-source="custom" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(U_STR.planCustomLocalOnly) + '</small>';
+  }
+  if (p.plan) {
+    return '<small data-plan-source="' + safe(src) + '" title="' + safe(tip) + '">' + safe(p.plan) + '</small>';
+  }
+  if (rsn) {
+    return '<small class="u-plan-unv" data-plan-source="none" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(uPlanReasonShort(rsn)) + '</small>';
+  }
+  return '<small> </small>';
+}
+function uPlanTileHtml(p) {
+  const src = U_PLAN_SOURCES.has(p.planSource) ? p.planSource : (p.plan ? 'auto' : '');
+  const rsn = U_PLAN_REASONS.has(p.planReason) ? p.planReason : '';
+  const tip = uPlanDetailText(p);
+  if (src === 'custom' && p.plan) {
+    return '<div class="u-tile-s u-plan-custom" data-plan-source="custom" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(p.plan) + '<em class="u-plan-tag">' + safe(U_STR.planCustomTag) + '</em></div>';
+  }
+  if (src === 'custom') {
+    return '<div class="u-tile-s u-plan-custom u-plan-unv" data-plan-source="custom" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(U_STR.planCustomLocalOnly) + '</div>';
+  }
+  if (p.plan) {
+    return '<div class="u-tile-s" data-plan-source="' + safe(src) + '" title="' + safe(tip) + '">' + safe(p.plan) + '</div>';
+  }
+  if (p.unreadable) {
+    return '<div class="u-tile-s" data-plan-source="none" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(p.reason || U_STR.couldNotRead) + '</div>';
+  }
+  if (rsn) {
+    return '<div class="u-tile-s u-plan-unv" data-plan-source="none" data-plan-reason="' + safe(rsn) + '" title="' + safe(tip) + '">' + safe(uPlanReasonShort(rsn)) + '</div>';
+  }
+  return '<div class="u-tile-s"> </div>';
+}
+function uCanEditPlan(p) {
+  if (orca.web || data?.macOnly || !p?.id) return false;
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(p.id)) return false;
+  if (p.planSource === 'auto' || p.planSource === 'configured') return false;
+  if (p.planSource === 'custom') return true;
+  if (p.planSource === 'none') {
+    if (p.planReason === 'accountSwitched') return p.planBy === 'layout';
+    return ['notReported', 'askGeminiOff', 'noPlanTier'].includes(p.planReason);
+  }
+  return false;
+}
+function uPlanAccountSig(p) {
+  return p?.accounts ? String(p.accounts.count || 0) + ':' + String(p.accounts.active || 0) : '';
+}
+function uHasSavedCustomPlan(p) {
+  return !!(p && (p.planSource === 'custom' || (p.planSource === 'none' && p.planBy === 'layout')));
+}
+function uPlanEditorHtml(p) {
+  if (!uCanEditPlan(p)) return '';
+  const hasSaved = uHasSavedCustomPlan(p);
+  const busy = uPlanBusy === p.id;
+  if (p.planBindable === false) {
+    return '<p class="u-plan-note" data-uplan-note="unscoped">' + safe(U_STR.planErrUnscoped) + '</p>' +
+      (hasSaved ? '<span class="u-plan-acts"><button type="button" class="u-plan-lnk" data-uplan-act="clear" data-uplan-id="' + safe(p.id) + '"' + (busy ? ' disabled' : '') + '>' + safe(U_STR.planClear) + '</button></span>' : '');
+  }
+  if (uPlanEdit && uPlanEdit.id === p.id) {
+    const edBusy = !!uPlanEdit.busy;
+    const err = uPlanEdit.error || '';
+    const noteHtml = p.planAccountScoped === false
+      ? '<p class="u-plan-note" data-uplan-note="no-account-cue">' + safe(U_STR.planNoAccountCueNote) + '</p>'
+      : '';
+    return '<div class="u-plan-ed" data-uplan-ed="' + safe(p.id) + '">' +
+      '<input type="text" class="u-plan-in" data-uplan-in="' + safe(p.id) + '" maxlength="40" value="' + safe(uPlanEdit.value) + '" placeholder="' + safe(U_STR.planInputPlaceholder) + '" autocomplete="off" spellcheck="false" aria-label="' + safe(U_STR.planInputLabel) + '"' + (edBusy ? ' disabled' : '') + (err ? ' aria-invalid="true"' : '') + '>' +
+      '<button type="button" class="u-plan-btn primary" data-uplan-act="save" data-uplan-id="' + safe(p.id) + '"' + (edBusy ? ' disabled' : '') + '>' + safe(U_STR.planSave) + '</button>' +
+      '<button type="button" class="u-plan-btn" data-uplan-act="cancel" data-uplan-id="' + safe(p.id) + '"' + (edBusy ? ' disabled' : '') + '>' + safe(U_STR.planCancel) + '</button>' +
+      noteHtml +
+      '<p class="u-plan-err" role="alert"' + (err ? '' : ' hidden') + '>' + safe(err) + '</p>' +
+      '</div>';
+  }
+  const openLbl = p.planSource === 'custom' ? U_STR.planEdit : U_STR.planSet;
+  return '<span class="u-plan-acts">' +
+    '<button type="button" class="u-plan-lnk" data-uplan-act="open" data-uplan-id="' + safe(p.id) + '"' + (busy ? ' disabled' : '') + '>' + safe(openLbl) + '</button>' +
+    (hasSaved ? '<button type="button" class="u-plan-lnk" data-uplan-act="clear" data-uplan-id="' + safe(p.id) + '"' + (busy ? ' disabled' : '') + '>' + safe(U_STR.planClear) + '</button>' : '') +
+    '</span>';
+}
+function uPlanErrText(r) {
+  if (r?.why === 'planLong') return U_STR.planErrLong;
+  if (r?.why === 'planSecret') return U_STR.planErrSecret;
+  if (r?.why === 'planBad') return U_STR.planErrBad;
+  if (r?.why === 'planMany') return U_STR.planErrMany;
+  if (r?.why === 'planSwitched') return U_STR.planErrSwitched;
+  if (r?.why === 'planUnscoped') return U_STR.planErrUnscoped;
+  if (r?.why === 'planStorage') return U_STR.planErrStorage;
+  if (r?.why === 'planAuto') return U_STR.planErrAuto;
+  if (typeof whySays === 'function') return whySays(r);
+  return U_STR.refreshFailed;
+}
+async function uCommitPlan(id, rawValue, { clearing = false } = {}) {
+  if (orca.web || data?.macOnly || !id) return;
+  const d = normalizeUsageData(usageData);
+  const p = d ? uProvidersOf(d).find(x => x.id === id) : null;
+  if (!p || !uCanEditPlan(p) || (!clearing && p.planBindable === false)) { uPlanEdit = null; drawUsage(); return }
+  const plan = clearing ? '' : String(rawValue ?? '').trim();
+  if (!clearing && !plan && !uHasSavedCustomPlan(p)) {
+    if (uPlanEdit && uPlanEdit.id === id) { uPlanEdit.error = U_STR.planErrEmpty; drawUsage(); usageEl?.querySelector('[data-uplan-in="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]')?.focus({ preventScroll: true }) }
+    return;
+  }
+  const expectedTarget = uPlanEdit?.id === id ? (uPlanEdit.wasTarget || p.planTarget || '') : (p.planTarget || '');
+  const expectedAccount = uPlanEdit?.id === id ? (uPlanEdit.wasAccount || uPlanAccountSig(p)) : uPlanAccountSig(p);
+  if (uPlanEdit && uPlanEdit.id === id) { uPlanEdit.busy = true; uPlanEdit.error = ''; }
+  uPlanBusy = id;
+  drawUsage();
+  let err = '', why = '';
+  try {
+    const f = typeof askLayout === 'function' ? await askLayout('layoutForm') : null;
+    const latestD = normalizeUsageData(usageData);
+    const latestP = latestD ? uProvidersOf(latestD).find(x => x.id === id) : null;
+    const switchedNow = !latestP || !uCanEditPlan(latestP)
+      || (expectedTarget && latestP.planTarget !== expectedTarget)
+      || (expectedAccount && uPlanAccountSig(latestP) !== expectedAccount);
+    if (switchedNow) { why = 'planSwitched'; err = U_STR.planErrSwitched; }
+    else if (!f?.ok || !f.form) { why = f?.why || 'failed'; err = uPlanErrText(f); }
+    else if (f.form.state && !['ready', 'none'].includes(f.form.state)) { why = f.form.state; err = uPlanErrText({ ok: false, why: f.form.state }); }
+    else {
+      const change = { op: 'plan', provider: id, plan, ...(expectedTarget ? { target: expectedTarget } : {}) };
+      const r = await setLayout(change);
+      if (!r?.ok) { why = r?.why || 'failed'; err = uPlanErrText(r); }
+    }
+  } catch { why = 'failed'; err = uPlanErrText({ ok: false, why: 'failed' }) }
+  uPlanBusy = '';
+  if (err) {
+    const closeOnErr = why === 'planSwitched' || why === 'planAuto' || why === 'planUnscoped';
+    if (uPlanEdit && uPlanEdit.id === id && !closeOnErr) {
+      uPlanEdit.busy = false; uPlanEdit.error = err;
+      drawUsage();
+      usageEl?.querySelector('[data-uplan-in="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]')?.focus({ preventScroll: true });
+    } else {
+      if (closeOnErr && uPlanEdit?.id === id) uPlanEdit = null;
+      drawUsage();
+      if (typeof toast === 'function') toast(err);
+      if (closeOnErr) {
+        if (usageLoading) usageAgain = true;
+        else loadUsage(false);
+      }
+    }
+    return;
+  }
+  uPlanEdit = null;
+  if (usageLoading) { usageAgain = true; drawUsage(); }
+  else await loadUsage(false);
+  const esc = String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const focusEl = usageEl?.querySelector('[data-uplan-act="open"][data-uplan-id="' + esc + '"]') || usageEl?.querySelector('[data-uexpand="' + esc + '"]');
+  focusEl?.focus({ preventScroll: true });
+}
+
 // Synthesizes normalized providers from legacy fixture shape if d.providers is absent.
 const goneLimit = l => l.stale && !l.used && !(l.resetsAt > Date.now()) && Date.now() - l.at > 12 * 3600000;
 function uProvidersOf(d) {
   if (Array.isArray(d.providers)) {
     return d.providers.map(p => ({
       ...p,
+      plan: cleanPlan(p.plan || ''),
+      planSource: U_PLAN_SOURCES.has(p.planSource) ? p.planSource : (cleanPlan(p.plan || '') ? 'auto' : ''),
+      planBy: U_PLAN_BY.has(p.planBy) ? p.planBy : '',
+      planReason: U_PLAN_REASONS.has(p.planReason) ? p.planReason : '',
+      planAccountScoped: typeof p.planAccountScoped === 'boolean' ? p.planAccountScoped : true,
+      planBindable: typeof p.planBindable === 'boolean' ? p.planBindable : true,
+      planTarget: typeof p.planTarget === 'string' ? p.planTarget : '',
       reason: p.reason ? I18.t('reason.'+p.reason)||U_STR.couldNotRead : '',
       limits: (p.limits || []).filter(l => !(goneLimit(l) && p.plan !== '' && !p.unreadable))
     }));
@@ -464,7 +730,7 @@ function uProvidersOf(d) {
   for (const l of d.limits || []) {
     if (goneLimit(l) && d.plans?.[l.provider] !== '') continue;
     const p = ensure(l.provider || 'other');
-    p.limits.push({ ...l, label: U_WIN_NAME[l.window] || l.label || l.window });
+    p.limits.push({ ...l, label: l.label || U_WIN_NAME[l.window] || l.window });
     if (l.at > p.readAt) p.readAt = l.at;
   }
   for (const k of Object.keys(d.plans || {})) {
@@ -511,7 +777,110 @@ function uWinLabel(l) {
   if (l?.window === 'session' && Number(l.minutes) > 0 && Number(l.minutes) !== 300) {
     return l.label || uDur(l.minutes / 60);
   }
+  if (l?.window === '3p-5h' || l?.window === '3p-weekly') {
+    const winPart = l.window === '3p-5h' ? U_WIN_NAME.session : U_WIN_NAME.weekly;
+    if (l.gptPool === null) {
+      return l.poolGroup ? winPart + ' · ' + l.poolGroup : (l.window === '3p-5h' ? U_STR.win3p5hGeneric : U_STR.win3pWeeklyGeneric);
+    }
+    if (l.gptPool === 'shared' && l.poolGroup && !/claude.*gpt|gpt.*claude/i.test(l.poolGroup)) {
+      return winPart + ' · ' + l.poolGroup;
+    }
+  }
+  if (l?.window === 'gpt-5h' || l?.window === 'gpt-weekly') {
+    const winPart = l.window === 'gpt-5h' ? U_WIN_NAME.session : U_WIN_NAME.weekly;
+    if (l.poolGroup && !/^gpt(?:\s+models)?$/i.test(l.poolGroup)) return winPart + ' · ' + l.poolGroup;
+    return U_WIN_NAME[l.window] || l.label || l.window;
+  }
   return U_WIN_NAME[l?.window] || l?.label || l?.window || '';
+}
+function uIsFiveHour(l) {
+  if (!l) return false;
+  const w = String(l.window || '');
+  if (w === 'session') return !l.minutes || Number(l.minutes) === 300;
+  return w === 'gemini-5h' || w === '3p-5h' || w === 'gpt-5h' || Number(l.minutes) === 300 || /(?:^|[-_])5h$/i.test(w);
+}
+function uIsWeekly(l) {
+  if (!l) return false;
+  const w = String(l.window || '');
+  return w === 'weekly' || w === 'gemini-weekly' || w === '3p-weekly' || w === 'gpt-weekly' || Number(l.minutes) === 10080 || /weekly$/i.test(w);
+}
+function uOrder5hWeekly(list) {
+  const rank = l => uIsFiveHour(l) ? 0 : uIsWeekly(l) ? 1 : 2;
+  return [...list].sort((a, b) => rank(a) - rank(b) || String(a.window || '').localeCompare(String(b.window || '')));
+}
+function uCollapsedPrimaryLimits(p, now = Date.now()) {
+  const prim = uPrimaryLimits(p);
+  if (!prim.length) return [];
+  const l5 = prim.find(uIsFiveHour);
+  const lW = prim.find(l => l !== l5 && uIsWeekly(l));
+  if (l5 && lW) return [l5, lW];
+  const t = uTightestLimit(p, now);
+  return t ? [t] : [];
+}
+const U_GPT_RE = /(?:^|[^a-z0-9])gpt(?:[-_.\s]?(?:oss|\d+[a-z0-9.]*)?)?(?:[^a-z0-9]|$)/i;
+const U_SHARED_RE = /\bclaude\b|\bgemini\b|\b3p\b|third[- ]?party|\bother\b|\banthropic\b|&|\band\b|\/|\+|,/i;
+function uLegacyPoolName(l) {
+  const raw = String(l?.poolGroup || '').trim();
+  if (raw) return raw;
+  const lbl = String(l?.label || '').trim();
+  if (!lbl) return '';
+  const parts = lbl.split(/\s*[·•]\s*/).map(s => s.trim()).filter(Boolean);
+  const isWin = s => /^(?:five[-_ ]?hour|5[-_ ]?h(?:our)?|weekly|7[-_ ]?d(?:ay)?|monthly|session)$/i.test(s);
+  const nonWin = parts.filter(s => !isWin(s));
+  return nonWin.join(' · ').trim();
+}
+// Returns proven Gemini internal GPT quota info for Antigravity only (never Codex or Gemini primary).
+// Shared pools appear ONLY when BOTH GPT inclusion and an actual pool name are proven.
+function uInternalGptInfo(p) {
+  if (!p || p.id !== 'antigravity') return null;
+  const extra = uExtraLimits(p);
+  const dedicated = [];
+  const shared = [];
+  for (const l of extra) {
+    if (l.gptPool === 'dedicated') {
+      dedicated.push(l);
+    } else if (l.gptPool === 'shared') {
+      if (l.poolGroup) shared.push(l);
+    } else if (l.gptPool === undefined) {
+      // Legacy fixture without explicit worker gptPool: require explicit GPT text in label/poolGroup or gpt-* window.
+      const pg = uLegacyPoolName(l);
+      const isGptWin = /^gpt(?:[-_]|$)/i.test(String(l.window || ''));
+      if (isGptWin && !U_SHARED_RE.test(pg)) {
+        dedicated.push(l);
+      } else if (pg && U_GPT_RE.test(pg)) {
+        if (U_SHARED_RE.test(pg)) shared.push({ ...l, poolGroup: pg, _orig: l });
+        else dedicated.push({ ...l, poolGroup: pg, _orig: l });
+      }
+    }
+  }
+  if (dedicated.length) {
+    const ordered = uOrder5hWeekly(dedicated);
+    return { kind: 'dedicated', poolName: ordered[0].poolGroup || 'GPT', limits: ordered, rawSet: new Set(ordered.map(x => x._orig || x)) };
+  }
+  if (shared.length) {
+    const ordered = uOrder5hWeekly(shared);
+    return { kind: 'shared', poolName: ordered[0].poolGroup, limits: ordered, rawSet: new Set(ordered.map(x => x._orig || x)) };
+  }
+  return { kind: 'none', poolName: '', limits: [], rawSet: new Set() };
+}
+function uInternalGptHeading(gpt) {
+  if (!gpt) return '';
+  if (gpt.kind === 'shared') return uFill(U_STR.internalGptShared, { pool: gpt.poolName });
+  if (gpt.kind === 'dedicated') return gpt.poolName && !/^gpt(?:\s+models)?$/i.test(gpt.poolName) ? U_STR.internalGpt + ' · ' + gpt.poolName : U_STR.internalGpt;
+  return U_STR.internalGpt;
+}
+function uInternalGptBlockHtml(p, gpt, now) {
+  if (!gpt) return '';
+  const heading = uInternalGptHeading(gpt);
+  if (gpt.kind === 'none' || !gpt.limits.length) {
+    const emptyTxt = p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.internalGptNone;
+    return '<div class="u-k-gpt" data-ugpt="none"><div class="u-gpt-hd"><span>' + safe(heading) + '</span><span class="u-gpt-none">' + safe(emptyTxt) + '</span></div></div>';
+  }
+  const bars = gpt.limits.map(l => {
+    const winShort = uIsFiveHour(l) ? U_WIN_NAME.session : uIsWeekly(l) ? U_WIN_NAME.weekly : uWinLabel(l);
+    return '<div class="u-gpt-item' + (uIsStale(l, now) ? ' stale' : '') + '" data-uwin="' + safe(l.window) + '">' + uLimitBarHtml(p, l, now, winShort) + '</div>';
+  }).join('');
+  return '<div class="u-k-gpt" data-ugpt="' + safe(gpt.kind) + '"><div class="u-gpt-hd"><span>' + safe(heading) + '</span></div><div class="u-gpt-bars">' + bars + '</div></div>';
 }
 function uTightestLimit(p, now = Date.now()) {
   // Always select from the provider's primary pool (both 5-hour and weekly) only; never promote extra/3p pools.
@@ -552,32 +921,71 @@ function uLimitGuideLineHtml(p, l, now) {
   const rateTxt = b.allowedPerHour > 0 && b.allowedPerHour < 0.1
     ? '<' + U_NF_DEC.format(0.1)
     : U_NF_DEC.format(Math.round(b.allowedPerHour * 10) / 10);
-  return '<div class="u-dt-guide" data-uguide="1">' + safe(uFill(U_STR.evenGuideLine, { delta: uFmtSignedPct(b.deltaPct), rate: rateTxt })) + '</div>';
+  const usedMode = uUsedMode();
+  const deltaVal = usedMode ? -b.deltaPct : b.deltaPct;
+  const tpl = usedMode ? U_STR.evenGuideLineUsed : U_STR.evenGuideLine;
+  return '<div class="u-dt-guide" data-uguide="1">' + safe(uFill(tpl, { delta: uFmtSignedPct(deltaVal), rate: rateTxt })) + '</div>';
 }
 function uLevelCls(left) { if (prefsNow.warningPercent && left <= prefsNow.warningPercent) return 'u-out'; return left <= 5 ? 'u-out' : left <= 20 ? 'u-low' : '' }
 
-// Formats remaining percent without rounding tiny non-zero values (e.g. 0.4%) down to 0%.
-function uFmtPct(left) {
+// Formats remaining and used percents symmetrically so left + used === 100 across the entire
+// range without rounding tiny non-zero values (0.4%) to 0% or non-full values (99.6%) to 100%.
+function uPctPair(left) {
   const n = Math.max(0, Math.min(100, Number(left) || 0));
-  if (n > 0 && n < 1) return U_NF_DEC.format(Math.max(0.1, Math.round(n * 10) / 10));
-  return U_NF_INT.format(Math.round(n));
+  if (n <= 0) return [U_NF_INT.format(0), U_NF_INT.format(100)];
+  if (n >= 100) return [U_NF_INT.format(100), U_NF_INT.format(0)];
+  if (n < 1) {
+    const d = Math.max(0.1, Math.round(n * 10) / 10);
+    if (d >= 1) return [U_NF_INT.format(1), U_NF_INT.format(99)];
+    return [U_NF_DEC.format(d), U_NF_DEC.format(Math.round((100 - d) * 10) / 10)];
+  }
+  if (n > 99) {
+    const u = Math.max(0.1, Math.round((100 - n) * 10) / 10);
+    if (u >= 1) return [U_NF_INT.format(99), U_NF_INT.format(1)];
+    return [U_NF_DEC.format(Math.round((100 - u) * 10) / 10), U_NF_DEC.format(u)];
+  }
+  const l = Math.round(n);
+  return [U_NF_INT.format(l), U_NF_INT.format(100 - l)];
+}
+const uFmtPct = left => uPctPair(left)[0];
+const uFmtUsedPct = left => uPctPair(left)[1];
+const uDispPctVal = left => uUsedMode() ? uFmtUsedPct(left) : uFmtPct(left);
+const uDispPctLabel = left => uFill(uUsedMode() ? U_STR.pctUsed : U_STR.pctLeft, { pct: uDispPctVal(left) });
+function uBarWidthPct(left) {
+  const rawLeft = Math.max(0, Math.min(100, Number(left) || 0));
+  const val = uUsedMode() ? Math.max(0, Math.min(100, 100 - rawLeft)) : rawLeft;
+  if ((val > 0 && val < 1) || (val > 99 && val < 100)) return val.toFixed(1);
+  return String(Math.round(val));
+}
+function uEvenMarkerPct(l, now) {
+  const ev = uEvenLeft(l, now);
+  if (ev == null) return null;
+  return uUsedMode() ? Math.max(0.5, Math.min(99.5, 100 - ev)) : ev;
 }
 function uLimitBarHtml(p, l, now, labelOverride = '') {
   const rawLeft = Math.max(0, Math.min(100, Number(l.left) || 0));
   const cls = uLevelCls(rawLeft);
-  const ev = uEvenLeft(l, now);
+  const ev = uEvenMarkerPct(l, now);
   const c = uAgentColor(p.id);
   const lbl = labelOverride || uWinLabel(l);
-  return '<div class="u-lt"><span>' + safe(lbl) + '</span><b class="' + cls + '">' + safe(uFill(U_STR.pctLeft, { pct: uFmtPct(rawLeft) })) + '</b></div>' +
-    '<div class="u-pbar ' + cls + '" style="--c:' + c + '"><i style="width:' + (rawLeft > 0 && rawLeft < 1 ? rawLeft.toFixed(1) : Math.round(rawLeft)) + '%"></i>' + (ev != null ? '<s style="left:' + ev.toFixed(1) + '%"></s>' : '') + '</div>';
+  return '<div class="u-lt"><span>' + safe(lbl) + '</span><b class="' + cls + '">' + safe(uDispPctLabel(rawLeft)) + '</b></div>' +
+    '<div class="u-pbar ' + cls + '" style="--c:' + c + '"><i style="width:' + uBarWidthPct(rawLeft) + '%"></i>' + (ev != null ? '<s style="left:' + ev.toFixed(1) + '%"></s>' : '') + '</div>';
 }
 function uMoneyBarHtml(p, m) {
   const c = uAgentColor(p.id);
   if (m.kind === 'credit' && m.limit > 0) {
     const pctLeft = Math.max(0, Math.min(100, (m.remaining / m.limit) * 100));
+    const usedMode = uUsedMode();
+    const pctBar = usedMode ? Math.max(0, Math.min(100, 100 - pctLeft)) : pctLeft;
     const cls = uLevelCls(Math.round(pctLeft));
-    return '<div class="u-lt"><span>' + safe(uFill(U_STR.creditUsedEst, { used: uFmtMoney(m.used, m.currency), limit: uFmtMoney(m.limit, m.currency) })) + '</span><b class="' + cls + '">' + safe(uFill(U_STR.moneyLeft, { left: uFmtMoney(m.remaining, m.currency) })) + '</b></div>' +
-      '<div class="u-pbar ' + cls + '" style="--c:' + c + '"><i style="width:' + pctLeft.toFixed(1) + '%"></i></div>';
+    const leftTxt = usedMode
+      ? uFill(U_STR.creditLeftEst, { left: uFmtMoney(m.remaining, m.currency), limit: uFmtMoney(m.limit, m.currency) })
+      : uFill(U_STR.creditUsedEst, { used: uFmtMoney(m.used, m.currency), limit: uFmtMoney(m.limit, m.currency) });
+    const rightTxt = usedMode
+      ? uFill(U_STR.moneyUsed, { used: uFmtMoney(m.used, m.currency) })
+      : uFill(U_STR.moneyLeft, { left: uFmtMoney(m.remaining, m.currency) });
+    return '<div class="u-lt"><span>' + safe(leftTxt) + '</span><b class="' + cls + '">' + safe(rightTxt) + '</b></div>' +
+      '<div class="u-pbar ' + cls + '" style="--c:' + c + '"><i style="width:' + pctBar.toFixed(1) + '%"></i></div>';
   }
   if (m.kind === 'balance') {
     const has = Number(m.remaining) > 0;
@@ -676,7 +1084,7 @@ function uAccountComparison(p, accounts) {
     const read = I18.t(observed ? 'usage.accountObserved' : 'usage.accountChecked', {when:stamp(l.at)});
     const pace = observed ? '' : uLimitPaceLineHtml({}, l, now);
     return '<div class="u-ac-limit' + (observed ? ' mut' : '') + '">' +
-      '<div><span>' + safe(name) + '</span><b>' + safe(uFill(U_STR.pctLeft,{pct:uFmtPct(l.left)})) + '</b></div>' +
+      '<div><span>' + safe(name) + '</span><b>' + safe(uDispPctLabel(l.left)) + '</b></div>' +
       '<small>' + safe([read, reset].filter(Boolean).join(' · ')) + '</small>' + pace + '</div>';
   };
   const card = a => '<section' + (a.active ? ' class="current"' : '') + '><strong>' +
@@ -701,11 +1109,28 @@ function uExpandDrawerHtml(p, agentMap, now, showHead = false) {
   if (p.limits.length) {
     const prim = uPrimaryLimits(p);
     const extra = uExtraLimits(p);
+    const gpt = uInternalGptInfo(p);
     for (const l of prim) blocks.push(renderLim(l));
-    if (extra.length) {
+    if (gpt) {
+      if (gpt.limits.length) {
+        const subTitle = gpt.kind === 'shared' ? uFill(U_STR.internalGptShared, { pool: gpt.poolName }) : U_STR.internalGptSection;
+        blocks.push('<div class="u-dt-sub" data-ugpt-sub="' + safe(gpt.kind) + '">' + safe(subTitle) + '</div>');
+        for (const l of gpt.limits) blocks.push(renderLim(l._orig || l));
+      } else {
+        blocks.push('<div class="u-dt-note mut" data-ugpt="none">' + safe(U_STR.internalGpt + ' · ' + U_STR.internalGptNone) + '</div>');
+      }
+      const otherExtra = extra.filter(l => !gpt.rawSet.has(l));
+      if (otherExtra.length) {
+        blocks.push('<div class="u-dt-sub">' + safe(U_STR.extraPools) + '</div>');
+        for (const l of otherExtra) blocks.push(renderLim(l));
+      }
+    } else if (extra.length) {
       blocks.push('<div class="u-dt-sub">' + safe(U_STR.extraPools) + '</div>');
       for (const l of extra) blocks.push(renderLim(l));
     }
+  } else if (p.id === 'antigravity') {
+    const emptyTxt = p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.internalGptNone;
+    blocks.push('<div class="u-dt-note mut" data-ugpt="none">' + safe(U_STR.internalGpt + ' · ' + emptyTxt) + '</div>');
   }
   if (p.money) blocks.push('<div class="u-dt-lim">' + uMoneyBarHtml(p, p.money) + '</div>');
   const leftSide = blocks.length
@@ -731,12 +1156,19 @@ function uExpandDrawerHtml(p, agentMap, now, showHead = false) {
   const agEntry = agentMap.get(p.id);
   const modelsUsed = agEntry?.models?.length ? agEntry.models.map(m => modelLabel(m.id)).join(', ') : '';
   const tokReadTxt = U_TOKEN_AGENTS.has(p.id) ? U_STR.tokensFromFiles : U_STR.tokensNotCounted;
+  const planDetTxt = uPlanDetailText(p);
+  const planEdHtml = uPlanEditorHtml(p);
+  const headSub = p.plan
+    ? '<span class="mut"> · ' + safe(p.plan) + (p.planSource === 'custom' ? '<em class="u-plan-tag">' + safe(U_STR.planCustomTag) + '</em>' : '') + '</span>'
+    : p.planSource === 'custom' ? '<span class="mut"> · ' + safe(U_STR.planCustomLocalOnly) + '</span>'
+    : p.planReason ? '<span class="mut"> · ' + safe(uPlanReasonShort(p.planReason)) + '</span>' : '';
   const headHtml = showHead
-    ? '<div class="u-dt-hd">' + uAgentMark(p.id, p.name, true) + '<b>' + safe(p.name) + '</b>' + (p.plan ? '<span class="mut"> · ' + safe(p.plan) + '</span>' : '') + '</div>'
+    ? '<div class="u-dt-hd">' + uAgentMark(p.id, p.name, true) + '<b>' + safe(p.name) + '</b>' + headSub + '</div>'
     : '';
 
   return '<div class="u-dt" data-uexp-body="' + safe(p.id) + '">' + headHtml + '<div>' + leftSide + '</div><dl>' +
     '<dt>' + safe(U_STR.detailAccount) + '</dt><dd>' + safe(accTxt) + '</dd>' +
+    (planDetTxt || planEdHtml ? '<dt>' + safe(U_STR.detailPlan) + '</dt><dd class="u-plan-dd"><span data-uplan-detail="' + safe(p.planSource || 'none') + '">' + safe(planDetTxt) + '</span>' + planEdHtml + '</dd>' : '') +
     (value ? '<dt>' + safe(I18.t('usage.codexCredits')) + '</dt><dd>' + safe(value) + '</dd>' : '') +
     '<dt>' + safe(U_STR.detailLimitsRead) + '</dt><dd>' + safe(readTxt) + '</dd>' +
     '<dt>' + safe(U_STR.detailTokensRead) + '</dt><dd>' + safe(tokReadTxt) + '</dd>' +
@@ -767,19 +1199,22 @@ function uSummaryHtml(providers, now) {
     return Math.min(...bf.map(l => l.left)) - Math.min(...af.map(l => l.left));
   })[0];
 
+  const usedMode = uUsedMode();
   let leftCard;
   if (exhausted) {
     const hasReset = Number.isFinite(exhausted.l.resetsAt) && exhausted.l.resetsAt > now;
     leftCard = '<div class="u-say-card"><small>' + safe(U_STR.limitReached) + '</small><b class="u-out">' + safe(exhausted.p.name + ' · ' + uWinLabel(exhausted.l)) + '</b><p>' +
-      safe(hasReset ? uFill(U_STR.limitReachedSub, { reset: uDur((exhausted.l.resetsAt - now) / 3600000) }) : U_STR.limitReachedNoReset) + '</p></div>';
+      safe(hasReset ? uFill(usedMode ? U_STR.limitReachedSubUsed : U_STR.limitReachedSub, { reset: uDur((exhausted.l.resetsAt - now) / 3600000) }) : (usedMode ? U_STR.limitReachedNoResetUsed : U_STR.limitReachedNoReset)) + '</p></div>';
   } else if (firstOut) {
-    const tpl = firstOut.l.pace?.basis === 'recent' ? U_STR.runsOutRecentSub : U_STR.runsOutSub;
+    const tpl = firstOut.l.pace?.basis === 'recent'
+      ? (usedMode ? U_STR.runsOutRecentSubUsed : U_STR.runsOutRecentSub)
+      : (usedMode ? U_STR.runsOutSubUsed : U_STR.runsOutSub);
     leftCard = '<div class="u-say-card"><small>' + safe(U_STR.runsOutFirst) + '</small><b>' + safe(firstOut.p.name + ' · ' + uWinLabel(firstOut.l)) + '</b><p>' +
-      safe(uFill(tpl, { pct: uFmtPct(firstOut.l.left), left: uDur(firstOut.l.pace.hoursLeft), before: uDur(firstOut.l.pace.beforeResetHours) })) + '</p></div>';
+      safe(uFill(tpl, { pct: uDispPctVal(firstOut.l.left), left: uDur(firstOut.l.pace.hoursLeft), before: uDur(firstOut.l.pace.beforeResetHours) })) + '</p></div>';
   } else if (firstSurge) {
     const hasReset = Number.isFinite(firstSurge.l.resetsAt) && firstSurge.l.resetsAt > now;
     leftCard = '<div class="u-say-card"><small>' + safe(U_STR.risingFast) + '</small><b class="u-low">' + safe(firstSurge.p.name + ' · ' + uWinLabel(firstSurge.l)) + '</b><p>' +
-      safe(hasReset ? uFill(U_STR.risingFastSub, { pct: uFmtPct(firstSurge.l.left), reset: uDur((firstSurge.l.resetsAt - now) / 3600000) }) : U_STR.risingFastDetail) + '</p></div>';
+      safe(hasReset ? uFill(usedMode ? U_STR.risingFastSubUsed : U_STR.risingFastSub, { pct: uDispPctVal(firstSurge.l.left), reset: uDur((firstSurge.l.resetsAt - now) / 3600000) }) : U_STR.risingFastDetail) + '</p></div>';
   } else if (allLastKnown) {
     leftCard = '<div class="u-say-card"><small>' + safe(U_STR.runsOutFirst) + '</small><b>' + safe(U_STR.nothingRunsOut) + '</b><p>' + safe(U_STR.nothingRunsOutSub) + '</p></div>';
   } else {
@@ -794,7 +1229,7 @@ function uSummaryHtml(providers, now) {
     const tLim = freshRoom.find(l => l.left === minRaw) || freshRoom[0];
     const hasReset = Number.isFinite(tLim?.resetsAt) && tLim.resetsAt > now;
     rightCard = '<div class="u-say-card"><small>' + safe(U_STR.mostRoomNow) + '</small><b>' + safe(room.name) + '</b><p>' +
-      safe(hasReset ? uFill(U_STR.mostRoomSub, { pct: uFmtPct(minRaw), reset: uDur((tLim.resetsAt - now) / 3600000) }) : uFill(U_STR.mostRoomNoReset, { pct: uFmtPct(minRaw) })) + '</p></div>';
+      safe(hasReset ? uFill(usedMode ? U_STR.mostRoomSubUsed : U_STR.mostRoomSub, { pct: uDispPctVal(minRaw), reset: uDur((tLim.resetsAt - now) / 3600000) }) : uFill(usedMode ? U_STR.mostRoomNoResetUsed : U_STR.mostRoomNoReset, { pct: uDispPctVal(minRaw) })) + '</p></div>';
   } else if (primaryLimits.length || hasExtraOnly) {
     rightCard = '<div class="u-say-card"><small>' + safe(U_STR.mostRoomNow) + '</small><b class="mut">' + safe(U_STR.couldNotRead) + '</b><p>' +
       safe(U_STR.mostRoomStaleSub) + '</p></div>';
@@ -818,23 +1253,29 @@ function uRenderTable(providers, unconnected, agentMap, range, only, now) {
   const h24 = range === '24h';
   const rows = providers.map(p => {
     const t = uTightestLimit(p, now);
-    const others = (p.limits || []).filter(l => l !== t);
+    const shownPrimary = uCollapsedPrimaryLimits(p, now);
+    const gpt = uInternalGptInfo(p);
+    const shownSet = new Set(shownPrimary);
+    if (gpt) for (const gl of gpt.rawSet) shownSet.add(gl);
+    const others = (p.limits || []).filter(l => !shownSet.has(l));
     const runTxt = uRunningText(p.running);
     const tokVal = only ? null : uAgentTokenTotal(p, agentMap, range);
     const open = uExpandedAgents.has(p.id);
     const hasExtraOnly = !t && uExtraLimits(p).length > 0;
-    const limHtml = t ? uLimitBarHtml(p, t, now)
-      : p.money ? uMoneyBarHtml(p, p.money)
-      : '<div class="u-lt"><span>' + safe(p.fetching ? U_STR.loadingLimits : p.unreadable ? (p.reason || U_STR.couldNotRead) : hasExtraOnly ? U_STR.primaryLimitMissing : U_STR.noLimitsReported) + '</span></div><div class="u-pbar" style="--c:' + uAgentColor(p.id) + '"><i style="width:0%"></i></div>';
+    const limHtml = shownPrimary.length
+      ? shownPrimary.map(l => '<div class="u-lim-item' + (uIsStale(l, now) ? ' stale' : '') + '" data-uwin="' + safe(l.window) + '">' + uLimitBarHtml(p, l, now) + '</div>').join('')
+      : p.money ? '<div class="u-lim-item">' + uMoneyBarHtml(p, p.money) + '</div>'
+      : '<div class="u-lim-item"><div class="u-lt"><span>' + safe(p.fetching ? U_STR.loadingLimits : p.unreadable ? (p.reason || U_STR.couldNotRead) : hasExtraOnly ? U_STR.primaryLimitMissing : U_STR.noLimitsReported) + '</span></div><div class="u-pbar" style="--c:' + uAgentColor(p.id) + '"><i style="width:0%"></i></div></div>';
     const otherLines = others.map(l => {
       const lbl = uWinLabel(l).replace(/ models\b/i, '');
       const rawLeft = Math.max(0, Math.min(100, Number(l.left) || 0));
       const cls = uIsStale(l, now) ? '' : uLevelCls(rawLeft);
-      return safe(lbl) + ' <b' + (cls ? ' class="' + cls + '"' : '') + '>' + safe(uFmtPct(rawLeft)) + '%</b>';
+      return safe(lbl) + ' <b' + (cls ? ' class="' + cls + '"' : '') + '>' + safe(uDispPctVal(rawLeft)) + '%</b>';
     });
     if (t && p.money) {
       const m = p.money;
-      const mVal = m.kind === 'credit' && m.limit > 0 ? uFill(U_STR.moneyLeft, { left: uFmtMoney(m.remaining, m.currency) })
+      const mVal = m.kind === 'credit' && m.limit > 0
+        ? (uUsedMode() ? uFill(U_STR.moneyUsed, { used: uFmtMoney(m.used, m.currency) }) : uFill(U_STR.moneyLeft, { left: uFmtMoney(m.remaining, m.currency) }))
         : m.kind === 'balance' ? uFill(U_STR.balanceLeft, { left: uFmtMoney(m.remaining, m.currency) })
         : uFill(U_STR.spendUsed, { used: uFmtMoney(m.used, m.currency) });
       otherLines.push(safe(I18.t('ui.balance')) + ' <b>' + safe(mVal) + '</b>');
@@ -846,22 +1287,25 @@ function uRenderTable(providers, unconnected, agentMap, range, only, now) {
     const tokCell = only ? ''
       : tokVal === null ? '<span class="mut" title="' + safe(U_STR.noTokensTip) + '">–</span>'
       : safe(tok(tokVal));
+    const gptHtml = uInternalGptBlockHtml(p, gpt, now);
+    const rowStale = p.unreadable || (shownPrimary.length > 0 && shownPrimary.every(l => uIsStale(l, now))) || (!shownPrimary.length && !!t && uIsStale(t, now));
     return '<div class="u-r-wrap" data-uagent="' + safe(p.id) + '">' +
-      '<button type="button" class="u-r' + (p.unreadable || t?.stale ? ' stale' : '') + '" data-uexpand="' + safe(p.id) + '" aria-expanded="' + open + '">' +
-      '<div class="u-ag-cell">' + uAgentMark(p.id, p.name) + '<b>' + safe(p.name) + '</b><small>' + safe(p.plan || ' ') + '</small></div>' +
+      '<button type="button" class="u-r' + (rowStale ? ' stale' : '') + '" data-uexpand="' + safe(p.id) + '" aria-expanded="' + open + '">' +
+      '<div class="u-ag-cell">' + uAgentMark(p.id, p.name) + '<b>' + safe(p.name) + '</b>' + uPlanSubHtml(p) + '</div>' +
       '<div class="u-k-l">' + limHtml + '</div>' +
       '<div class="u-k-p">' + uPaceCellHtml(p, t, now) + '</div>' +
       '<div class="u-k-o mut">' + otherHtml + '</div>' +
       '<div class="u-k-r' + (runTxt ? '' : ' mut') + '">' + (runTxt ? '<i class="u-rdot" aria-hidden="true"></i>' + safe(runTxt) : safe(U_STR.idle)) + '</div>' +
       '<div class="u-k-v">' + tokCell + '</div>' +
+      gptHtml +
       '</button>' + (open ? uExpandDrawerHtml(p, agentMap, now) : '') + '</div>';
   }).join('');
 
   return uSummaryHtml(providers, now) +
     '<div class="u-tb" data-uview-panel="table">' +
-    '<div class="u-r th"><span>' + safe(U_STR.colAgent) + '</span><span>' + safe(U_STR.colTightest) + '</span><span>' + safe(U_STR.colPace) + '</span><span class="u-k-o">' + safe(U_STR.colOther) + '</span><span>' + safe(U_STR.colRunning) + '</span><span class="u-k-v">' + safe(only ? '' : h24 ? U_STR.col24h : U_STR.col7d) + '</span></div>' +
+    '<div class="u-r th"><span>' + safe(U_STR.colAgent) + '</span><span>' + safe(U_STR.colLimits) + '</span><span>' + safe(U_STR.colPace) + '</span><span class="u-k-o">' + safe(U_STR.colOther) + '</span><span>' + safe(U_STR.colRunning) + '</span><span class="u-k-v">' + safe(only ? '' : h24 ? U_STR.col24h : U_STR.col7d) + '</span></div>' +
     rows + '</div>' +
-    '<div class="u-ft">' + safe(U_STR.evenMarkNote) + '</div>' +
+    '<div class="u-ft">' + safe(uUsedMode() ? U_STR.evenMarkNoteUsed : U_STR.evenMarkNote) + '</div>' +
     uUnconnectedHtml(unconnected);
 }
 
@@ -875,10 +1319,10 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
     const tokVal = only ? null : uAgentTokenTotal(p, agentMap, range);
     const open = uExpandedAgents.has(p.id);
     const tokLine = only ? '' : (tokVal === null ? U_STR.noTokensShort : uFill(U_STR.tokensCount, { n: tok(tokVal) }));
-    const tileStale = p.unreadable || (p.limits?.length > 0 && p.limits.every(l => l.stale));
+    const tileStale = p.unreadable || (p.limits?.length > 0 && p.limits.every(l => uIsStale(l, now)));
     return '<button type="button" class="u-tile' + (tileStale ? ' stale' : '') + '" data-uexpand="' + safe(p.id) + '" aria-expanded="' + open + '">' +
       '<div class="u-tile-h">' + uAgentMark(p.id, p.name) + '<b>' + safe(p.name) + '</b></div>' +
-      '<div class="u-tile-s">' + safe(p.plan || (p.unreadable ? (p.reason || U_STR.couldNotRead) : ' ')) + '</div>' +
+      uPlanTileHtml(p) +
       '<div>' + safe(runTxt || U_STR.idle) + '</div>' +
       (tokLine ? '<div class="u-tile-s">' + safe(tokLine) + '</div>' : '') +
       '</button>';
@@ -924,10 +1368,11 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
     ticks.map((t, i) => t ? '<span style="left:' + (i * 100 / 7).toFixed(2) + '%">' + safe(t) + '</span>' : '').join('') +
     '</span><span></span></div>';
 
+  const usedMode = uUsedMode();
   const laneRows = allLanes.map(({ p, l }) => {
     const c = uAgentColor(p.id);
     const rawLeft = Math.max(0, Math.min(100, Number(l.left) || 0));
-    const leftTxt = uFmtPct(rawLeft);
+    const dispTxt = uDispPctVal(rawLeft);
     const resetH = Number.isFinite(l.resetsAt) && l.resetsAt > now ? (l.resetsAt - now) / 3600000 : null;
     const stale = uIsStale(l, now) || p.unreadable;
     const isEx = !stale && uIsExhausted(l, now);
@@ -945,20 +1390,20 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
     if (resetH != null && resetH <= H) track += '<s style="left:' + xPct(resetH).toFixed(2) + '%"></s>';
     // When stale, surging, or pace is unknown: never claim lasts or exact ETA; show surge or % + reset info only.
     const endTxt = stale
-      ? '<span class="mut">' + safe(p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.staleReading) + ' · ' + safe(uFill(U_STR.timelinePctOnly, { pct: leftTxt })) + '</span>'
+      ? '<span class="mut">' + safe(p.unreadable ? (p.reason || U_STR.couldNotRead) : U_STR.staleReading) + ' · ' + safe(uFill(usedMode ? U_STR.timelinePctOnlyUsed : U_STR.timelinePctOnly, { pct: dispTxt })) + '</span>'
       : isEx
-      ? '<b class="u-out">' + safe(U_STR.timelineOutNow) + '</b>'
+      ? '<b class="u-out">' + safe(usedMode ? U_STR.timelineOutNowUsed : U_STR.timelineOutNow) + '</b>'
       : isOut
-      ? '<b class="u-low">' + safe(uFill(U_STR.timelineOutShort, { dur: uDur(l.pace.hoursLeft), pct: leftTxt })) + '</b>'
+      ? '<b class="u-low">' + safe(uFill(usedMode ? U_STR.timelineOutShortUsed : U_STR.timelineOutShort, { dur: uDur(l.pace.hoursLeft), pct: dispTxt })) + '</b>'
       : isSurge
-      ? '<b class="u-low">' + safe(uFill(U_STR.timelineRisingFast, { pct: leftTxt })) + '</b>'
+      ? '<b class="u-low">' + safe(uFill(usedMode ? U_STR.timelineRisingFastUsed : U_STR.timelineRisingFast, { pct: dispTxt })) + '</b>'
       : hasPace
-        ? '<span class="mut">' + safe(uFill(U_STR.timelineLastsShort, { pct: leftTxt })) + '</span>'
+        ? '<span class="mut">' + safe(uFill(usedMode ? U_STR.timelineLastsShortUsed : U_STR.timelineLastsShort, { pct: dispTxt })) + '</span>'
         : resetH != null
-          ? '<span class="' + uLevelCls(rawLeft) + '">' + safe(uFill(U_STR.timelinePctReset, { pct: leftTxt, reset: uDur(resetH) })) + '</span>'
-          : '<span class="' + uLevelCls(rawLeft) + '">' + safe(uFill(U_STR.timelinePctOnly, { pct: leftTxt })) + '</span>';
+          ? '<span class="' + uLevelCls(rawLeft) + '">' + safe(uFill(usedMode ? U_STR.timelinePctResetUsed : U_STR.timelinePctReset, { pct: dispTxt, reset: uDur(resetH) })) + '</span>'
+          : '<span class="' + uLevelCls(rawLeft) + '">' + safe(uFill(usedMode ? U_STR.timelinePctOnlyUsed : U_STR.timelinePctOnly, { pct: dispTxt })) + '</span>';
     const winShort = uWinLabel(l).replace(/ models\b/i, '');
-    return '<div class="u-ln' + (l.stale || p.unreadable ? ' stale' : '') + '" data-ulane="' + safe(p.id + ':' + l.window) + '">' +
+    return '<div class="u-ln' + (stale ? ' stale' : '') + '" data-ulane="' + safe(p.id + ':' + l.window) + '">' +
       '<span class="u-nm">' + uAgentMark(p.id, p.name, true) + '<b>' + safe(p.name) + '</b><span class="mut">' + safe(winShort) + '</span></span>' +
       '<span class="u-lane" style="--c:' + c + '">' + track + '</span>' +
       '<span class="u-ln-end">' + endTxt + '</span></div>';
@@ -967,7 +1412,8 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
   const moneyRows = providers.filter(p => p.money).map(p => {
     const m = p.money;
     const endTxt = m.kind === 'credit' && m.limit > 0
-      ? uFill(U_STR.moneyOfLeft, { left: uFmtMoney(m.remaining, m.currency), limit: uFmtMoney(m.limit, m.currency) })
+      ? (usedMode ? uFill(U_STR.moneyOfUsed, { used: uFmtMoney(m.used, m.currency), limit: uFmtMoney(m.limit, m.currency) })
+        : uFill(U_STR.moneyOfLeft, { left: uFmtMoney(m.remaining, m.currency), limit: uFmtMoney(m.limit, m.currency) }))
       : m.kind === 'balance' ? uFill(U_STR.balanceLeft, { left: uFmtMoney(m.remaining, m.currency) })
       : uFill(U_STR.spendUsed, { used: uFmtMoney(m.used, m.currency) });
     return '<div class="u-ln' + (p.unreadable ? ' stale' : '') + '" data-ulane="' + safe(p.id + ':money') + '">' +
@@ -983,8 +1429,15 @@ function uRenderTimeline(providers, unconnected, agentMap, range, only, now, nar
       '<span class="u-ln-end mut">–</span></div>'
   ).join('');
 
+  const missingGptRows = providers.filter(p => p.id === 'antigravity' && p.limits.length > 0 && uInternalGptInfo(p)?.kind === 'none').map(p =>
+    '<div class="u-ln" data-ulane="antigravity:gpt-none" data-ugpt="none">' +
+      '<span class="u-nm">' + uAgentMark(p.id, p.name, true) + '<b>' + safe(p.name) + '</b><span class="mut">' + safe(U_STR.internalGpt) + '</span></span>' +
+      '<span class="mut">' + safe(U_STR.internalGptNone) + '</span>' +
+      '<span class="u-ln-end mut">–</span></div>'
+  ).join('');
+
   return tiles + expandedDrawers +
-    '<div class="u-tb" data-uview-panel="timeline">' + axisHtml + laneRows + moneyRows + unreadableRows + '</div>' +
+    '<div class="u-tb" data-uview-panel="timeline">' + axisHtml + laneRows + missingGptRows + moneyRows + unreadableRows + '</div>' +
     '<div class="u-ft">' + safe(U_STR.timelineNote) + '</div>' +
     uUnconnectedHtml(unconnected);
 }
@@ -1244,6 +1697,7 @@ function uWebUsageDetailsChanged(on) {
 
 async function uLoadBotDetail(botKey, range, { silent = false } = {}) {
   const seq = ++uBotDetailSeq;
+  if (prefsNow.hideUsage === 'on') return;
   if (orca.web && !orca.web.usageDetails) {
     uBotDetail = null; uBotDetailLoading = false; uBotDetailError = 'botDetailWebOff';
     drawUsage();
@@ -1347,8 +1801,12 @@ function drawUsage() {
   if (!usageEl || held(usageEl, drawUsage)) return;
   const a = usageEl.contains(document.activeElement) ? document.activeElement : null;
   const escAttr = v => String(v || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const caret = a?.dataset.uplanIn ? [a.selectionStart, a.selectionEnd] : null;
   const same = a && (a.id ? '#' + a.id
+    : a.dataset.uplanIn ? '[data-uplan-in="' + escAttr(a.dataset.uplanIn) + '"]'
+    : a.dataset.uplanAct ? '[data-uplan-act="' + escAttr(a.dataset.uplanAct) + '"][data-uplan-id="' + escAttr(a.dataset.uplanId) + '"]'
     : a.dataset.uview ? '[data-uview="' + escAttr(a.dataset.uview) + '"]'
+    : a.dataset.umode ? '[data-umode="' + escAttr(a.dataset.umode) + '"]'
     : a.dataset.urange ? '[data-urange="' + escAttr(a.dataset.urange) + '"]'
     : a.dataset.uexpand ? '[data-uexpand="' + escAttr(a.dataset.uexpand) + '"]'
     : a.dataset.ubot ? '[data-ubot="' + escAttr(a.dataset.ubot) + '"]'
@@ -1363,7 +1821,11 @@ function drawUsage() {
   uLastClosedBot = null;
   if (a && !usageEl.hidden && !usageEl.contains(document.activeElement)) {
     const e = usageEl.querySelector(same);
-    (e && !e.disabled ? e : usageEl.querySelector('#u-title'))?.focus({ preventScroll: true });
+    const target = e && !e.disabled ? e : usageEl.querySelector('#u-title');
+    target?.focus({ preventScroll: true });
+    if (caret && target === e && typeof target.setSelectionRange === 'function') {
+      try { target.setSelectionRange(caret[0], caret[1]) } catch {}
+    }
   }
 }
 
@@ -1375,7 +1837,7 @@ function paintUsage() {
   if (usageData?.codexCredits && (orca.web || !['full','limits'].includes(prefsNow.usage) ||
       prefsNow.hideUsage === 'on' || prefsNow.hiddenAgents.includes('codex'))) delete usageData.codexCredits;
   usageNames = namesSig(); marksSeen = marksSig();
-  const isOff = usageData?.missing === 'off' || prefsNow.usage === 'off';
+  const isOff = usageData?.missing === 'off' || prefsNow.usage === 'off' || prefsNow.hideUsage === 'on';
   usageEl.hidden = isOff;
   if (isOff) { usageEl.innerHTML = ''; return }
   const d = normalizeUsageData(usageData), only = d?.only === 'limits', range = usageRange(ui.usage?.range), h24 = range === '24h';
@@ -1390,6 +1852,10 @@ function paintUsage() {
   const viewSeg = '<div class="seg" role="radiogroup" aria-label="' + safe(U_STR.viewLabel) + '">' +
     '<button type="button" role="radio" data-uview="table" aria-checked="' + (view === 'table') + '" tabindex="' + (view === 'table' ? '0' : '-1') + '">' + safe(U_STR.viewTable) + '</button>' +
     '<button type="button" role="radio" data-uview="timeline" aria-checked="' + (view === 'timeline') + '" tabindex="' + (view === 'timeline' ? '0' : '-1') + '">' + safe(U_STR.viewTimeline) + '</button></div>';
+  const usedMode = uUsedMode();
+  const modeSeg = '<div class="seg" role="radiogroup" aria-label="' + safe(U_STR.modeLabel) + '">' +
+    '<button type="button" role="radio" data-umode="left" aria-checked="' + (!usedMode) + '" tabindex="' + (!usedMode ? '0' : '-1') + '">' + safe(U_STR.modeLeft) + '</button>' +
+    '<button type="button" role="radio" data-umode="used" aria-checked="' + usedMode + '" tabindex="' + (usedMode ? '0' : '-1') + '">' + safe(U_STR.modeUsed) + '</button></div>';
   const rangeSeg = only || prefsNow.usage === 'limits' ? ''
     : '<div class="seg" role="radiogroup" aria-label="' + safe(U_STR.rangeLabel) + '">' +
       '<button type="button" role="radio" data-urange="24h" aria-checked="' + h24 + '" tabindex="' + (h24 ? '0' : '-1') + '">' + safe(U_STR.range24h) + '</button>' +
@@ -1399,7 +1865,7 @@ function paintUsage() {
     '<button type="button" class="u-ref' + (usageRefreshing ? ' spin' : '') + '" id="usage-refresh" data-urefresh="1" aria-label="' + safe(U_STR.refresh) + '" aria-busy="' + usageRefreshing + '" title="' + safe(refTip) + '"' + (usageRefreshing ? ' disabled' : '') + '>' + REFRESH_SVG + '</button>' +
     (ageTxt ? '<span class="u-read-age">' + safe(ageTxt) + '</span>' : '') +
     (usageError ? '<span class="u-ref-err" role="status">' + safe(U_STR.refreshFailed) + '</span>' : d?.partial ? '<span class="u-ref-note" title="' + safe(U_STR.readingTip) + '">' + safe(U_STR.reading) + '</span>' : '') +
-    '</div><div class="u-ctls">' + viewSeg + rangeSeg + '</div></div>' + introHtml();
+    '</div><div class="u-ctls">' + viewSeg + modeSeg + rangeSeg + '</div></div>' + introHtml();
 
   if (!d || d.missing || !Array.isArray(d.models)) {
     const why = { unavailable: U_STR.unavailable, failed: U_STR.unavailable, unsure: U_STR.unsure }[d?.missing] || U_STR.readingUsage;
@@ -1409,6 +1875,13 @@ function paintUsage() {
 
   const order=new Map(prefsNow.agentOrder.map((id,i)=>[id,i]));
   const providers = uProvidersOf(d).filter(p=>!prefsNow.hiddenAgents.includes(p.id)).sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
+  if (uPlanEdit && !uPlanEdit.busy) {
+    const curEdit = providers.find(p => p.id === uPlanEdit.id);
+    const targetChanged = !!(curEdit && uPlanEdit.wasTarget && curEdit.planTarget !== uPlanEdit.wasTarget);
+    const accountChanged = !!(curEdit && uPlanEdit.wasAccount && uPlanAccountSig(curEdit) !== uPlanEdit.wasAccount);
+    const switchedWhileEditing = !!(curEdit && curEdit.planReason === 'accountSwitched' && uPlanEdit.wasReason !== 'accountSwitched');
+    if (!curEdit || !uExpandedAgents.has(curEdit.id) || !uCanEditPlan(curEdit) || curEdit.planBindable === false || targetChanged || accountChanged || switchedWhileEditing) uPlanEdit = null;
+  }
   const unconnected = Array.isArray(d.unconnected) ? d.unconnected : [];
   const allAgentSeries = only ? [] : uBuildAgentSeries(d, range, null);
   const agentMap = new Map(allAgentSeries.map(a => [a.id, a]));
@@ -1467,6 +1940,8 @@ usageEl?.addEventListener('click', e => {
   if (ref) { loadUsage(true); return }
   const v = e.target.closest('[data-uview]');
   if (v) { if (v.dataset.uview !== usageViewNow()) choosePref({ usageView: v.dataset.uview }); return }
+  const m = e.target.closest('[data-umode]');
+  if (m) { if (m.dataset.umode !== usageDisplayNow()) choosePref({ usageDisplay: m.dataset.umode }); return }
   const r = e.target.closest('[data-urange]');
   if (r) {
     ui.usage = { ...(ui.usage || {}), range: r.dataset.urange };
@@ -1478,8 +1953,33 @@ usageEl?.addEventListener('click', e => {
   const ex = e.target.closest('[data-uexpand]');
   if (ex) {
     const id = ex.dataset.uexpand;
-    if (uExpandedAgents.has(id)) uExpandedAgents.delete(id); else uExpandedAgents.add(id);
+    if (uExpandedAgents.has(id)) { uExpandedAgents.delete(id); if (uPlanEdit?.id === id) uPlanEdit = null; }
+    else uExpandedAgents.add(id);
     drawUsage();
+    return;
+  }
+  const pAct = e.target.closest('[data-uplan-act]');
+  if (pAct) {
+    const act = pAct.dataset.uplanAct, id = pAct.dataset.uplanId;
+    if (!id || uPlanBusy) return;
+    if (act === 'open') {
+      const d = normalizeUsageData(usageData);
+      const p = d ? uProvidersOf(d).find(x => x.id === id) : null;
+      if (!p || !uCanEditPlan(p) || p.planBindable === false) return;
+      uPlanEdit = { id, value: p.planSource === 'custom' ? (p.plan || '') : '', busy: false, error: '', wasReason: p.planReason || '', wasTarget: p.planTarget || '', wasAccount: uPlanAccountSig(p) };
+      drawUsage();
+      const inp = usageEl.querySelector('[data-uplan-in="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+      if (inp) { inp.focus({ preventScroll: true }); try { inp.select() } catch {} }
+    } else if (act === 'cancel') {
+      uPlanEdit = null;
+      drawUsage();
+      usageEl.querySelector('[data-uplan-act="open"][data-uplan-id="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]')?.focus({ preventScroll: true });
+    } else if (act === 'save') {
+      const inp = usageEl.querySelector('[data-uplan-in="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+      uCommitPlan(id, inp ? inp.value : (uPlanEdit?.value || ''));
+    } else if (act === 'clear') {
+      uCommitPlan(id, '', { clearing: true });
+    }
     return;
   }
   const wh = e.target.closest('[data-uwhich]');
@@ -1510,7 +2010,33 @@ usageEl?.addEventListener('click', e => {
   if (botBtn) { uSelectBot(botBtn.dataset.ubot); return }
 });
 
+usageEl?.addEventListener('input', e => {
+  const inp = e.target.closest('[data-uplan-in]');
+  if (!inp || !uPlanEdit || uPlanEdit.id !== inp.dataset.uplanIn) return;
+  uPlanEdit.value = inp.value;
+  if (uPlanEdit.error) {
+    uPlanEdit.error = '';
+    inp.removeAttribute('aria-invalid');
+    const errEl = inp.parentElement?.querySelector('.u-plan-err');
+    if (errEl) { errEl.textContent = ''; errEl.hidden = true; }
+  }
+});
+
 usageEl?.addEventListener('keydown', e => {
+  const inp = e.target.closest('[data-uplan-in]');
+  if (inp) {
+    if (e.isComposing || e.keyCode === 229) return;
+    const id = inp.dataset.uplanIn;
+    if (e.key === 'Enter') { e.preventDefault(); uCommitPlan(id, inp.value); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      uPlanEdit = null;
+      drawUsage();
+      usageEl.querySelector('[data-uplan-act="open"][data-uplan-id="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]')?.focus({ preventScroll: true });
+      return;
+    }
+    return;
+  }
   const b = e.target.closest('[role="radiogroup"] [role="radio"]');
   const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (!b || !d || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -1524,8 +2050,19 @@ usageEl?.addEventListener('keydown', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || uSelectedBot === null) return;
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  if (!usageEl || usageEl.hidden || prefsNow.hideUsage === 'on') return;
   if (ui.selected || ui.setup || (typeof peek !== 'undefined' && peek && !peek.hidden)) return;
+  if (uPlanEdit && !uPlanEdit.busy) {
+    if (typing(e.target) && !e.target?.matches?.('.u-plan-in')) return;
+    e.preventDefault();
+    const id = uPlanEdit.id;
+    uPlanEdit = null;
+    drawUsage();
+    usageEl?.querySelector('[data-uplan-act="open"][data-uplan-id="' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]')?.focus({ preventScroll: true });
+    return;
+  }
+  if (typing(e.target) || uSelectedBot === null) return;
   e.preventDefault();
   const closed = uSelectedBot;
   uLastClosedBot = closed;

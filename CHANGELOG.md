@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Share one **Usage** footer below both **Bots** and **Work** tabs so limits stay visible as you switch tabs (hide it or move it to the top in Settings).
+- Show collapsed 5-hour and weekly limits together for Claude, Codex and Antigravity, and distinguish Antigravity's internal GPT pool (dedicated, shared or not reported) from Gemini pools and Codex.
+- Switch Usage between **Left** and **Used** displays across Table, Timeline, details and all supported languages without changing alerts or recommendations.
+- Draft replies for multi-question decisions, multi-select options and custom **Others** text, then copy the draft to review and submit in the original Orca item. Single-question single-choice quick picks keep existing delivery.
+- Show verified plans when Orca reports them, add optional local fallback plan labels in expanded Usage details (kept local and never sent to the browser view or `remaining-usage.json`), and add an optional **Grok plan** local CLI check (off by default) that verifies matching email, period and reset time in memory when Orca omits Grok's plan.
+
 ## 1.3.0
 
 - Expand Claude, Codex or Antigravity in Usage to compare available accounts and reset times. The active account still drives recommendations and exports. Codex also shows credits when Orca reports them.

@@ -270,6 +270,15 @@
             "no"
           ]
         },
+        "askGrok": {
+          "enum": [
+            "no",
+            "plan"
+          ],
+          "title": "Grok plan",
+          "description": "Optional local Grok CLI check (\"no\" by default, or \"plan\"). Only when Orca omits Grok’s plan, runs local grok whoami --format json and grok usage --json in a minimal environment under a shared 8-second cap, verifies matching email before and after usage plus period and reset time in memory, and uses only the verified plan name (CLI-only switch or sign-out is detected on manual Refresh, reset rollover or cache expiry).",
+          "default": "no"
+        },
         "apiCredit": {
           "type": "object",
           "properties": {
@@ -311,6 +320,16 @@
             },
             "additionalProperties": false
           }
+        },
+        "plans": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "title": "Fallback plan labels",
+          "description": "Optional user-specified plan labels by provider ID (up to 40 characters, no personal info). Editable from expanded Usage details in the local panel, verified against the active account through save, clear and undo, and bound when Orca reports account cues (unidentifiable accounts or unavailable storage block invalid saves with a reason while preserving existing values and allowing safe clearing; for providers without account cues, manual labels cannot be separated per account and stay marked as Custom). Shown locally and marked as Custom only when automatic verification is unavailable; never overrides a verified plan, never sends custom text or account keys to the browser view, and never writes to remaining-usage.json."
         },
         "marks": {
           "type": "object",
@@ -395,6 +414,15 @@
           "title": "Usage view",
           "description": "Compare providers or show reset times.",
           "default": "table"
+        },
+        "display": {
+          "enum": [
+            "left",
+            "used"
+          ],
+          "title": "Usage percentages",
+          "description": "Show rate limits as percentage left or percentage used.",
+          "default": "left"
         },
         "paceGuide": {
           "enum": [
@@ -706,6 +734,15 @@
           "description": "Show how long each decision has waited, and how long your answer took.",
           "default": "off"
         },
+        "otherReply": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Other answer box",
+          "description": "Show an inline Other field on question cards to draft, review, copy, and finish in the original Orca item.",
+          "default": "on"
+        },
         "fontSize": {
           "enum": [
             "normal",
@@ -733,7 +770,7 @@
             "usageFirst"
           ],
           "title": "Tab order",
-          "description": "Place Work or Usage first.",
+          "description": "Place Work first in the tabs, or place Usage above Bots and Work.",
           "default": "default"
         },
         "hideWork": {
@@ -751,7 +788,7 @@
             "on"
           ],
           "title": "Hide Usage",
-          "description": "Hide the tab without changing background export. Use read.usage to stop reading.",
+          "description": "Hide the Usage footer on Bots and Work without changing background export. Use read.usage to stop reading.",
           "default": "off"
         },
         "hiddenBots": {

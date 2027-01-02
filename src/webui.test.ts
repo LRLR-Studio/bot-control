@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createWebServer, identityFrom } from './web.mjs'
+import { createWebServer, createWebView, identityFrom } from './web.mjs'
 import { createAnswerBook, questionSig } from './worker.mjs'
 import { atRest, hasChrome, launchCdpChrome, sleep, startStaticServer, tempDir, withTimeout } from './chrome-helper.ts'
 import { madeBots, madeLayout, madeSnap } from './made-up.ts'
@@ -506,6 +506,12 @@ const newer = (snap: any, usage: any, now: number) => {
   const hours = Array.from({ length: 24 }, (_, i) => i > 15 ? [4e4, 9e4, 1e6, 3e5] : [0, 0, 0, 0]), days = Array.from({ length: 7 }, (_, i) => i > 2 ? [4e4, 9e4, 1e6, 3e5] : [0, 0, 0, 0])
   for (const id of ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 4 Helium']) usage.models.push({ id, provider: 'antigravity', hours, days })
   usage.limits.push({ provider: 'antigravity', window: 'weekly', used: 41, left: 59, resetsAt: now + 30 * H, at: now - 60000, stale: false })
+  // Verified automatic plan provenance so web allows trusted auto plans while continuing to block unverified/custom plans.
+  usage.providers = [
+    { id: 'claude', name: 'Claude', plan: 'Max', planSource: 'auto', planBy: 'orca', connected: true, unreadable: false, fetching: false, reason: '', readAt: now - 60000, source: 'orca', limits: usage.limits.filter((l: any) => l.provider === 'claude'), money: null },
+    { id: 'antigravity', name: 'Antigravity', plan: 'Plus', planSource: 'auto', planBy: 'agy', connected: true, unreadable: false, fetching: false, reason: '', readAt: now - 60000, source: 'agy', limits: usage.limits.filter((l: any) => l.provider === 'antigravity'), money: null },
+    { id: 'opencode', name: 'OpenCode', plan: 'Claude API credit', planSource: 'configured', planBy: 'layout', connected: true, unreadable: false, fetching: false, reason: '', readAt: now, source: 'opencode', limits: [], money: { kind: 'credit', used: 3.5, limit: 50, remaining: 46.5, currency: 'USD', start: Date.UTC(2026, 11, 1), resetsAt: Date.UTC(2027, 0, 1), estimate: true } }
+  ]
 }
 // What the page says and how its lines are drawn. The connection's own parts (header word, "ago") are left out.
 const SAYS = `(() => { const t = id => (document.getElementById(id)?.innerText || '').replace(/\\d+ ?(s|sec|m|min)( ago)?\\b/g, '#'); return { map: t(map.hidden?'bot-list':'map'), usage: t('usage'),
@@ -549,6 +555,30 @@ test('0.11.0 on 0.10.4: at 390, 1200 and 2128 the page says and draws what the p
       for (const k of ['drawn', 'meadowDrawn']) { assert.equal(o.web[k].some((v: number) => v > 0), !mobile, `${width} ${k}`); const d = o.web[k].map((v: number, i: number) => Math.abs(v - o.plain[k][i])); assert.ok(Math.max(0, ...d) <= 24, `${width} ${k}: the lines look the same (${Math.max(0, ...d)})`) }
     }
     assert.deepEqual(c.logs.filter((l: string) => /held back/.test(l)), [])
+    // Web plan-privacy contract: legacy payloads without providers NEVER forward unverified plans;
+    // verified auto plans pass through, while custom, unverified, or forged plans are blocked.
+    const wv = createWebView()
+    const baseUsage = await c.handlers.usage()
+    const legacyNoProviders = { ...baseUsage, plans: { claude: 'Max', antigravity: 'Plus' } }
+    delete legacyNoProviders.providers
+    assert.deepEqual(wv.reply('usage', legacyNoProviders).plans, {}, 'legacy payload without providers exposes no unverified plans')
+    const mixed = wv.reply('usage', {
+      ...baseUsage,
+      plans: { claude: 'Max', antigravity: 'Plus', grok: 'Private Grok', codex: 'Forged Auto', kimi: 'Missing Src' },
+      providers: [
+        ...baseUsage.providers,
+        { id: 'grok', name: 'Grok', plan: 'Private Grok', planSource: 'custom', planBy: 'layout', connected: true, limits: [] },
+        { id: 'codex', name: 'Codex', plan: 'Forged Auto', planSource: 'auto', planBy: 'layout', connected: true, limits: [] },
+        { id: 'kimi', name: 'Kimi', plan: 'Missing Src', connected: true, limits: [] }
+      ]
+    })
+    assert.deepEqual(mixed.plans, { claude: 'Max', antigravity: 'Plus' }, 'only verified auto plans appear in web plans')
+    const byId = Object.fromEntries(mixed.providers.map((p: any) => [p.id, p]))
+    assert.deepEqual([byId.claude.plan, byId.claude.planSource], ['Max', 'auto'])
+    assert.deepEqual([byId.antigravity.plan, byId.antigravity.planSource], ['Plus', 'auto'])
+    assert.deepEqual([byId.grok.plan, byId.grok.planSource], ['', 'custom'])
+    assert.equal(byId.codex.plan, '')
+    assert.equal(byId.kimi.plan, '')
   } finally { await c.close() }
 })
 
@@ -827,11 +857,46 @@ test('0.15.6 browser view: Orca failing to read the limits for a moment (error, 
         const at = now + width * 10 + i + 1
         cur = { ...good, at, limits: good.limits.map((l: any) => ({ ...l, stale })) }
         await c.evalJs(`(async()=>{for(let i=0;i<60;i++){await loadUsage(true);if(usageData?.at===${at})break;await new Promise(r=>setTimeout(r,50))}})()`)
-        seen.push(await c.evalJs(`({at:usageData.at-${at},dim:document.querySelectorAll('.u-ln[data-ulane]:not([data-ulane$=":money"]).stale').length,bars:document.querySelectorAll('.u-ln[data-ulane]:not([data-ulane$=":money"])').length,places:${PLACES},cards:[...document.querySelectorAll('.u-tile')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.top+scrollY,r.height]})})`))
+        seen.push(await c.evalJs(`({
+          at:usageData.at-${at},
+          dim:document.querySelectorAll('.u-ln[data-ulane]:has(.u-lane).stale').length,
+          bars:document.querySelectorAll('.u-ln[data-ulane]:has(.u-lane)').length,
+          gptNone:[...document.querySelectorAll('.u-ln[data-ulane="antigravity:gpt-none"]')].map(e=>({ugpt:e.dataset.ugpt||'',text:e.textContent.replace(/\\s+/g,' ').trim(),hasLane:!!e.querySelector('.u-lane'),stale:e.classList.contains('stale')})),
+          places:${PLACES},
+          cards:[...document.querySelectorAll('.u-tile')].flatMap(e=>{const r=e.getBoundingClientRect();return [r.top+scrollY,r.height]})
+        })`))
       }
-      assert.equal(seen[0].bars, 5)
-      for (const s of seen) assert.deepEqual([s.places, s.cards, s.bars], [seen[0].places, seen[0].cards, seen[0].bars], String(width))
+      assert.equal(seen[0].bars, 5, String(width) + ' five actual limit-bar lanes')
+      assert.equal(seen[0].gptNone.length, 1, String(width) + ' antigravity:gpt-none informational row shown when Gemini limits exist without GPT pool')
+      assert.equal(seen[0].gptNone[0].ugpt, 'none')
+      assert.equal(seen[0].gptNone[0].hasLane, false, 'gpt-none row has no fabricated limit bar')
+      assert.match(seen[0].gptNone[0].text, /Internal GPT.*Not reported/)
+      for (const s of seen) assert.deepEqual([s.places, s.cards, s.bars, s.gptNone], [seen[0].places, seen[0].cards, seen[0].bars, seen[0].gptNone], String(width))
       assert.deepEqual(seen.map(s => [s.at, s.dim]), [[0, 0], [0, 5], [0, 0]], String(width))
+      if (width === 1200) {
+        // Distinguish no-limits vs unreported/shared/dedicated Antigravity GPT in Timeline:
+        // 1) No Antigravity limits at all -> antigravity:none only, never antigravity:gpt-none.
+        const atNoLim = now + 90001
+        const mkProv = (id: string, name: string, limits: any[]) => ({ id, name, plan: '', planSource: 'none', connected: true, unreadable: false, fetching: false, reason: '', readAt: now - 60000, source: 'orca', limits, money: null })
+        cur = { ...good, at: atNoLim, limits: good.limits.filter((l: any) => l.provider !== 'antigravity'), providers: [mkProv('claude', 'Claude', good.limits.filter((l: any) => l.provider === 'claude')), mkProv('codex', 'Codex', good.limits.filter((l: any) => l.provider === 'codex')), mkProv('antigravity', 'Antigravity', [])] }
+        await c.evalJs(`(async()=>{for(let i=0;i<60;i++){await loadUsage(true);if(usageData?.at===${atNoLim})break;await new Promise(r=>setTimeout(r,50))}})()`)
+        const noLim = await c.evalJs(`({gptNone:document.querySelectorAll('[data-ulane="antigravity:gpt-none"]').length,agyNone:document.querySelectorAll('[data-ulane="antigravity:none"]').length,bars:document.querySelectorAll('.u-ln[data-ulane]:has(.u-lane)').length})`)
+        assert.deepEqual(noLim, { gptNone: 0, agyNone: 1, bars: 3 }, 'no Antigravity limits omits gpt-none')
+        // 2) Shared GPT pool (3p-5h) -> replaces gpt-none with real shared pool lane.
+        const atShared = now + 90002
+        const sharedLim = { provider: 'antigravity', window: '3p-5h', pool: 'extra', poolGroup: 'Claude and GPT models', gptPool: 'shared', label: 'Claude and GPT models · 5-hour', minutes: 300, used: 20, left: 80, resetsAt: now + 5 * H, at: now - 60000, stale: false }
+        cur = { ...good, at: atShared, limits: [...good.limits, sharedLim], providers: undefined }
+        await c.evalJs(`(async()=>{for(let i=0;i<60;i++){await loadUsage(true);if(usageData?.at===${atShared})break;await new Promise(r=>setTimeout(r,50))}})()`)
+        const shared = await c.evalJs(`({gptNone:document.querySelectorAll('[data-ulane="antigravity:gpt-none"]').length,hasShared:!!document.querySelector('.u-ln[data-ulane="antigravity:3p-5h"]:has(.u-lane)'),bars:document.querySelectorAll('.u-ln[data-ulane]:has(.u-lane)').length})`)
+        assert.deepEqual(shared, { gptNone: 0, hasShared: true, bars: 6 }, 'shared GPT pool replaces gpt-none')
+        // 3) Dedicated GPT pool (gpt-5h) -> replaces gpt-none with real dedicated GPT lane.
+        const atDed = now + 90003
+        const dedLim = { provider: 'antigravity', window: 'gpt-5h', pool: 'extra', poolGroup: 'GPT-OSS', gptPool: 'dedicated', label: '5-hour · GPT', minutes: 300, used: 10, left: 90, resetsAt: now + 5 * H, at: now - 60000, stale: false }
+        cur = { ...good, at: atDed, limits: [...good.limits, dedLim], providers: undefined }
+        await c.evalJs(`(async()=>{for(let i=0;i<60;i++){await loadUsage(true);if(usageData?.at===${atDed})break;await new Promise(r=>setTimeout(r,50))}})()`)
+        const ded = await c.evalJs(`({gptNone:document.querySelectorAll('[data-ulane="antigravity:gpt-none"]').length,hasDed:!!document.querySelector('.u-ln[data-ulane="antigravity:gpt-5h"]:has(.u-lane)'),bars:document.querySelectorAll('.u-ln[data-ulane]:has(.u-lane)').length})`)
+        assert.deepEqual(ded, { gptNone: 0, hasDed: true, bars: 6 }, 'dedicated GPT pool replaces gpt-none')
+      }
       assert.deepEqual(await c.evalJs('window.__errors'), [])
     }
   } finally { await c.close() }

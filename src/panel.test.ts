@@ -492,7 +492,9 @@ const probe = `window.__errors=[];addEventListener('error',e=>window.__errors.pu
    const col={p:id,header:txt(cell.querySelector('b')),plan:txt(cell.querySelector('small')),mark:!!cell.querySelector('.u-mark .ai-mark'),
     left:Math.round(b.left),top:Math.round(b.top),bottom:Math.round(b.bottom),pad:[parseFloat(cs.paddingTop),parseFloat(cs.paddingLeft)],
     grid:[Math.round(r(cell).left),Math.round(r(lim).left),Math.round(r(lim).top-r(cell).bottom)],
-    initial:c.ariaExpanded,primary:txt(lim.querySelector('.u-lt span')),pct:txt(lim.querySelector('b'))};
+    initial:c.ariaExpanded,primary:txt(lim.querySelector('.u-lt span')),pct:txt(lim.querySelector('b')),
+    shown:[...lim.querySelectorAll('.u-lim-item')].map(e=>[txt(e.querySelector('.u-lt span')),txt(e.querySelector('.u-lt b'))]),
+    other:[...c.querySelectorAll('.u-k-o .u-o-ln')].map(txt)};
    c.click();
    const drawer=button().nextElementSibling;
    col.expanded=button().ariaExpanded;col.drawer=drawer?.dataset.uexpBody;
@@ -1828,19 +1830,22 @@ test('0.8.0: options are buttons, the recommended one primary; a press sends a h
   assert.ok(/^Sent, waiting for/.test(v.sent.row), v.sent.row)
   assert.equal(v.sent.req.length, 1)
   const { id, q, ...req } = v.sent.req[0][1]
-  // The signature keeps the original question line and choices. Only the
-  // structured question belongs in prompt, and the task identifies item u41.
-  assert.deepEqual(req, { bot: 'BERTH-X', number: 41, label: 'Blue', task: 't:u41', prompt: 'Which sail?' })
+  // The signature keeps the original question line and choices; eventId corresponds to item u41 (no eventId in v6 fixture).
+  // Only the structured question belongs in prompt, and the task identifies item u41.
+  assert.deepEqual(req, { bot: 'BERTH-X', number: 41, label: 'Blue', eventId: '', task: 't:u41', prompt: 'Which sail?' })
   assert.equal(q, 'ctx Which sail? - Blue (recommended) - Dark green')
   assert.ok(typeof id === 'string' && id.length >= 8, id)
 })
 
 test('0.6.0: with no way to answer from a plugin, an option opens the item in Orca with it copied, and says so', skip, async () => {
   const v = (await run()).all.v6
-  assert.deepEqual(v.open.req, ['openItem', { bot: 'BERTH-X', number: 41, copy: 'Dark green', task: 't:u41' }])
+  assert.deepEqual(v.open.req, ['openItem', {
+    bot: 'BERTH-X', number: 41, copy: 'Dark green', task: 't:u41',
+    q: 'ctx Which sail? - Blue (recommended) - Dark green', eventId: ''
+  }])
   assert.equal(v.open.toast, 'Opened #41 in Orca. “Dark green” is copied: pick it there.')
   assert.ok(v.tabInd <= 1, 'the tab underline sits under the selected tab, off by ' + v.tabInd)
-  assert.equal(v.open.row, '✓Copied Dark green. Pick it in the Orca window that just opened.')
+  assert.equal(v.open.row, '✓Copied and opened in Orca. Confirm your answer only in the original item.')
   assert.deepEqual(v.open.pressed, ['2Dark green'])
 })
 
@@ -2045,17 +2050,19 @@ test('0.8.6 / 0.9.1: the OpenCode row separates estimated Claude API credit from
 
 test('0.8.7: Usage table shows the tightest limit, all readings on expansion and separate bot and Other scales', skip, async () => {
   const { all } = await run()
+  // Collapsed primary rows show both valid 5-hour and weekly windows with exact percentages,
+  // omitting expired/stale unused readings (Claude session is GONE, never guessed), while extra limits appear in Other & detail.
   const want = [
-    ['claude', 'Claude', 'Pro', 'Weekly', '60% left'],
-    ['codex', 'Codex', 'Go', 'Weekly', '70% left'],
-    ['antigravity', 'Antigravity', '', 'Weekly · Gemini models', '3% left'],
-    ['opencode', 'OpenCode', 'Claude API credit', '$0.07 of $50.00 used · est.', '$49.93 left']
+    ['claude', 'Claude', 'Pro', [['Weekly', '60% left']], ['Weekly, Fable 15%']],
+    ['codex', 'Codex', 'Go', [['5-hour', '90% left'], ['Weekly', '70% left']], []],
+    ['antigravity', 'Antigravity', '', [['5-hour · Gemini models', '100% left'], ['Weekly · Gemini models', '3% left']], []],
+    ['opencode', 'OpenCode', 'Claude API credit', [['$0.07 of $50.00 used · est.', '$49.93 left']], []]
   ]
   const reset = (name: string, left: number) => [name + ' · resets in 5 h (Wed 17:00)', left + '% left', left + '%']
   for (const k of ['usage-1200-light', 'usage-1200-dark', 'usage-340-light', 'usage-340-dark']) {
     const v = all[k]
     assert.deepEqual(v.table, { border: ['1px', 'solid'], radius: '8px', shadow: 'none', bgImg: 'none' }, k)
-    assert.deepEqual(v.cols.map((c: any) => [c.p, c.header, c.plan, c.primary, c.pct]), want, k)
+    assert.deepEqual(v.cols.map((c: any) => [c.p, c.header, c.plan, c.shown, c.other]), want, k)
     assert.deepEqual(v.cols.map((c: any) => c.bars), [
       [reset('Weekly', 60), reset('Weekly, Fable', 15)],
       [reset('5-hour', 90), reset('Weekly', 70)],
@@ -2072,7 +2079,7 @@ test('0.8.7: Usage table shows the tightest limit, all readings on expansion and
       assert.ok(k.includes('1200') ? agent < limit && gap < 0 : agent === limit && gap >= 0, k + ' limit beside or below agent')
       assert.equal(c.overflow, 0, k + ' expanded table fits')
     }
-    assert.deepEqual(v.barFill, [true,true,true,true], k + ' four visible 6px bars')
+    assert.deepEqual(v.barFill, [true,true,true,true,true,true], k + ' six visible 6px bars (1 Claude + 2 Codex + 2 Antigravity + 1 OpenCode)')
     assert.equal(v.overflow, 0, k + ' no overflow'); assert.ok(v.pageOverflow <= 0, k + ' page does not scroll sideways')
     // 0.10.1: bots scale to max bot tokens (Pier Weigher = 800 -> 100%) even when "Other (not a bot)" is larger (4000),
     // while "Other (not a bot)" renders below a divider with NO bar — only token count + "74% of total".

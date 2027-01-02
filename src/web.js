@@ -345,7 +345,7 @@
     el.textContent = note; el.hidden = false
     clearTimeout(toastT); toastT = setTimeout(() => { if (el.textContent === note) el.hidden = true }, 3500)
   }
-  const ACTION_SEL = '[data-act="chat"],[data-act="worker"],[data-act="item"],[data-act="pick"],[data-act="undo"],[data-act="again"],.d-open,.d-head .chat,.pk-chat'
+  const ACTION_SEL = '[data-act="chat"],[data-act="worker"],[data-act="item"],[data-act="pick"],[data-act="undo"],[data-act="again"],[data-act="toggle-opt"],[data-act="pick-bundle"],[data-act="draft-copy"],[data-act="draft-open"],[data-act="draft-cancel"],[data-act="stale-copy"],[data-act="stale-dismiss"],.d-open,.d-head .chat,.pk-chat'
   const CHAT_SEL = '[data-act="chat"],.d-open,.d-head .chat,.pk-chat'
   for (const n of ['pointerdown', 'keydown', 'click']) window.addEventListener(n, () => { pressAt = Date.now() }, true)
   window.addEventListener('click', e => {
